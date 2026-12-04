@@ -1,4 +1,13 @@
-import { Add01Icon, Key01Icon, Search01Icon, Upload01Icon } from '@hugeicons/core-free-icons';
+import {
+  Add01Icon,
+  Clock01Icon,
+  Delete02Icon,
+  GitCompareIcon,
+  Key01Icon,
+  RefreshIcon,
+  Search01Icon,
+  Upload01Icon,
+} from '@hugeicons/core-free-icons';
 import { Outlet, useMatchRoute, useNavigate, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, type ReactNode } from 'react';
@@ -242,7 +251,7 @@ function CredentialRow({
       }}
       className={cn(
         'flex h-full cursor-default items-center gap-3 rounded-menu px-2.5',
-        selected ? 'bg-highlight' : 'hover:bg-card active:bg-card',
+        selected ? 'bg-highlight' : 'hover:bg-card active:bg-track',
         // The list keeps focus while arrows move the selection, so the current row carries the ring.
         selected &&
           'group-focus-visible/list:outline-(length:--border-focus-ring) group-focus-visible/list:outline-focus group-focus-visible/list:-outline-offset-(length:--border-focus-ring)',
@@ -288,21 +297,21 @@ function ListEmpty({
   switch (view) {
     case 'expiring':
       return (
-        <EmptyState icon={Key01Icon} title="Nothing expiring soon">
+        <EmptyState icon={Clock01Icon} title="Nothing expiring soon">
           Dates read from certificates and tokens show up here.
         </EmptyState>
       );
     case 'rotation':
       return (
-        <EmptyState icon={Key01Icon} title="Nothing due">
+        <EmptyState icon={RefreshIcon} title="Nothing due">
           Set a rotation reminder on a credential to see it here.
         </EmptyState>
       );
     case 'conflicts':
-      return <EmptyState icon={Key01Icon} title="No conflicts" />;
+      return <EmptyState icon={GitCompareIcon} title="No conflicts" />;
     case 'deleted':
       return (
-        <EmptyState icon={Key01Icon} title="Nothing deleted">
+        <EmptyState icon={Delete02Icon} title="Nothing deleted">
           Deleted credentials stay here, with their history.
         </EmptyState>
       );

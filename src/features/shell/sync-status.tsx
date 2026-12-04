@@ -60,7 +60,7 @@ export function SyncStatus({
       )}
     >
       <Icon icon={icon} size="row" />
-      <span className="truncate">{text}</span>
+      <span className="tabular truncate">{text}</span>
     </p>
   );
 }

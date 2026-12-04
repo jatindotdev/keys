@@ -2,6 +2,7 @@ import { TOTP, URI } from 'otpauth';
 import { useEffect, useMemo, useState } from 'react';
 
 import { copySecret } from '@/lib/clipboard';
+import { cn } from '@/lib/cn';
 import { CopyButton } from '@/ui/copy-button';
 
 const MS_PER_SECOND = 1000;
@@ -37,6 +38,9 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
   const periodMs = totp.period * MS_PER_SECOND;
   const left = periodMs - (now % periodMs);
   const half = Math.floor(code.length / 2);
+  // The first tick of a new period refills the ring at once; easing it back would sweep it
+  // backwards for a second while the new code is already showing.
+  const refilled = left > periodMs - MS_PER_SECOND;
   return (
     <div className="flex items-center gap-4 rounded-card bg-card px-4 py-3">
       <div className="flex flex-col">
@@ -69,7 +73,10 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
           strokeLinecap="round"
           strokeDasharray={RING_CIRCUMFERENCE}
           strokeDashoffset={RING_CIRCUMFERENCE * (1 - left / periodMs)}
-          className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none"
+          className={cn(
+            'transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none',
+            refilled && 'transition-none',
+          )}
         />
       </svg>
       <span className="flex-1" />

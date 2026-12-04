@@ -1177,14 +1177,14 @@ function ProviderField({
             {selected && (
               <Combobox.Clear
                 aria-label="Clear provider"
-                className="pressable flex size-6 items-center justify-center rounded-sm text-secondary hover:bg-card hover:text-primary"
+                className="pressable relative flex size-6 items-center justify-center rounded-sm text-secondary hover:bg-card hover:text-primary before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']"
               >
                 <Icon icon={Cancel01Icon} size="row" />
               </Combobox.Clear>
             )}
             <Combobox.Trigger
               aria-label="Show providers"
-              className="pressable flex size-6 items-center justify-center rounded-sm text-secondary hover:bg-card hover:text-primary"
+              className="pressable relative flex size-6 items-center justify-center rounded-sm text-secondary hover:bg-card hover:text-primary before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']"
             >
               <Icon icon={ArrowDown01Icon} size="row" />
             </Combobox.Trigger>

@@ -171,7 +171,10 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
             </div>
             <div className="grid gap-2 md:grid-cols-2">
               {tips.map((tip) => (
-                <div key={tip.versionId} className="flex flex-col gap-2 rounded-card bg-base p-3">
+                <div
+                  key={tip.versionId}
+                  className="flex flex-col gap-2 rounded-control bg-base p-3"
+                >
                   <span className="tabular text-callout text-secondary">
                     {formatDateTime(tip.createdAt)}
                   </span>
@@ -209,7 +212,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
               const checked = selected.includes(v.versionId);
               return (
                 <li key={v.versionId} className="flex gap-3">
-                  <div className="flex w-4 flex-col items-center pt-1.5" aria-hidden>
+                  <div className="flex w-4 flex-col items-center pt-3.5" aria-hidden>
                     <span
                       className={cn(
                         'size-2 shrink-0 rounded-pill',
@@ -242,7 +245,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
                       <Button
                         size="small"
                         variant="ghost"
-                        className="-ml-2 self-start"
+                        className="-ml-(--size-button-small-padding-x) self-start"
                         onClick={() => setRestoring(v)}
                       >
                         Restore this version

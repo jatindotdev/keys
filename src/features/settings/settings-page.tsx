@@ -116,7 +116,7 @@ function Group({
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <div className="flex h-6 items-center justify-between px-1">
+      <div className="flex h-6 items-center justify-between">
         <h2 className="text-(length:--type-group-label-size) font-medium text-secondary">
           {title}
         </h2>

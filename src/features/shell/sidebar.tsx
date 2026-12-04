@@ -52,9 +52,13 @@ function NavRow({
       search={search}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group flex h-(--size-main-window-sidebar-row-height) items-center gap-2.5 rounded-menu-row px-2.5 text-body outline-none',
+        'group flex h-(--size-main-window-sidebar-row-height) items-center gap-2.5 rounded-menu-row px-2.5 text-body',
+        // The ring sits inside the row: the sidebar scrolls, and an outside ring would be clipped.
+        'focus-visible:-outline-offset-(length:--border-focus-ring)',
         'transition-colors duration-(--motion-duration-hover)',
-        active ? 'bg-highlight font-medium text-primary' : 'text-primary hover:bg-card',
+        active
+          ? 'bg-highlight font-medium text-primary'
+          : 'text-primary hover:bg-card active:bg-track',
       )}
     >
       {icon && (

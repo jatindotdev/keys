@@ -222,10 +222,10 @@ export function CredentialDetail({ id }: { id: string }) {
       <header className="flex items-start gap-4">
         <KindGlyph kindId={v.kind} customKinds={vault.customKinds} size="large" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 className="text-window font-semibold leading-heading text-primary [overflow-wrap:anywhere]">
+          <h1 className="text-window font-semibold leading-heading text-balance text-primary [overflow-wrap:anywhere]">
             {v.name}
           </h1>
-          <p className="text-secondary">
+          <p className="text-pretty text-secondary">
             {[
               provCred ? `${prov?.name} ${lowerFirst(provCred.label)}` : prov?.name,
               kindLabel(v.kind, vault.customKinds),
@@ -260,7 +260,9 @@ export function CredentialDetail({ id }: { id: string }) {
       {conflict && (
         <div className="flex items-center gap-3 rounded-card bg-warning-fill px-4 py-3 text-warning-text">
           <Icon icon={GitCompareIcon} size="large" />
-          <p className="flex-1">Edited in two places. Keys kept both. Pick the one to keep.</p>
+          <p className="flex-1 text-pretty">
+            Edited in two places. Keys kept both. Pick the one to keep.
+          </p>
           <Button size="small" onClick={() => setUi({ history: id })}>
             Compare
           </Button>

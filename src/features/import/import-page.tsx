@@ -388,8 +388,11 @@ export function ImportPage() {
           className={cn(
             'pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-panel',
             'border-(length:--border-focus-ring) border-dashed border-action bg-base/85 solid:bg-base text-section font-medium text-primary',
-            'transition-opacity duration-(--keys-duration-pop-in) ease-out',
-            dragging ? 'opacity-100' : 'opacity-0',
+            'transition-opacity ease-out',
+            // In as the drag arrives, out faster once it leaves or drops.
+            dragging
+              ? 'opacity-100 duration-(--keys-duration-pop-in)'
+              : 'opacity-0 duration-(--keys-duration-pop-out)',
           )}
         >
           Drop to add them
@@ -485,7 +488,7 @@ function PickStep({
           <h2 className="text-section font-semibold text-primary">
             {dragging ? 'Drop to read them' : 'Drop files or folders'}
           </h2>
-          <p className="leading-reading text-secondary">
+          <p className="text-pretty leading-reading text-secondary">
             Keys, certificates, keystores, service accounts, tokens and .env files. Folders are read
             with what’s inside.
           </p>
