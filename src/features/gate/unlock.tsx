@@ -4,6 +4,7 @@ import { Button } from '@/ui/button';
 import { PasskeyCancelledError } from '@/vault/passkeys';
 import { useSession } from '@/vault/react';
 
+import { autoPromptAllowed, spendAutoPrompt } from './auto-prompt';
 import { FadeSwap } from './fade-swap';
 
 import './lock.css';
@@ -40,9 +41,9 @@ function passkeyFailure(cause: unknown): string {
  * The lock screen, Arca's `LockedView` on the web. One centred column: the app icon with the
  * passkey badge, "Keys is locked", one line of context, then fixed slots (the passkey button
  * or the recovery key field, one status line, one quiet action), so nothing moves between
- * states. The passkey prompt opens by itself once per lock, as Arca's Touch ID listened
- * straight away (see `useAutoPrompt`); the button, and Enter on the page, stay as the way to
- * ask again.
+ * states. Opening Keys opens the passkey prompt by itself, as Arca's Touch ID listened straight
+ * away; a lock the person chose or the idle timeout waits for a click (`auto-prompt.ts`). The
+ * button, and Enter on the page, are always the way to ask.
  *
  * `leaving` plays the opening once the vault is unlocked (`Gate` keeps this screen over the
  * vault for it): the icon settles, the column fades, and the screen lets every click and key
@@ -72,6 +73,7 @@ export function Unlock({
     setError(undefined);
     try {
       await action();
+      spendAutoPrompt();
       // Unlocked: the screen stays as it is while it fades, then leaves.
     } catch (cause) {
       setError(failure(cause));
@@ -97,24 +99,36 @@ export function Unlock({
     );
   }
 
-  // Once per lock: on a fresh open, or when a tab that locked while away comes back into
-  // view. Only when the page is visible and focused, so a background or restored tab never
-  // prompts; never again after a dismissal until the person asks with the button.
-  const autoTried = useRef(false);
+  // Only when Keys was just opened (`auto-prompt.ts`), and only once the page is visible and
+  // focused, so a tab opened in the background prompts when it's first looked at. An update
+  // already waiting means the page is about to reload itself; the prompt waits for that load,
+  // instead of flashing the system sheet and losing it.
   useEffect(() => {
     if (passkeys === 0 || mode !== 'passkey' || leaving) return undefined;
-    function attempt() {
-      if (autoTried.current) return;
+    let checking = false;
+    async function attempt() {
+      if (checking || !autoPromptAllowed()) return;
       if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
-      autoTried.current = true;
+      checking = true;
+      try {
+        const registration = await navigator.serviceWorker?.getRegistration();
+        if (registration?.waiting) return;
+      } catch {
+        // No service worker to ask: prompt as usual.
+      } finally {
+        checking = false;
+      }
+      if (!autoPromptAllowed()) return;
+      spendAutoPrompt();
       autoUnlockWithPasskey();
     }
-    attempt();
-    window.addEventListener('focus', attempt);
-    document.addEventListener('visibilitychange', attempt);
+    const onChange = () => void attempt();
+    onChange();
+    window.addEventListener('focus', onChange);
+    document.addEventListener('visibilitychange', onChange);
     return () => {
-      window.removeEventListener('focus', attempt);
-      document.removeEventListener('visibilitychange', attempt);
+      window.removeEventListener('focus', onChange);
+      document.removeEventListener('visibilitychange', onChange);
     };
   });
 
@@ -131,6 +145,10 @@ export function Unlock({
   }
 
   function switchTo(next: Mode) {
+    if (next === 'recovery') {
+      spendAutoPrompt();
+      if (busy) session.cancelPasskey();
+    }
     setMode(next);
     setSwitched(true);
     setError(undefined);

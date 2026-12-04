@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
+import { carryAutoPromptToNextLoad } from '@/features/gate/auto-prompt';
 import { useSession } from '@/vault/react';
 
 import { pageEntrySrc, runsPrecachedShell, updateAction } from './update-policy';
@@ -53,7 +54,10 @@ export function UpdatePrompt() {
           // The check fails when the Cloudflare Access session has expired (sw.js is
           // redirected to the login). A reload goes through Access and signs in
           // again; it's safe only while nothing is open, and pointless offline.
-          if (!unlockedRef.current && navigator.onLine) window.location.reload();
+          if (!unlockedRef.current && navigator.onLine) {
+            carryAutoPromptToNextLoad();
+            window.location.reload();
+          }
         });
       setInterval(check, UPDATE_CHECK_MS);
       window.addEventListener('focus', check);
@@ -70,6 +74,7 @@ export function UpdatePrompt() {
       } catch {
         // Unsure which version is running: reload to be safe.
       }
+      carryAutoPromptToNextLoad();
       window.location.reload();
     },
   });
@@ -78,13 +83,21 @@ export function UpdatePrompt() {
     if (!needRefresh) return;
     if (updateAction(unlocked) === 'apply') {
       toast.dismiss('keys-update');
+      carryAutoPromptToNextLoad();
       void updateServiceWorker(true);
       return;
     }
     toast('A new version of Keys is ready', {
       id: 'keys-update',
       duration: Infinity,
-      action: { label: 'Reload', onClick: () => void updateServiceWorker(true) },
+      action: {
+        label: 'Reload',
+        onClick: () => {
+          // The person's own reload, mid-use: let the next load prompt.
+          carryAutoPromptToNextLoad(true);
+          void updateServiceWorker(true);
+        },
+      },
     });
   }, [needRefresh, unlocked, updateServiceWorker]);
   return null;
