@@ -215,6 +215,8 @@
   --keys-lock-ripple-scale: 2.1;
   /* The widest the column gets: one row of the recovery key's seven groups at full size. */
   --keys-lock-column: 680px;
+  /* Where the lock column hangs from: a little above centre on most screens. */
+  --keys-lock-top: 18dvh;
   /* The recovery key's characters: Arca's code size on a wide screen, never under 16 px on a phone. */
   --keys-lock-key-size: 20px;
   --keys-lock-key-min: 16px;

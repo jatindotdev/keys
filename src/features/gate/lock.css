@@ -18,12 +18,17 @@
     format('woff2');
 }
 
+/*
+ * The column hangs from a fixed point near the top rather than centring, so when
+ * the slot grows for the recovery key the icon and title stay where they are and
+ * only the space below changes.
+ */
 .lock {
   display: flex;
   min-height: 100dvh;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding-block: max(env(safe-area-inset-top), var(--space-xxl))
+  padding-block: max(env(safe-area-inset-top), var(--keys-lock-top))
     max(env(safe-area-inset-bottom), var(--space-xxl));
   padding-inline: max(env(safe-area-inset-left), var(--space-l))
     max(env(safe-area-inset-right), var(--space-l));
@@ -147,9 +152,20 @@
 }
 
 .lock-slot {
+  position: relative;
   margin-top: var(--space-xl);
   align-items: center;
   container-type: inline-size;
+}
+
+/*
+ * Only what's showing takes space: the hidden button or field lies over the slot
+ * while it fades out, so idle has no empty band where the key field would be.
+ */
+.lock-slot > [inert] {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
 }
 
 .lock-status {

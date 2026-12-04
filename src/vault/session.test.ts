@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { appendVersion, currentVersion, hasConflict } from '@/core/merge';
 import type { VaultDoc } from '@/core/model';
@@ -245,6 +245,27 @@ describe('save', () => {
 });
 
 describe('offline', () => {
+  it('shows the lock screen from the cache before the server answers', async () => {
+    const storage = new MemoryStorage();
+    const cache = new CiphertextCache(`session-test-${dbCount++}`);
+    const first = device(storage, new FakePasskeys(), cache);
+    await first.session.setup('MacBook');
+    first.session.lock();
+
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const list = storage.list.bind(storage);
+    storage.list = async (prefix) => {
+      await gate;
+      return list(prefix);
+    };
+    const later = device(storage, first.passkeys, cache);
+    const started = later.session.start();
+    await vi.waitFor(() => expect(later.session.getSnapshot().status.kind).toBe('locked'));
+    release();
+    await started;
+    expect(later.session.getSnapshot().status.kind).toBe('locked');
+  });
+
   it('unlocks and reads from the cache, and refuses edits', async () => {
     const storage = new MemoryStorage();
     const cache = new CiphertextCache(`session-test-${dbCount++}`);

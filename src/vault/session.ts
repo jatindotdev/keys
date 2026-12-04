@@ -284,7 +284,20 @@ export class Session implements VaultSession {
     this.online = true;
   }
 
+  /**
+   * Shows the lock screen from the device's cache first (the encrypted vault and
+   * slot files kept for offline use), so a returning visit never waits on the
+   * network to paint; then checks the server. A first visit, with nothing cached,
+   * waits for the server to know whether to show setup.
+   */
   private async load(): Promise<void> {
+    const { cache } = this.options;
+    const [cachedVault, cachedSlots] = await Promise.all([cache.getVault(), cache.getSlots()]);
+    if (cachedVault && this.snapshot.status.kind === 'loading') {
+      this.latest = cachedVault;
+      this.slotFiles = cachedSlots;
+      this.update({ status: this.lockedStatus(), version: cachedVault.version });
+    }
     try {
       await this.pull();
       this.update({
