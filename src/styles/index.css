@@ -247,9 +247,12 @@
   }
 }
 
-/* Reduce Transparency: floating surfaces turn solid, so nothing shows through them. */
+/* Reduce Transparency: floating surfaces turn solid, so nothing shows through them. The
+   selectors match the token file's dark and forced-look rules so this wins in every look. */
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root,
+  :root:not([data-theme]),
+  :root[data-theme] {
     --color-role-surface-menu: var(--color-role-surface-base-solid);
     --color-role-surface-raised: var(--color-role-surface-base-solid);
   }
