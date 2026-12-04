@@ -288,7 +288,7 @@ export function toDotenv(entries: readonly DotenvEntry[]): string {
 export function exportDotenv(
   versions: readonly CredentialVersion[],
   custom?: readonly CustomKind[],
-): { text: string; warnings: string[] } {
+): { text: string; entries: DotenvEntry[]; warnings: string[] } {
   const entries: DotenvEntry[] = [];
   const warnings: string[] = [];
   const owner = new Map<string, string>();
@@ -309,7 +309,7 @@ export function exportDotenv(
       entries.push({ key: name, value: version.fields[field] ?? '' });
     }
   }
-  return { text: toDotenv(entries), warnings };
+  return { text: toDotenv(entries), entries, warnings };
 }
 
 /**
@@ -320,7 +320,7 @@ export function exportDotenv(
 export function exportDotenvFor(
   vault: Pick<VaultDoc, 'credentials' | 'customKinds'>,
   scope: { tags: readonly string[]; environment?: Environment },
-): { text: string; warnings: string[]; count: number } {
+): { text: string; entries: DotenvEntry[]; warnings: string[]; count: number } {
   const versions = Object.values(vault.credentials)
     .map(currentVersion)
     .filter(

@@ -41,7 +41,7 @@ export interface VaultDoc {
   /** Tags in the person's order: the sidebar, pickers and settings list them this way. */
   tags: Tag[];
   customKinds: CustomKind[];
-  /** Names for the unlock slots (passkeys), kept inside the encryption. */
+  /** Names for the unlock slots (passkeys, CLIs, recovery), kept inside the encryption. */
   slots: SlotInfo[];
   settings: VaultSettings;
 }
@@ -152,13 +152,21 @@ export interface CustomKind {
   fields: { key: string; label: string; secret: boolean }[];
 }
 
+/**
+ * An unlock slot's name and kind. `cli` is the Keys CLI's Secure Enclave key on
+ * one Mac. Older builds keep slot types they don't know when they save
+ * (`upgradeVault` copies `slots` as is) and list passkeys only, so a new type
+ * needs no format bump.
+ */
 export interface SlotInfo {
   /** Matches the object `keys/<slotId>.age`. */
   slotId: string;
-  type: 'passkey' | 'recovery';
+  type: SlotType;
   label: string;
   createdAt: string;
 }
+
+export type SlotType = 'passkey' | 'recovery' | 'cli';
 
 export interface VaultSettings {
   /** Lock after this many minutes without input. */

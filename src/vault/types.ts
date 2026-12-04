@@ -1,4 +1,4 @@
-import type { VaultDoc } from '@/core/model';
+import type { SlotType, VaultDoc } from '@/core/model';
 
 /**
  * What the UI sees of the vault session. The implementation (`session.ts`) holds
@@ -79,8 +79,16 @@ export interface VaultSession {
 
   /** Adds a passkey slot for the current vault key. */
   addPasskey(label: string): Promise<void>;
-  /** Deletes a passkey slot. Refuses to remove the last passkey. */
-  removePasskey(slotId: string): Promise<void>;
+  /**
+   * Stores a new unlock slot (`keys/<slotId>.age`) made by `wrap` from the vault
+   * identity, and names it in the vault. The CLI adds its Secure Enclave slot so.
+   */
+  addSlot(
+    slot: { slotId: string; type: Exclude<SlotType, 'recovery'>; label: string },
+    wrap: (identity: string) => Promise<Uint8Array>,
+  ): Promise<void>;
+  /** Deletes a passkey or CLI slot. Refuses to remove the last passkey. */
+  removeSlot(slotId: string): Promise<void>;
 
   /** The whole bucket as one download: every object, still encrypted. */
   exportBackup(): Promise<Blob>;

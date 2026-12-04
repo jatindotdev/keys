@@ -163,6 +163,23 @@ export interface PasskeyHint {
   transports: AuthenticatorTransport[];
 }
 
+/**
+ * The session's local copy: ciphertext and passkey hints only. `CiphertextCache`
+ * keeps it in IndexedDB on the web; the CLI keeps it in files (`cli/file-cache.ts`).
+ */
+export interface VaultCache {
+  getVault(): Promise<CachedVault | undefined>;
+  /** Keeps `vault` unless the cache already has a newer version. */
+  putVault(vault: CachedVault): Promise<void>;
+  /** Unlock slot objects by name (`keys/...`). */
+  getSlots(): Promise<Record<string, Uint8Array>>;
+  /** Replaces the slot set, so a removed slot leaves the cache too. */
+  putSlots(slots: Record<string, Uint8Array>): Promise<void>;
+  getHints(rpId: string): Promise<PasskeyHint[]>;
+  putHint(hint: PasskeyHint): Promise<void>;
+  removeHint(slotId: string): Promise<void>;
+}
+
 const DB_NAME = 'keys';
 const STORE_NAME = 'cache';
 const VAULT_ENTRY = 'vault';
@@ -174,7 +191,7 @@ const HINTS_ENTRY = 'passkey-hints';
  * object, all ciphertext, so a locked app can unlock and read without a network.
  * Plus passkey hints. Decrypted data never goes here.
  */
-export class CiphertextCache {
+export class CiphertextCache implements VaultCache {
   private readonly store: UseStore;
 
   constructor(dbName = DB_NAME) {

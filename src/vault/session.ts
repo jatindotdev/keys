@@ -1,6 +1,6 @@
 import { rebase } from '@/core/merge';
 import { upgradeVault } from '@/core/migrate';
-import { emptyVault, newId, VAULT_FORMAT, type VaultDoc } from '@/core/model';
+import { emptyVault, newId, type SlotType, VAULT_FORMAT, type VaultDoc } from '@/core/model';
 
 import {
   fileKey,
@@ -17,7 +17,8 @@ import { RECOVERY_SCRYPT_LOG_N } from './age-ops';
 import type { VaultCrypto } from './crypto';
 import { PasskeyCancelledError, type Passkeys } from './passkeys';
 import { generateRecoveryKey, normalizeRecoveryKey } from './recovery';
-import { type CiphertextCache, ConflictError, type ObjectStorage, OfflineError } from './storage';
+import { isCliSlotFile } from './slots';
+import { ConflictError, type ObjectStorage, OfflineError, type VaultCache } from './storage';
 import { tar } from './tar';
 import type { SessionSnapshot, SetupResult, VaultSession } from './types';
 
@@ -126,7 +127,7 @@ export const browserHost: SessionHost = {
 
 export interface SessionOptions {
   storage: ObjectStorage;
-  cache: CiphertextCache;
+  cache: VaultCache;
   crypto: VaultCrypto;
   passkeys: Passkeys;
   /** The relying party passkey hints are kept for. */
@@ -254,16 +255,18 @@ export class Session implements VaultSession {
   }
 
   private lockedStatus(): SessionSnapshot['status'] {
-    const keys = Object.keys(this.slotFiles);
     return {
       kind: 'locked',
-      passkeys: keys.filter((k) => k !== RECOVERY_KEY).length,
-      hasRecovery: keys.includes(RECOVERY_KEY),
+      passkeys: this.passkeySlotKeys().length,
+      hasRecovery: RECOVERY_KEY in this.slotFiles,
     };
   }
 
+  /** Passkey slot files: not the recovery slot, and not a CLI's Secure Enclave slot. */
   private passkeySlotKeys(): string[] {
-    return Object.keys(this.slotFiles).filter((k) => k !== RECOVERY_KEY);
+    return Object.entries(this.slotFiles)
+      .filter(([key, bytes]) => key !== RECOVERY_KEY && !isCliSlotFile(bytes))
+      .map(([key]) => key);
   }
 
   /** Lists `vault/` and `keys/`, fetches new slot files and a newer vault. */
@@ -442,9 +445,7 @@ export class Session implements VaultSession {
     await this.start();
     const latest = this.requireLocked();
     const slots = new Map(
-      Object.entries(this.slotFiles)
-        .filter(([key]) => key !== RECOVERY_KEY)
-        .map(([key, bytes]) => [slotIdOf(key), bytes]),
+      this.passkeySlotKeys().map((key) => [slotIdOf(key), this.slotFiles[key] ?? new Uint8Array()]),
     );
     if (slots.size === 0) throw new Error('This vault has no passkeys. Use the recovery key.');
     const { passkeys, cache, rpId } = this.options;
@@ -470,6 +471,22 @@ export class Session implements VaultSession {
       throw new WrongRecoveryKeyError({ cause: error });
     }
     await this.open(identity, latest);
+  }
+
+  /**
+   * Unlocks with a slot the caller opens itself: the CLI's Secure Enclave key
+   * (`cli/enclave.ts`). `open` gets every slot file by slot id and returns the
+   * vault identity.
+   */
+  async unlockWithSlot(
+    open: (slots: ReadonlyMap<string, Uint8Array>) => Promise<string>,
+  ): Promise<void> {
+    await this.start();
+    const latest = this.requireLocked();
+    const slots = new Map(
+      Object.entries(this.slotFiles).map(([key, bytes]) => [slotIdOf(key), bytes]),
+    );
+    await this.open(await open(slots), latest);
   }
 
   private requireLocked(): { version: number; bytes: Uint8Array } {
@@ -669,28 +686,42 @@ export class Session implements VaultSession {
     const cancelsAtStart = this.cancels;
     const { identity } = this.requireUnlocked();
     this.requireOnline();
-    const { passkeys, storage, cache, rpId, host } = this.options;
+    const { passkeys, cache, rpId } = this.options;
     const { ref, wrapped } = await this.withPrompt(async (signal) => {
       const created = await passkeys.create(label, signal);
       return { ref: created, wrapped: await passkeys.wrap(created, identity, signal) };
     }, cancelsAtStart);
-    const key = slotKey(ref.slotId);
+    await cache.putHint({ rpId, ...ref });
+    await this.addSlot({ slotId: ref.slotId, type: 'passkey', label }, () =>
+      Promise.resolve(wrapped),
+    );
+  }
+
+  async addSlot(
+    slot: { slotId: string; type: Exclude<SlotType, 'recovery'>; label: string },
+    wrap: (identity: string) => Promise<Uint8Array>,
+  ): Promise<void> {
+    const { identity } = this.requireUnlocked();
+    this.requireOnline();
+    const { storage, cache, host } = this.options;
+    const wrapped = await wrap(identity);
+    const key = slotKey(slot.slotId);
     await storage.put(key, wrapped);
     this.slotFiles = { ...this.slotFiles, [key]: wrapped };
-    await Promise.all([cache.putSlots(this.slotFiles), cache.putHint({ rpId, ...ref })]);
+    await cache.putSlots(this.slotFiles);
     const createdAt = new Date(host.now()).toISOString();
     await this.save((draft) => {
-      draft.slots = draft.slots.filter((s) => s.slotId !== ref.slotId);
-      draft.slots.push({ slotId: ref.slotId, type: 'passkey', label, createdAt });
+      draft.slots = draft.slots.filter((s) => s.slotId !== slot.slotId);
+      draft.slots.push({ ...slot, createdAt });
     });
   }
 
-  async removePasskey(slotId: string): Promise<void> {
+  async removeSlot(slotId: string): Promise<void> {
     this.requireUnlocked();
     this.requireOnline();
     const key = slotKey(slotId);
-    const remaining = this.passkeySlotKeys().filter((k) => k !== key);
-    if (remaining.length === 0) throw new LastPasskeyError();
+    const passkeys = this.passkeySlotKeys();
+    if (passkeys.includes(key) && passkeys.length === 1) throw new LastPasskeyError();
     const { storage, cache } = this.options;
     if (key in this.slotFiles) {
       await storage.delete(key);

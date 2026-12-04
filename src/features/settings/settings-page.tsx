@@ -251,15 +251,16 @@ export function SettingsPage() {
 function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   const { session } = useSession();
   const passkeys = vault.slots.filter((s) => s.type === 'passkey');
+  const clis = vault.slots.filter((s) => s.type === 'cli');
   const recovery = vault.slots.find((s) => s.type === 'recovery');
   const [adding, setAdding] = useState(false);
-  const removing = useSubject<{ slotId: string; label: string }>();
+  const removing = useSubject<{ slotId: string; label: string; cli: boolean }>();
   const onlyOne = passkeys.length <= 1;
-  const arrived = useArrived(passkeys.map((s) => s.slotId));
+  const arrived = useArrived([...passkeys, ...clis].map((s) => s.slotId));
 
   async function remove(slotId: string, label: string) {
     try {
-      await session.removePasskey(slotId);
+      await session.removeSlot(slotId);
       toast.success(`${label} removed`);
     } catch (error) {
       toast.error(errorMessage(error, `Couldn’t remove ${label}.`));
@@ -284,7 +285,22 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
             icon={Delete02Icon}
             label={`Remove ${slot.label}`}
             disabled={onlyOne}
-            onClick={() => removing.show({ slotId: slot.slotId, label: slot.label })}
+            onClick={() => removing.show({ slotId: slot.slotId, label: slot.label, cli: false })}
+          />
+        </Row>
+      ))}
+      {clis.map((slot) => (
+        <Row
+          key={slot.slotId}
+          inline
+          className={cn(arrived(slot.slotId) && 'enter')}
+          label={slot.label}
+          caption={`Added ${formatDate(slot.createdAt)}. Unlocks the keys command with Touch ID.`}
+        >
+          <IconButton
+            icon={Delete02Icon}
+            label={`Remove ${slot.label}`}
+            onClick={() => removing.show({ slotId: slot.slotId, label: slot.label, cli: true })}
           />
         </Row>
       ))}
@@ -303,7 +319,11 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
         open={removing.open}
         onOpenChange={removing.setOpen}
         title={`Remove ${removing.subject?.label ?? 'passkey'}?`}
-        description="It won’t unlock Keys anymore. Your other passkeys and the recovery key still will."
+        description={
+          removing.subject?.cli
+            ? 'The keys command on that Mac won’t unlock anymore. Run keys login there to add it back.'
+            : 'It won’t unlock Keys anymore. Your other passkeys and the recovery key still will.'
+        }
         confirmLabel="Remove"
         danger
         onConfirm={() => {

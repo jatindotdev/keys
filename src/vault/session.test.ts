@@ -379,13 +379,13 @@ describe('passkeys and files', () => {
       'Recovery key',
       'Phone',
     ]);
-    await session.removePasskey(first!.slotId);
+    await session.removeSlot(first!.slotId);
     expect(storage.objects.has(`keys/${first!.slotId}.age`)).toBe(false);
     expect(session.getSnapshot().vault!.slots.map((s) => s.label)).toEqual([
       'Recovery key',
       'Phone',
     ]);
-    await expect(session.removePasskey(second!.slotId)).rejects.toThrow(LastPasskeyError);
+    await expect(session.removeSlot(second!.slotId)).rejects.toThrow(LastPasskeyError);
   });
 
   it('stores files encrypted and reads them back', async () => {
