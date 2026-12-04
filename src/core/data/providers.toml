@@ -1,0 +1,1011 @@
+# Arca's provider catalog: who issued a credential, its usual env var names, where to rotate it,
+# and how to recognise it. Format and rules: docs/kinds.md, "Providers". Compiled into arca-core
+# with include_str! and checked by a unit test (providers.rs).
+#
+# Only `provider.id` and `credential.id` are permanent: secrets store them. Everything else can be
+# added, renamed or reworded in any release. Recognition is only ever a suggestion.
+#
+# Keys, per provider: id, name, aliases (extra names `--provider` and search accept, never stored),
+# icon (reserved; Arca shows no brand logos), console, docs.
+# Per credential: id, label, shape, env (first is the default; the rest are recognised on import),
+# prefixes (literal, case-sensitive), gitleaks (ids in data/gitleaks.toml), regex (only for formats
+# with neither), expires (never | optional | always; absent when the vendor doesn't say), rotate_url,
+# public (safe to ship, not a secret), environment_by_prefix (a prefix that implies an environment, by id: production, staging, development, test).
+#
+# Sources and what's verified: .claude/research/credential-kinds.md.
+
+[[provider]]
+id = "stripe"
+name = "Stripe"
+aliases = ["stripe.com"]
+icon = "stripe"
+console = "https://dashboard.stripe.com/apikeys"
+docs = "https://docs.stripe.com/keys"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret key"
+shape = "token"
+env = ["STRIPE_SECRET_KEY"]
+prefixes = ["sk_live_", "sk_test_", "rk_live_", "rk_test_"]
+gitleaks = ["stripe-access-token"]
+expires = "never"
+rotate_url = "https://dashboard.stripe.com/apikeys"
+environment_by_prefix = { "sk_live_" = "production", "rk_live_" = "production", "sk_test_" = "test", "rk_test_" = "test" }
+
+[[provider.credential]]
+id = "publishable-key"
+label = "Publishable key"
+shape = "token"
+public = true
+prefixes = ["pk_live_", "pk_test_"]
+expires = "never"
+environment_by_prefix = { "pk_live_" = "production", "pk_test_" = "test" }
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+env = ["STRIPE_WEBHOOK_SECRET"]
+prefixes = ["whsec_"]
+expires = "never"
+rotate_url = "https://dashboard.stripe.com/webhooks"
+
+[[provider]]
+id = "github"
+name = "GitHub"
+console = "https://github.com/settings/tokens"
+
+[[provider.credential]]
+id = "personal-access-token"
+label = "Personal access token"
+shape = "token"
+env = ["GH_TOKEN", "GITHUB_TOKEN"]
+prefixes = ["ghp_", "github_pat_"]
+gitleaks = ["github-pat", "github-fine-grained-pat"]
+expires = "optional"
+rotate_url = "https://github.com/settings/tokens"
+
+[[provider.credential]]
+id = "oauth-token"
+label = "OAuth token"
+shape = "token"
+prefixes = ["gho_"]
+gitleaks = ["github-oauth"]
+expires = "optional"
+
+[[provider.credential]]
+id = "app-token"
+label = "App token"
+shape = "token"
+prefixes = ["ghu_", "ghs_", "ghr_"]
+gitleaks = ["github-app-token", "github-refresh-token"]
+expires = "always"
+
+[[provider.credential]]
+id = "oauth-app"
+label = "OAuth app or GitHub App client"
+shape = "oauth-client"
+rotate_url = "https://github.com/settings/developers"
+
+[[provider.credential]]
+id = "app-private-key"
+label = "App private key"
+shape = "signing-key"
+rotate_url = "https://github.com/settings/apps"
+
+[[provider]]
+id = "gitlab"
+name = "GitLab"
+console = "https://gitlab.com/-/user_settings/personal_access_tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Personal, project or group access token"
+shape = "token"
+env = ["GITLAB_TOKEN"]
+prefixes = ["glpat-"]
+gitleaks = ["gitlab-pat", "gitlab-pat-routable"]
+expires = "always"
+rotate_url = "https://gitlab.com/-/user_settings/personal_access_tokens"
+
+[[provider.credential]]
+id = "deploy-token"
+label = "Deploy token"
+shape = "token"
+prefixes = ["gldt-"]
+gitleaks = ["gitlab-deploy-token"]
+expires = "optional"
+
+[[provider.credential]]
+id = "runner-token"
+label = "Runner token"
+shape = "token"
+prefixes = ["glrt-"]
+gitleaks = ["gitlab-runner-authentication-token", "gitlab-runner-authentication-token-routable"]
+
+[[provider]]
+id = "openai"
+name = "OpenAI"
+console = "https://platform.openai.com/api-keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["OPENAI_API_KEY"]
+prefixes = ["sk-proj-", "sk-svcacct-", "sk-admin-"]
+gitleaks = ["openai-api-key"]
+rotate_url = "https://platform.openai.com/api-keys"
+
+[[provider]]
+id = "anthropic"
+name = "Anthropic"
+aliases = ["claude"]
+console = "https://platform.claude.com/settings/keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["ANTHROPIC_API_KEY"]
+prefixes = ["sk-ant-api03-"]
+gitleaks = ["anthropic-api-key"]
+expires = "optional"
+rotate_url = "https://platform.claude.com/settings/keys"
+
+[[provider.credential]]
+id = "admin-key"
+label = "Admin key"
+shape = "token"
+prefixes = ["sk-ant-admin01-"]
+gitleaks = ["anthropic-admin-api-key"]
+expires = "optional"
+rotate_url = "https://platform.claude.com/settings/keys"
+
+[[provider]]
+id = "cloudflare"
+name = "Cloudflare"
+aliases = ["r2", "workers", "wrangler"]
+console = "https://dash.cloudflare.com/profile/api-tokens"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["CLOUDFLARE_API_TOKEN"]
+prefixes = ["cfut_", "cfat_", "cfoat_"]
+gitleaks = ["cloudflare-api-key"]
+expires = "optional"
+rotate_url = "https://dash.cloudflare.com/profile/api-tokens"
+
+[[provider.credential]]
+id = "global-key"
+label = "Global API key"
+shape = "token"
+env = ["CLOUDFLARE_API_KEY"]
+prefixes = ["cfk_"]
+gitleaks = ["cloudflare-global-api-key"]
+rotate_url = "https://dash.cloudflare.com/profile/api-tokens"
+
+[[provider.credential]]
+id = "r2-keys"
+label = "R2 access keys"
+shape = "access-key"
+expires = "optional"
+
+[[provider]]
+id = "aws"
+name = "AWS"
+aliases = ["amazon web services", "amazon"]
+console = "https://console.aws.amazon.com/iam"
+
+[[provider.credential]]
+id = "access-key"
+label = "Access key pair"
+shape = "access-key"
+env = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]
+prefixes = ["AKIA", "ASIA"]
+gitleaks = ["aws-access-token"]
+expires = "never"
+rotate_url = "https://console.aws.amazon.com/iam"
+
+[[provider]]
+id = "google-cloud"
+name = "Google Cloud"
+aliases = ["google", "gcp", "gemini", "firebase", "google play"]
+console = "https://console.cloud.google.com/iam-admin/serviceaccounts"
+
+[[provider.credential]]
+id = "service-account"
+label = "Service account"
+shape = "gcp.service-account"
+env = ["GOOGLE_APPLICATION_CREDENTIALS"]
+expires = "never"
+rotate_url = "https://console.cloud.google.com/iam-admin/serviceaccounts"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key (Cloud or Gemini)"
+shape = "token"
+env = ["GOOGLE_API_KEY", "GEMINI_API_KEY"]
+prefixes = ["AIza"]
+gitleaks = ["gcp-api-key"]
+expires = "never"
+rotate_url = "https://console.cloud.google.com/apis/credentials"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+rotate_url = "https://console.cloud.google.com/apis/credentials"
+
+[[provider.credential]]
+id = "firebase-admin"
+label = "Admin service account (Firebase)"
+shape = "gcp.service-account"
+expires = "never"
+rotate_url = "https://console.firebase.google.com"
+
+[[provider.credential]]
+id = "play-upload-keystore"
+label = "Upload keystore (Google Play)"
+shape = "android.keystore"
+rotate_url = "https://play.google.com/console"
+
+[[provider.credential]]
+id = "play-service-account"
+label = "Publishing service account (Google Play)"
+shape = "gcp.service-account"
+expires = "never"
+rotate_url = "https://play.google.com/console"
+
+[[provider]]
+id = "azure"
+name = "Microsoft Azure"
+aliases = ["azure", "entra", "microsoft"]
+console = "https://entra.microsoft.com"
+
+[[provider.credential]]
+id = "client-secret"
+label = "Client secret (Entra)"
+shape = "oauth-client"
+env = ["AZURE_CLIENT_SECRET"]
+gitleaks = ["azure-ad-client-secret"]
+expires = "always"
+
+[[provider.credential]]
+id = "storage-connection-string"
+label = "Storage connection string"
+shape = "database.url"
+env = ["AZURE_STORAGE_CONNECTION_STRING"]
+
+[[provider]]
+id = "apple"
+name = "Apple"
+aliases = ["app store connect", "apns"]
+console = "https://appstoreconnect.apple.com/access/integrations/api"
+
+[[provider.credential]]
+id = "p8-key"
+label = "Key (App Store Connect, APNs or Sign in with Apple)"
+shape = "apple.p8"
+expires = "never"
+rotate_url = "https://appstoreconnect.apple.com/access/integrations/api"
+
+[[provider.credential]]
+id = "signing-certificate"
+label = "Signing certificate"
+shape = "pkcs12"
+
+[[provider]]
+id = "expo"
+name = "Expo (EAS)"
+aliases = ["expo", "eas"]
+console = "https://expo.dev/settings/access-tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["EXPO_TOKEN"]
+rotate_url = "https://expo.dev/settings/access-tokens"
+
+[[provider]]
+id = "supabase"
+name = "Supabase"
+console = "https://supabase.com/dashboard/project/_/settings/api-keys"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret key"
+shape = "token"
+env = ["SUPABASE_SECRET_KEY"]
+prefixes = ["sb_secret_"]
+expires = "never"
+rotate_url = "https://supabase.com/dashboard/project/_/settings/api-keys"
+
+[[provider.credential]]
+id = "publishable-key"
+label = "Publishable key"
+shape = "token"
+public = true
+prefixes = ["sb_publishable_"]
+expires = "never"
+
+[[provider.credential]]
+id = "database-url"
+label = "Database connection string"
+shape = "database.url"
+env = ["SUPABASE_URL", "DATABASE_URL"]
+
+[[provider]]
+id = "vercel"
+name = "Vercel"
+console = "https://vercel.com/account/tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["VERCEL_TOKEN"]
+prefixes = ["vcp_", "vci_", "vca_", "vcr_", "vck_"]
+expires = "optional"
+rotate_url = "https://vercel.com/account/tokens"
+
+[[provider]]
+id = "netlify"
+name = "Netlify"
+console = "https://app.netlify.com/user/applications"
+
+[[provider.credential]]
+id = "access-token"
+label = "Personal access token"
+shape = "token"
+env = ["NETLIFY_AUTH_TOKEN"]
+gitleaks = ["netlify-access-token"]
+expires = "optional"
+rotate_url = "https://app.netlify.com/user/applications"
+
+[[provider]]
+id = "flyio"
+name = "Fly.io"
+aliases = ["fly"]
+console = "https://fly.io/dashboard"
+
+[[provider.credential]]
+id = "access-token"
+label = "Deploy, org or read-only token"
+shape = "token"
+env = ["FLY_API_TOKEN"]
+prefixes = ["fm2_", "fm1a_", "fo1_"]
+gitleaks = ["flyio-access-token"]
+expires = "always"
+
+[[provider]]
+id = "railway"
+name = "Railway"
+console = "https://railway.com/account/tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Project or account token"
+shape = "token"
+env = ["RAILWAY_TOKEN", "RAILWAY_API_TOKEN"]
+rotate_url = "https://railway.com/account/tokens"
+
+[[provider]]
+id = "render"
+name = "Render"
+console = "https://dashboard.render.com/u/settings"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["RENDER_API_KEY"]
+rotate_url = "https://dashboard.render.com/u/settings"
+
+[[provider]]
+id = "heroku"
+name = "Heroku"
+console = "https://dashboard.heroku.com/account"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["HEROKU_API_KEY"]
+prefixes = ["HRKU-"]
+gitleaks = ["heroku-api-key", "heroku-api-key-v2"]
+rotate_url = "https://dashboard.heroku.com/account"
+
+[[provider]]
+id = "digitalocean"
+name = "DigitalOcean"
+console = "https://cloud.digitalocean.com/account/api/tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Personal access token"
+shape = "token"
+env = ["DIGITALOCEAN_ACCESS_TOKEN"]
+prefixes = ["dop_v1_", "doo_v1_", "dor_v1_"]
+gitleaks = ["digitalocean-pat", "digitalocean-access-token", "digitalocean-refresh-token"]
+expires = "optional"
+rotate_url = "https://cloud.digitalocean.com/account/api/tokens"
+
+[[provider.credential]]
+id = "spaces-keys"
+label = "Access keys (Spaces)"
+shape = "access-key"
+
+[[provider]]
+id = "neon"
+name = "Neon"
+console = "https://console.neon.tech/app/settings/api-keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["NEON_API_KEY"]
+prefixes = ["napi_", "neon_api_key_", "neon_org_key_", "neon_project_key_"]
+expires = "never"
+rotate_url = "https://console.neon.tech/app/settings/api-keys"
+
+[[provider.credential]]
+id = "database-url"
+label = "Connection string"
+shape = "database.url"
+env = ["DATABASE_URL"]
+
+[[provider]]
+id = "planetscale"
+name = "PlanetScale"
+console = "https://app.planetscale.com"
+
+[[provider.credential]]
+id = "service-token"
+label = "Service token"
+shape = "token"
+env = ["PLANETSCALE_SERVICE_TOKEN"]
+prefixes = ["pscale_tkn_"]
+gitleaks = ["planetscale-api-token", "planetscale-oauth-token"]
+
+[[provider.credential]]
+id = "database-password"
+label = "Database password"
+shape = "database.url"
+prefixes = ["pscale_pw_"]
+gitleaks = ["planetscale-password"]
+
+[[provider]]
+id = "upstash"
+name = "Upstash"
+console = "https://console.upstash.com"
+
+[[provider.credential]]
+id = "redis-rest-token"
+label = "REST token (Redis)"
+shape = "token"
+env = ["UPSTASH_REDIS_REST_TOKEN"]
+
+[[provider]]
+id = "mongodb-atlas"
+name = "MongoDB Atlas"
+aliases = ["atlas"]
+console = "https://cloud.mongodb.com"
+
+[[provider.credential]]
+id = "service-account"
+label = "Service account"
+shape = "oauth-client"
+expires = "always"
+
+[[provider.credential]]
+id = "connection-string"
+label = "Connection string"
+shape = "database.url"
+env = ["MONGODB_URI"]
+prefixes = ["mongodb+srv://"]
+
+[[provider]]
+id = "turso"
+name = "Turso"
+
+[[provider.credential]]
+id = "database-token"
+label = "Database token"
+shape = "token"
+env = ["TURSO_AUTH_TOKEN"]
+expires = "optional"
+
+[[provider]]
+id = "sentry"
+name = "Sentry"
+console = "https://sentry.io/settings/account/api/auth-tokens"
+
+[[provider.credential]]
+id = "auth-token"
+label = "User or org auth token"
+shape = "token"
+env = ["SENTRY_AUTH_TOKEN"]
+prefixes = ["sntryu_", "sntrys_"]
+gitleaks = ["sentry-user-token", "sentry-org-token", "sentry-access-token"]
+rotate_url = "https://sentry.io/settings/account/api/auth-tokens"
+
+[[provider]]
+id = "datadog"
+name = "Datadog"
+console = "https://app.datadoghq.com/organization-settings/api-keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["DD_API_KEY"]
+gitleaks = ["datadog-access-token"]
+expires = "never"
+rotate_url = "https://app.datadoghq.com/organization-settings/api-keys"
+
+[[provider.credential]]
+id = "application-key"
+label = "Application key"
+shape = "token"
+env = ["DD_APP_KEY"]
+expires = "never"
+
+[[provider]]
+id = "posthog"
+name = "PostHog"
+console = "https://app.posthog.com/settings/user-api-keys"
+
+[[provider.credential]]
+id = "personal-api-key"
+label = "Personal API key"
+shape = "token"
+env = ["POSTHOG_PERSONAL_API_KEY"]
+prefixes = ["phx_", "phs_"]
+rotate_url = "https://app.posthog.com/settings/user-api-keys"
+
+[[provider]]
+id = "twilio"
+name = "Twilio"
+console = "https://console.twilio.com"
+
+[[provider.credential]]
+id = "auth-token"
+label = "Auth token or API key secret"
+shape = "token"
+env = ["TWILIO_AUTH_TOKEN"]
+gitleaks = ["twilio-api-key"]
+
+[[provider]]
+id = "sendgrid"
+name = "SendGrid"
+console = "https://app.sendgrid.com/settings/api_keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["SENDGRID_API_KEY"]
+prefixes = ["SG."]
+gitleaks = ["sendgrid-api-token"]
+rotate_url = "https://app.sendgrid.com/settings/api_keys"
+
+[[provider]]
+id = "resend"
+name = "Resend"
+console = "https://resend.com/api-keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["RESEND_API_KEY"]
+prefixes = ["re_"]
+rotate_url = "https://resend.com/api-keys"
+
+[[provider]]
+id = "postmark"
+name = "Postmark"
+console = "https://account.postmarkapp.com"
+
+[[provider.credential]]
+id = "server-token"
+label = "Server or account token"
+shape = "token"
+env = ["POSTMARK_SERVER_TOKEN"]
+
+[[provider]]
+id = "mailgun"
+name = "Mailgun"
+console = "https://app.mailgun.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["MAILGUN_API_KEY"]
+gitleaks = ["mailgun-private-api-token"]
+
+[[provider.credential]]
+id = "smtp-login"
+label = "SMTP login"
+shape = "smtp"
+
+[[provider.credential]]
+id = "webhook-signing-key"
+label = "Webhook signing key"
+shape = "webhook-secret"
+gitleaks = ["mailgun-signing-key"]
+
+[[provider]]
+id = "slack"
+name = "Slack"
+console = "https://api.slack.com/apps"
+
+[[provider.credential]]
+id = "bot-token"
+label = "Bot token"
+shape = "token"
+env = ["SLACK_BOT_TOKEN"]
+prefixes = ["xoxb-"]
+gitleaks = ["slack-bot-token", "slack-legacy-bot-token"]
+expires = "never"
+rotate_url = "https://api.slack.com/apps"
+
+[[provider.credential]]
+id = "user-token"
+label = "User token"
+shape = "token"
+prefixes = ["xoxp-"]
+gitleaks = ["slack-user-token", "slack-legacy-token"]
+expires = "never"
+
+[[provider.credential]]
+id = "app-token"
+label = "App token"
+shape = "token"
+env = ["SLACK_APP_TOKEN"]
+prefixes = ["xapp-"]
+gitleaks = ["slack-app-token"]
+expires = "never"
+
+[[provider.credential]]
+id = "signing-secret"
+label = "Signing secret"
+shape = "webhook-secret"
+env = ["SLACK_SIGNING_SECRET"]
+
+[[provider.credential]]
+id = "incoming-webhook"
+label = "Incoming webhook URL"
+shape = "token"
+prefixes = ["https://hooks.slack.com/"]
+gitleaks = ["slack-webhook-url"]
+
+[[provider]]
+id = "discord"
+name = "Discord"
+console = "https://discord.com/developers/applications"
+
+[[provider.credential]]
+id = "bot-token"
+label = "Bot token"
+shape = "token"
+env = ["DISCORD_TOKEN"]
+gitleaks = ["discord-api-token"]
+expires = "never"
+
+[[provider.credential]]
+id = "client-secret"
+label = "Client secret"
+shape = "oauth-client"
+gitleaks = ["discord-client-secret"]
+
+[[provider]]
+id = "telegram"
+name = "Telegram"
+console = "https://t.me/BotFather"
+
+[[provider.credential]]
+id = "bot-token"
+label = "Bot token"
+shape = "token"
+env = ["TELEGRAM_BOT_TOKEN"]
+gitleaks = ["telegram-bot-api-token"]
+expires = "never"
+
+[[provider]]
+id = "linear"
+name = "Linear"
+console = "https://linear.app/settings/account/security"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["LINEAR_API_KEY"]
+prefixes = ["lin_api_"]
+gitleaks = ["linear-api-key"]
+rotate_url = "https://linear.app/settings/account/security"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+gitleaks = ["linear-client-secret"]
+
+[[provider]]
+id = "notion"
+name = "Notion"
+console = "https://notion.so/profile/integrations"
+
+[[provider.credential]]
+id = "integration-token"
+label = "Integration token"
+shape = "token"
+env = ["NOTION_TOKEN"]
+prefixes = ["ntn_", "secret_"]
+gitleaks = ["notion-api-token"]
+
+[[provider]]
+id = "atlassian"
+name = "Atlassian (Jira)"
+aliases = ["atlassian", "jira", "confluence"]
+console = "https://id.atlassian.com/manage-profile/security/api-tokens"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["JIRA_API_TOKEN", "ATLASSIAN_API_TOKEN"]
+prefixes = ["ATATT"]
+gitleaks = ["atlassian-api-token"]
+expires = "always"
+rotate_url = "https://id.atlassian.com/manage-profile/security/api-tokens"
+
+[[provider]]
+id = "npm"
+name = "npm"
+aliases = ["npmjs"]
+console = "https://www.npmjs.com/settings/~/tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["NPM_TOKEN"]
+prefixes = ["npm_"]
+gitleaks = ["npm-access-token"]
+expires = "always"
+rotate_url = "https://www.npmjs.com/settings/~/tokens"
+
+[[provider]]
+id = "pypi"
+name = "PyPI"
+console = "https://pypi.org/manage/account/token"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["TWINE_PASSWORD"]
+prefixes = ["pypi-"]
+gitleaks = ["pypi-upload-token"]
+expires = "never"
+
+[[provider]]
+id = "docker-hub"
+name = "Docker Hub"
+aliases = ["docker", "dockerhub"]
+console = "https://app.docker.com/settings/personal-access-tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "docker.registry"
+prefixes = ["dckr_pat_", "dckr_oat_"]
+expires = "optional"
+rotate_url = "https://app.docker.com/settings/personal-access-tokens"
+
+[[provider]]
+id = "huggingface"
+name = "Hugging Face"
+console = "https://huggingface.co/settings/tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["HF_TOKEN"]
+prefixes = ["hf_"]
+gitleaks = ["huggingface-access-token", "huggingface-organization-api-token"]
+rotate_url = "https://huggingface.co/settings/tokens"
+
+[[provider]]
+id = "replicate"
+name = "Replicate"
+console = "https://replicate.com/account/api-tokens"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["REPLICATE_API_TOKEN"]
+prefixes = ["r8_"]
+rotate_url = "https://replicate.com/account/api-tokens"
+
+[[provider]]
+id = "groq"
+name = "Groq"
+console = "https://console.groq.com/keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["GROQ_API_KEY"]
+prefixes = ["gsk_"]
+rotate_url = "https://console.groq.com/keys"
+
+[[provider]]
+id = "mistral"
+name = "Mistral"
+console = "https://console.mistral.ai/api-keys"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["MISTRAL_API_KEY"]
+expires = "optional"
+rotate_url = "https://console.mistral.ai/api-keys"
+
+[[provider]]
+id = "algolia"
+name = "Algolia"
+console = "https://dashboard.algolia.com"
+
+[[provider.credential]]
+id = "admin-api-key"
+label = "Admin API key"
+shape = "token"
+env = ["ALGOLIA_API_KEY"]
+gitleaks = ["algolia-api-key"]
+expires = "never"
+
+[[provider]]
+id = "clerk"
+name = "Clerk"
+console = "https://dashboard.clerk.com"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret key"
+shape = "token"
+env = ["CLERK_SECRET_KEY"]
+prefixes = ["sk_live_", "sk_test_"]
+environment_by_prefix = { "sk_live_" = "production", "sk_test_" = "test" }
+
+[[provider.credential]]
+id = "publishable-key"
+label = "Publishable key"
+shape = "token"
+public = true
+prefixes = ["pk_live_", "pk_test_"]
+environment_by_prefix = { "pk_live_" = "production", "pk_test_" = "test" }
+
+[[provider]]
+id = "auth0"
+name = "Auth0"
+console = "https://manage.auth0.com"
+
+[[provider.credential]]
+id = "application"
+label = "Application"
+shape = "oauth-client"
+env = ["AUTH0_CLIENT_SECRET"]
+expires = "never"
+
+[[provider]]
+id = "shopify"
+name = "Shopify"
+console = "https://admin.shopify.com"
+
+[[provider.credential]]
+id = "admin-api-token"
+label = "Admin API token"
+shape = "token"
+env = ["SHOPIFY_API_KEY"]
+prefixes = ["shpat_", "shpca_", "shppa_"]
+gitleaks = [
+  "shopify-access-token",
+  "shopify-custom-access-token",
+  "shopify-private-app-access-token",
+]
+expires = "never"
+
+[[provider.credential]]
+id = "app-secret"
+label = "App secret"
+shape = "oauth-client"
+env = ["SHOPIFY_API_SECRET"]
+prefixes = ["shpss_"]
+gitleaks = ["shopify-shared-secret"]
+
+[[provider]]
+id = "doppler"
+name = "Doppler"
+console = "https://dashboard.doppler.com"
+
+[[provider.credential]]
+id = "token"
+label = "Service or personal token"
+shape = "token"
+env = ["DOPPLER_TOKEN"]
+prefixes = ["dp.pt.", "dp.st."]
+gitleaks = ["doppler-api-token"]
+expires = "optional"
+
+[[provider]]
+id = "1password"
+name = "1Password"
+aliases = ["one password"]
+console = "https://my.1password.com/developer-tools"
+
+[[provider.credential]]
+id = "service-account-token"
+label = "Service account token"
+shape = "token"
+env = ["OP_SERVICE_ACCOUNT_TOKEN"]
+prefixes = ["ops_eyJ"]
+gitleaks = ["1password-service-account-token"]
+expires = "optional"
+
+[[provider]]
+id = "terraform-cloud"
+name = "HCP Terraform"
+aliases = ["terraform", "terraform cloud", "hcp"]
+console = "https://app.terraform.io/app/settings/tokens"
+
+[[provider.credential]]
+id = "api-token"
+label = "User, team or org token"
+shape = "token"
+env = ["TF_TOKEN_app_terraform_io"]
+gitleaks = ["hashicorp-tf-api-token"]
+expires = "always"
+rotate_url = "https://app.terraform.io/app/settings/tokens"
+
+[[provider]]
+id = "pulumi"
+name = "Pulumi"
+console = "https://app.pulumi.com/account/tokens"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["PULUMI_ACCESS_TOKEN"]
+prefixes = ["pul-"]
+gitleaks = ["pulumi-api-token"]
+expires = "optional"
+rotate_url = "https://app.pulumi.com/account/tokens"
+
+[[provider]]
+id = "mapbox"
+name = "Mapbox"
+console = "https://account.mapbox.com/access-tokens"
+
+[[provider.credential]]
+id = "secret-token"
+label = "Secret token"
+shape = "token"
+env = ["MAPBOX_ACCESS_TOKEN"]
+gitleaks = ["mapbox-api-token"]
+expires = "never"
+rotate_url = "https://account.mapbox.com/access-tokens"

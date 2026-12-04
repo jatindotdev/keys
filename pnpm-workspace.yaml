@@ -1,0 +1,11 @@
+# Packages whose install scripts may run (pnpm blocks them by default).
+allowBuilds:
+  esbuild: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@cloudflare/vite-plugin@1.72.0'
+  - '@cloudflare/workers-utils@0.61.0'
+  - '@tanstack/react-virtual@3.14.32'
+  - '@tanstack/virtual-core@3.19.17'
+  - miniflare@5.20261201.0-beta
+  - wrangler@4.171.0

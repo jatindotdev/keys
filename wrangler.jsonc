@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "keys",
+  // Set before the first deploy: the account that holds the jatinkumar.dev zone.
+  // "account_id": "",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  // Every request runs the Worker first, so nothing, not even index.html, is
+  // served before the Cloudflare Access check passes.
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+  // The custom domain is the only way in, and Access covers all of it;
+  // workers.dev and preview URLs would bypass Access, so both stay off.
+  "routes": [{ "pattern": "keys.jatinkumar.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Encrypted vault files only: Keys never sends plaintext.
+  "r2_buckets": [{ "binding": "VAULT", "bucket_name": "keys-vault" }],
+  "vars": {
+    // Cloudflare Access: the team domain and the application's audience tag.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+  },
+}

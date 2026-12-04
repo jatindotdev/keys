@@ -1,0 +1,123 @@
+import { Hono } from 'hono';
+
+import {
+  type ApiError,
+  isDeletableKey,
+  isWritableKey,
+  MAX_OBJECT_BYTES,
+  type ObjectInfo,
+} from '../shared/objects';
+import { type AccessConfig, hasAccess } from './access';
+
+export interface Bindings extends AccessConfig {
+  VAULT: R2Bucket;
+  ASSETS: Fetcher;
+}
+
+/** Objects listed per R2 call (R2's own maximum). */
+const LIST_PAGE = 1000;
+
+function fail(error: ApiError) {
+  return { error };
+}
+
+/**
+ * The storage API. It only ever sees ciphertext. It lists, reads and creates
+ * objects, never overwrites one, and deletes only passkey slots
+ * (`shared/objects.ts`).
+ */
+export const app = new Hono<{ Bindings: Bindings }>();
+
+app.use('*', async (c, next) => {
+  if (!(await hasAccess(c.req.raw, c.env))) return c.json(fail('unauthorized'), 401);
+  return next();
+});
+
+app.get('/api/objects', async (c) => {
+  const prefix = c.req.query('prefix') ?? '';
+  const objects: ObjectInfo[] = [];
+  let cursor: string | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the previous page's cursor
+    const page = await c.env.VAULT.list({ prefix, cursor, limit: LIST_PAGE });
+    for (const o of page.objects) {
+      objects.push({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString() });
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return c.json({ objects }, 200, { 'cache-control': 'no-store' });
+});
+
+app.get('/api/objects/:key{.+}', async (c) => {
+  const object = await c.env.VAULT.get(c.req.param('key'));
+  if (!object) return c.json(fail('not-found'), 404);
+  return new Response(object.body, {
+    headers: {
+      'content-type': 'application/octet-stream',
+      // Objects never change once written, so a copy is always right.
+      'cache-control': 'private, max-age=31536000, immutable',
+      etag: object.httpEtag,
+    },
+  });
+});
+
+app.put('/api/objects/:key{.+}', async (c) => {
+  const key = c.req.param('key');
+  if (!isWritableKey(key)) return c.json(fail('bad-key'), 400);
+  const length = Number(c.req.header('content-length') ?? NaN);
+  if (!Number.isFinite(length) || length > MAX_OBJECT_BYTES) {
+    return c.json(fail('too-large'), 413);
+  }
+  const body = await c.req.arrayBuffer();
+  if (body.byteLength > MAX_OBJECT_BYTES) return c.json(fail('too-large'), 413);
+  // Create only: R2 refuses the write when an object with this name exists, so two
+  // devices racing for the same vault version can't both win.
+  const written = await c.env.VAULT.put(key, body, {
+    onlyIf: new Headers({ 'if-none-match': '*' }),
+  });
+  if (!written) return c.json(fail('exists'), 409);
+  return c.json({ key, size: written.size, uploaded: written.uploaded.toISOString() }, 201);
+});
+
+app.delete('/api/objects/:key{.+}', async (c) => {
+  const key = c.req.param('key');
+  if (!isDeletableKey(key)) return c.json(fail('bad-key'), 400);
+  await c.env.VAULT.delete(key);
+  return c.body(null, 204);
+});
+
+app.all('/api/*', (c) => c.json(fail('not-found'), 404));
+
+/**
+ * The page's own rules: only this origin's scripts, no framing, no outside
+ * connections. A secrets app trusts whoever serves its JavaScript, so nothing else
+ * may run or be loaded. Inline styles stay allowed for animation and layout
+ * values set from script.
+ */
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cross-origin-opener-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+};
+
+app.all('*', async (c) => {
+  const response = await c.env.ASSETS.fetch(c.req.raw);
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, headers });
+});

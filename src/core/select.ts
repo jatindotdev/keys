@@ -1,0 +1,155 @@
+import { currentVersion, hasConflict } from './merge';
+import type { Credential, CredentialVersion, Environment, VaultDoc } from './model';
+
+/**
+ * Read-only views of the vault for the UI: the list, filters, search, and what
+ * needs attention. Pure, so they're cheap to test and memoise.
+ */
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export type View = 'all' | 'expiring' | 'rotation' | 'conflicts' | 'deleted';
+
+export interface Row {
+  id: string;
+  credential: Credential;
+  current: CredentialVersion;
+  conflict: boolean;
+  /** Days until it expires (negative once expired); undefined without a date. */
+  expiresInDays?: number;
+  /** Days until rotation is due (negative when overdue); undefined without a reminder. */
+  rotationDueInDays?: number;
+}
+
+/** When a secret field last changed: the oldest version since which every secret value is the same. */
+export function lastChanged(credential: Credential, secretKeys: (key: string) => boolean): string {
+  const current = currentVersion(credential);
+  const secrets = (v: CredentialVersion) =>
+    JSON.stringify(
+      Object.entries(v.fields)
+        .filter(([key]) => secretKeys(key))
+        .toSorted(([a], [b]) => a.localeCompare(b)),
+    );
+  const now = secrets(current);
+  let since = current.createdAt;
+  for (let i = credential.versions.length - 1; i >= 0; i--) {
+    const version = credential.versions[i];
+    if (!version || version.deleted) continue;
+    if (secrets(version) !== now) break;
+    since = version.createdAt;
+  }
+  return since;
+}
+
+export function toRow(
+  credential: Credential,
+  now: Date,
+  secretKeys: (kind: string, key: string) => boolean,
+): Row {
+  const current = currentVersion(credential);
+  const row: Row = { id: credential.id, credential, current, conflict: hasConflict(credential) };
+  if (current.expiresAt) {
+    row.expiresInDays = Math.floor((Date.parse(current.expiresAt) - now.getTime()) / MS_PER_DAY);
+  }
+  if (current.rotateEveryDays) {
+    const changed = lastChanged(credential, (key) => secretKeys(current.kind, key));
+    const due = Date.parse(changed) + current.rotateEveryDays * MS_PER_DAY;
+    row.rotationDueInDays = Math.floor((due - now.getTime()) / MS_PER_DAY);
+  }
+  return row;
+}
+
+export interface Filter {
+  view: View;
+  project?: string;
+  environment?: Environment;
+  query?: string;
+  warningDays: number;
+}
+
+/** Lowercase words of everything searchable about a version, never its secret values. */
+function haystack(version: CredentialVersion, extra: string[]): string {
+  return [
+    version.name,
+    version.kind,
+    version.provider ?? '',
+    version.providerCredential ?? '',
+    version.environment ?? '',
+    ...version.labels,
+    ...Object.keys(version.fields),
+    ...Object.keys(version.files),
+    ...Object.values(version.env),
+    ...extra,
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+/**
+ * The rows for a filter, sorted for reading: by name, except the attention views,
+ * which put the most urgent first. Search matches every word anywhere in the
+ * name, kind, provider, labels, field names, file names and env names.
+ */
+export function rows(
+  vault: VaultDoc,
+  filter: Filter,
+  now: Date,
+  secretKeys: (kind: string, key: string) => boolean,
+  searchExtra: (version: CredentialVersion) => string[] = () => [],
+): Row[] {
+  const words = (filter.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const out: Row[] = [];
+  for (const credential of Object.values(vault.credentials)) {
+    const row = toRow(credential, now, secretKeys);
+    const { current } = row;
+    if (filter.view === 'deleted' ? !current.deleted : current.deleted) continue;
+    if (filter.project && current.project !== filter.project) continue;
+    if (filter.environment && current.environment !== filter.environment) continue;
+    if (
+      filter.view === 'expiring' &&
+      !(row.expiresInDays !== undefined && row.expiresInDays <= filter.warningDays)
+    )
+      continue;
+    if (
+      filter.view === 'rotation' &&
+      !(row.rotationDueInDays !== undefined && row.rotationDueInDays <= 0)
+    )
+      continue;
+    if (filter.view === 'conflicts' && !row.conflict) continue;
+    if (words.length > 0) {
+      const text = haystack(current, searchExtra(current));
+      if (!words.every((word) => text.includes(word))) continue;
+    }
+    out.push(row);
+  }
+  if (filter.view === 'expiring') {
+    out.sort((a, b) => (a.expiresInDays ?? 0) - (b.expiresInDays ?? 0));
+  } else if (filter.view === 'rotation') {
+    out.sort((a, b) => (a.rotationDueInDays ?? 0) - (b.rotationDueInDays ?? 0));
+  } else {
+    out.sort((a, b) =>
+      a.current.name.localeCompare(b.current.name, undefined, { sensitivity: 'base' }),
+    );
+  }
+  return out;
+}
+
+/** Counts for the sidebar's attention views. */
+export function attention(
+  vault: VaultDoc,
+  now: Date,
+  secretKeys: (kind: string, key: string) => boolean,
+): { expiring: number; expired: number; rotation: number; conflicts: number } {
+  const counts = { expiring: 0, expired: 0, rotation: 0, conflicts: 0 };
+  for (const credential of Object.values(vault.credentials)) {
+    const row = toRow(credential, now, secretKeys);
+    if (row.current.deleted) continue;
+    if (row.expiresInDays !== undefined) {
+      if (row.expiresInDays < 0) counts.expired++;
+      else if (row.expiresInDays <= vault.settings.expiryWarningDays) counts.expiring++;
+    }
+    if (row.rotationDueInDays !== undefined && row.rotationDueInDays <= 0) counts.rotation++;
+    if (row.conflict) counts.conflicts++;
+  }
+  return counts;
+}

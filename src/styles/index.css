@@ -1,0 +1,259 @@
+/*
+ * Keys' theme. Every colour, size, radius, type style and motion value comes from
+ * the studio tokens (`tokens.generated.css`, copied from the assets repo's
+ * `dist/tokens/tokens.css`; never edit it, copy it again after a token change).
+ *
+ * Tailwind's theme is mapped onto those tokens, so a class like `bg-surface-card`
+ * or `text-secondary` is a token. Keys' own additions are at the bottom, each named
+ * and explained; they are the deviations listed in AGENTS.md.
+ *
+ * Light, dark and Increase Contrast follow the system (tokens.css's media queries);
+ * `data-theme` on <html> pins one.
+ */
+@import 'tailwindcss';
+@import './tokens.generated.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import '@fontsource-variable/manrope';
+
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-base: var(--color-role-surface-base-solid);
+  --color-card: var(--color-role-surface-card);
+  --color-raised: var(--color-role-surface-raised);
+  --color-menu: var(--color-role-surface-menu);
+  --color-pill: var(--color-role-surface-pill);
+  --color-track: var(--color-role-track);
+  --color-highlight: var(--color-role-highlight);
+  --color-hairline: var(--color-role-hairline);
+  --color-boundary: var(--color-role-control-boundary);
+  --color-scrim: var(--color-role-scrim);
+
+  --color-primary: var(--color-role-text-primary);
+  --color-secondary: var(--color-role-text-secondary);
+  --color-link: var(--color-role-link);
+  --color-on-action: var(--color-role-on-action);
+
+  --color-action: var(--color-role-action-primary);
+  --color-action-hover: var(--color-role-action-primary-hover);
+  --color-action-pressed: var(--color-role-action-primary-pressed);
+  --color-action-secondary: var(--color-role-action-secondary);
+  --color-disabled: var(--color-role-disabled-fill);
+  --color-focus: var(--color-role-focus-ring);
+  --color-open-ring: var(--color-role-open-ring);
+
+  --color-danger: var(--color-role-status-danger);
+  --color-danger-fill: var(--color-role-status-danger-fill);
+  --color-warning: var(--color-role-status-warning);
+  --color-warning-fill: var(--color-role-status-warning-fill);
+  --color-warning-text: var(--color-role-status-warning-text);
+  --color-good: var(--color-role-status-good);
+  --color-success: var(--color-role-status-success);
+
+  /* Borrowed from Arca, which Keys replaces: its approved verdigris accent. */
+  --color-accent: var(--app-arca-color-accent);
+
+  --spacing: var(--space-xxs);
+  --space-xxxs: var(--space-xxxs);
+
+  --radius-*: initial;
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-control: var(--radius-control);
+  --radius-menu: var(--radius-menu);
+  --radius-menu-row: var(--radius-menu-row);
+  --radius-card: var(--radius-card);
+  --radius-panel: var(--radius-panel);
+  --radius-pill: var(--radius-pill);
+
+  --shadow-*: initial;
+  --shadow-menu: var(--shadow-menu);
+  --shadow-window: var(--shadow-window);
+  --shadow-knob: var(--shadow-knob);
+
+  --font-sans: var(--font-family-system);
+  --font-mono: 'JetBrains Mono', var(--font-family-mono);
+  --font-brand: var(--font-family-brand), var(--font-family-system);
+
+  --text-*: initial;
+  --text-micro: var(--type-micro-size);
+  --text-caption: var(--type-caption-size);
+  --text-callout: var(--type-callout-size);
+  --text-body: var(--type-body-size);
+  --text-section: var(--type-section-title-size);
+  --text-panel: var(--type-panel-title-size);
+  --text-reading: var(--type-reading-size);
+  --text-page: var(--type-page-title-size);
+  --text-window: var(--type-window-title-size);
+  --text-title: var(--type-title-size);
+  --text-hero: var(--type-hero-size);
+
+  --leading-heading: var(--line-height-heading);
+  --leading-interface: var(--line-height-interface);
+  --leading-reading: var(--line-height-reading);
+
+  --ease-out: var(--keys-ease-out);
+  --ease-in-out: var(--keys-ease-in-out);
+  --ease-drawer: var(--keys-ease-drawer);
+}
+
+/* Keys' own values (deviations, recorded in AGENTS.md). */
+:root {
+  /*
+   * Stronger curves than the studio's `motion.easing` (which are CSS's built-in
+   * strength). Proposed to the studio as a token change; until then, Keys' own.
+   */
+  --keys-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --keys-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --keys-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Durations: UI stays under 250 ms, exits faster than entrances. */
+  --keys-duration-press: 120ms;
+  --keys-duration-pop-in: 180ms;
+  --keys-duration-pop-out: 130ms;
+  --keys-duration-sheet-in: 320ms;
+  --keys-duration-sheet-out: 220ms;
+
+  /* How far a pressed control shrinks. */
+  --keys-press-scale: 0.97;
+
+  /*
+   * The web is read at arm's length on a phone: body text grows there, and inputs
+   * stay at 16 px so iOS never zooms into a focused field.
+   */
+  --keys-phone-body: 15px;
+  --keys-phone-input: 16px;
+
+  /* Layout. */
+  --keys-sidebar-width: var(--size-main-window-sidebar-width);
+  --keys-list-width: 360px;
+  --keys-detail-max: 720px;
+  --keys-row-height: 52px;
+  --keys-phone-tabbar: 56px;
+}
+
+@layer base {
+  html {
+    background: var(--color-role-surface-base-solid);
+    color: var(--color-role-text-primary);
+    font-family: var(--font-family-system);
+    font-size: var(--type-body-size);
+    line-height: var(--line-height-interface);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    outline: var(--border-focus-ring) solid var(--color-role-focus-ring);
+    outline-offset: var(--border-focus-offset);
+  }
+
+  ::selection {
+    background: var(--color-role-highlight);
+  }
+
+  @media (max-width: 767px) {
+    html {
+      font-size: var(--keys-phone-body);
+    }
+
+    input,
+    textarea,
+    select {
+      font-size: var(--keys-phone-input);
+    }
+  }
+}
+
+@layer components {
+  /* Anything pressable gives way a little the instant it's pressed. */
+  .pressable {
+    transition: transform var(--keys-duration-press) var(--keys-ease-out);
+  }
+
+  .pressable:active:not(:disabled, [data-disabled]) {
+    transform: scale(var(--keys-press-scale));
+  }
+
+  /* Popups (menus, popovers, tooltips) grow from their trigger. */
+  .popup {
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity var(--keys-duration-pop-in) var(--keys-ease-out),
+      transform var(--keys-duration-pop-in) var(--keys-ease-out);
+  }
+
+  .popup[data-starting-style] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  .popup[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: var(--keys-duration-pop-out);
+  }
+
+  .popup[data-instant] {
+    transition-duration: 0ms;
+  }
+
+  /* Values are monospaced with figures that line up. */
+  .value {
+    font-family: 'JetBrains Mono', var(--font-family-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'zero' 1;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable:active:not(:disabled, [data-disabled]) {
+    transform: none;
+  }
+
+  .popup,
+  .popup[data-starting-style],
+  .popup[data-ending-style] {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --color-role-scrim: rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* Printing the recovery key during setup: only the words on the page, no controls. */
+@media print {
+  button,
+  nav,
+  label,
+  [role='status'] {
+    display: none !important;
+  }
+}

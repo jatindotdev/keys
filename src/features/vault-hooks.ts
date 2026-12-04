@@ -1,0 +1,43 @@
+import { useMemo } from 'react';
+
+import { kind } from '@/core/kinds';
+import type { VaultDoc } from '@/core/model';
+import { attention, rows, type Filter } from '@/core/select';
+import { useNow } from '@/lib/now';
+import { useSession } from '@/vault/react';
+
+/** The open vault. Only used below the gate, where the vault is always unlocked. */
+export function useVault(): VaultDoc {
+  const { snapshot } = useSession();
+  if (!snapshot.vault) throw new Error('The vault is locked.');
+  return snapshot.vault;
+}
+
+/** Whether a kind's field is secret, including custom kinds. Unknown fields count as secret. */
+export function useSecretKeys(vault: VaultDoc) {
+  const { customKinds } = vault;
+  return useMemo(
+    () => (kindId: string, key: string) => {
+      const field = kind(kindId, customKinds)?.fields.find((f) => f.key === key);
+      return field ? field.secret : true;
+    },
+    [customKinds],
+  );
+}
+
+export function useRows(filter: Filter) {
+  const vault = useVault();
+  const secretKeys = useSecretKeys(vault);
+  const now = useNow();
+  return useMemo(
+    () => rows(vault, filter, new Date(now), secretKeys),
+    [vault, filter, secretKeys, now],
+  );
+}
+
+export function useAttention() {
+  const vault = useVault();
+  const secretKeys = useSecretKeys(vault);
+  const now = useNow();
+  return useMemo(() => attention(vault, new Date(now), secretKeys), [vault, secretKeys, now]);
+}

@@ -1,0 +1,84 @@
+import { Copy01Icon } from '@hugeicons/core-free-icons';
+import { TOTP, URI } from 'otpauth';
+import { useEffect, useMemo, useState } from 'react';
+
+import { copySecret } from '@/lib/clipboard';
+import { IconButton } from '@/ui/button';
+
+const MS_PER_SECOND = 1000;
+/** The ring's radius in the 20-unit viewBox. */
+const RING_RADIUS = 8;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+function parse(seed: string): TOTP | undefined {
+  try {
+    if (seed.startsWith('otpauth://')) {
+      const parsed = URI.parse(seed);
+      return parsed instanceof TOTP ? parsed : undefined;
+    }
+    return new TOTP({ secret: seed.replace(/\s+/g, '') });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The current one-time code, with a ring that empties as it runs out. The ring
+ * moves linearly, since it measures time.
+ */
+export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfterSeconds: number }) {
+  const totp = useMemo(() => parse(seed), [seed]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), MS_PER_SECOND);
+    return () => clearInterval(timer);
+  }, []);
+  if (!totp) return <p className="text-danger">This one-time code seed can’t be read.</p>;
+  const code = totp.generate({ timestamp: now });
+  const periodMs = totp.period * MS_PER_SECOND;
+  const left = periodMs - (now % periodMs);
+  const half = Math.floor(code.length / 2);
+  return (
+    <div className="flex items-center gap-4 rounded-card bg-card px-4 py-3">
+      <div className="flex flex-col">
+        <span className="text-callout text-secondary">One-time code</span>
+        <span className="value text-title font-medium tracking-widest text-primary" aria-live="off">
+          {code.slice(0, half)}&#8201;{code.slice(half)}
+        </span>
+      </div>
+      <svg
+        viewBox="0 0 20 20"
+        className="size-6 -rotate-90 text-action"
+        aria-label={`${Math.ceil(left / MS_PER_SECOND)} seconds left`}
+        role="img"
+      >
+        <circle
+          cx="10"
+          cy="10"
+          r={RING_RADIUS}
+          fill="none"
+          className="stroke-track"
+          strokeWidth="2.5"
+        />
+        <circle
+          cx="10"
+          cy="10"
+          r={RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={RING_CIRCUMFERENCE * (1 - left / periodMs)}
+          className="transition-[stroke-dashoffset] duration-1000 ease-linear"
+        />
+      </svg>
+      <span className="flex-1" />
+      <IconButton
+        icon={Copy01Icon}
+        label="Copy code"
+        onClick={() => void copySecret(code, 'Code', clearAfterSeconds)}
+      />
+    </div>
+  );
+}
