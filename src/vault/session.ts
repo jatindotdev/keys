@@ -14,7 +14,7 @@ import {
 } from '../../shared/objects';
 import { RECOVERY_SCRYPT_LOG_N } from './age-ops';
 import type { VaultCrypto } from './crypto';
-import type { Passkeys } from './passkeys';
+import { PasskeyCancelledError, type Passkeys } from './passkeys';
 import { generateRecoveryKey, normalizeRecoveryKey } from './recovery';
 import { type CiphertextCache, ConflictError, type ObjectStorage, OfflineError } from './storage';
 import { tar } from './tar';
@@ -205,6 +205,8 @@ export class Session implements VaultSession {
   private started: Promise<void> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private prompt: AbortController | undefined;
+  /** Bumped by every cancel, so a cancel pressed before the prompt opens still counts. */
+  private cancels = 0;
   private lastInput = 0;
   private stopWatching: (() => void)[] = [];
 
@@ -330,11 +332,21 @@ export class Session implements VaultSession {
   }
 
   cancelPasskey(): void {
+    this.cancels++;
     this.prompt?.abort();
     this.prompt = undefined;
   }
 
-  private async withPrompt<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  /**
+   * Runs a passkey prompt. `cancelsAtStart` is `this.cancels` read when the calling
+   * operation began: the UI shows Cancel as soon as it starts, before storage reads
+   * finish and the prompt opens, so a cancel in that gap must stop it too.
+   */
+  private async withPrompt<T>(
+    task: (signal: AbortSignal) => Promise<T>,
+    cancelsAtStart: number,
+  ): Promise<T> {
+    if (this.cancels !== cancelsAtStart) throw new PasskeyCancelledError();
     const controller = this.beginPrompt();
     try {
       return await task(controller.signal);
@@ -355,6 +367,7 @@ export class Session implements VaultSession {
   }
 
   async setup(passkeyLabel: string): Promise<SetupResult> {
+    const cancelsAtStart = this.cancels;
     await this.start();
     if (this.snapshot.status.kind !== 'empty') throw new Error('A vault already exists.');
     this.requireOnline();
@@ -363,7 +376,7 @@ export class Session implements VaultSession {
     const { ref, wrapped } = await this.withPrompt(async (signal) => {
       const created = await passkeys.create(passkeyLabel, signal);
       return { ref: created, wrapped: await passkeys.wrap(created, identity, signal) };
-    });
+    }, cancelsAtStart);
     const recoveryKey = generateRecoveryKey();
     const recoveryWrap = await crypto.wrapWithPassphrase(recoveryKey, identity, this.recoveryLogN);
     const createdAt = new Date(this.options.host.now()).toISOString();
@@ -401,6 +414,7 @@ export class Session implements VaultSession {
   }
 
   async unlockWithPasskey(): Promise<void> {
+    const cancelsAtStart = this.cancels;
     await this.start();
     const latest = this.requireLocked();
     const slots = new Map(
@@ -411,8 +425,9 @@ export class Session implements VaultSession {
     if (slots.size === 0) throw new Error('This vault has no passkeys. Use the recovery key.');
     const { passkeys, cache, rpId } = this.options;
     const known = await cache.getHints(rpId);
-    const { secret, ref } = await this.withPrompt((signal) =>
-      passkeys.unwrap(slots, known, signal),
+    const { secret, ref } = await this.withPrompt(
+      (signal) => passkeys.unwrap(slots, known, signal),
+      cancelsAtStart,
     );
     await cache.putHint({ rpId, ...ref });
     await this.open(secret, latest);
@@ -627,13 +642,14 @@ export class Session implements VaultSession {
   }
 
   async addPasskey(label: string): Promise<void> {
+    const cancelsAtStart = this.cancels;
     const { identity } = this.requireUnlocked();
     this.requireOnline();
     const { passkeys, storage, cache, rpId, host } = this.options;
     const { ref, wrapped } = await this.withPrompt(async (signal) => {
       const created = await passkeys.create(label, signal);
       return { ref: created, wrapped: await passkeys.wrap(created, identity, signal) };
-    });
+    }, cancelsAtStart);
     const key = slotKey(ref.slotId);
     await storage.put(key, wrapped);
     this.slotFiles = { ...this.slotFiles, [key]: wrapped };
