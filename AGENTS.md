@@ -9,7 +9,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 | Worker (Hono) | `worker/`                                                        | Serves the SPA behind Cloudflare Access, plus the storage API on R2 (`/api/objects`). Only ciphertext. Creates objects, never overwrites; deletes passkey slots only. Strict CSP. |
 | Object names  | `shared/objects.ts`                                              | `vault/<n>.age` (whole vault document, highest n is current), `files/<id>.age`, `keys/<slot>.age`, `keys/recovery.age`                                                            |
 | Vault model   | `src/core/model.ts`                                              | One JSON document; each credential keeps every version, append-only, with `parents`                                                                                               |
-| Catalog       | `src/core/kinds/`, `src/core/providers/`                         | Shapes and providers ported from Arca (`niduslabs/arca/docs/kinds.md`, `crates/arca-core/data/providers.toml`)                                                                    |
+| Catalog       | `src/core/kinds/`, `src/core/providers/`                         | Shapes and providers ported from Arca (`docs/kinds.md`, `crates/arca-core/data/providers.toml` in the archived `niduslabs-dev/arca` repo)                                                                    |
 | Recognition   | `src/core/recognize/`                                            | Import: finds what a file or value is (Arca's vendored Gitleaks rules, MIT)                                                                                                       |
 | Expiry        | `src/core/expiry/`                                               | Reads dates from certificates, keystores, SSH certs, GPG keys, JWTs                                                                                                               |
 | Session       | `src/vault/`                                                     | Unlock (passkey PRF via `age-encryption`, recovery key via scrypt), save with conflict re-apply, IndexedDB cache for offline reading, auto-lock                                   |
@@ -45,6 +45,9 @@ Recorded as `studio/design/language.md` "Staying inside the language" asks: the 
 | Accent (kit gap 22, `project.json` points at `color.role.actionPrimary`)       | The logo tile in Arca's verdigris (`--app-arca-color-accent`); buttons stay moss                                                                                                                                                              | Keys has no `app.keys` accent yet                                                                                                | 2026-12-04 |
 | `--k-mono` font family                                                         | JetBrains Mono, bundled (`--font-mono`)                                                                                                                                                                                                       | Values read as Arca's did; one mono face with tabular digits                                                                     | 2026-12-04 |
 
-## Not done without Jatin
+## Live setup
 
-Creating the R2 bucket, the Access application, DNS and the first deploy; making real passkeys; a GitHub repo. Steps: `docs/deploy.md`.
+- **GitHub:** `jatindotdev/keys` (private), studio repo defaults applied. Push only when Jatin says.
+- **Cloudflare (2026-12-04):** Worker `keys` on `keys.jatinkumar.dev`, R2 bucket `keys-vault`, Access team `niduslabs.cloudflareaccess.com`. Until `ACCESS_AUD` is set in `wrangler.jsonc`, the Worker refuses every request (401).
+- **Create-only writes** are proven on real R2: 15 rounds of 10 racing clients, exactly one winner each (`.claude/race/`).
+- **Still Jatin's:** the Access application (wrangler's login can't manage Access), making real passkeys, and importing real credentials. Steps: `docs/deploy.md`.
