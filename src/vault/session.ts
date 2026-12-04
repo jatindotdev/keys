@@ -1,4 +1,5 @@
 import { rebase } from '@/core/merge';
+import { upgradeVault } from '@/core/migrate';
 import { emptyVault, newId, VAULT_FORMAT, type VaultDoc } from '@/core/model';
 
 import {
@@ -139,16 +140,21 @@ function encodeVault(vault: VaultDoc): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(vault));
 }
 
+/** The oldest format this build upgrades on read (`src/core/migrate.ts`). */
+const OLDEST_FORMAT = 1;
+
 /**
  * A shape check, not full validation: the document was encrypted to our own key,
  * so it's trusted. The check catches a newer format and gross corruption.
  */
-function isVaultDoc(value: unknown): value is VaultDoc {
+function isVaultShape(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
     'format' in value &&
-    value.format === VAULT_FORMAT &&
+    typeof value.format === 'number' &&
+    value.format >= OLDEST_FORMAT &&
+    value.format <= VAULT_FORMAT &&
     'credentials' in value &&
     typeof value.credentials === 'object' &&
     'settings' in value &&
@@ -156,9 +162,14 @@ function isVaultDoc(value: unknown): value is VaultDoc {
   );
 }
 
-function decodeVault(bytes: Uint8Array): VaultDoc {
+/**
+ * Parses a decrypted vault document and upgrades an older format to the current one.
+ * Throws `VaultFormatError` for a newer format, so an older build never saves over
+ * data it can't keep (see `VAULT_FORMAT`).
+ */
+export function decodeVault(bytes: Uint8Array): VaultDoc {
   const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-  if (isVaultDoc(value)) return value;
+  if (isVaultShape(value)) return upgradeVault(value);
   const format =
     typeof value === 'object' && value !== null && 'format' in value ? value.format : undefined;
   if (typeof format === 'number' && format > VAULT_FORMAT) throw new VaultFormatError();

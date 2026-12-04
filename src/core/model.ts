@@ -13,8 +13,23 @@
  * at the files they had.
  */
 
-/** Bumped only for a change old builds can't read. */
-export const VAULT_FORMAT = 1;
+/**
+ * Bumped only for a change old builds can't read or would lose data in.
+ *
+ * - **1**: credentials carried one `project` and free-text `labels`.
+ * - **2** (2026-12-04): both became `tags` (ids into `VaultDoc.tags`). A build that
+ *   reads format 1 would drop every tag on its next save, so format 2 makes it stop
+ *   with "saved by a newer version of Keys" instead (`decodeVault` in
+ *   `src/vault/session.ts`). Format 1 documents are upgraded in memory on read
+ *   (`upgradeVault` in `src/core/migrate.ts`), history included; saving writes
+ *   only the format 2 shape.
+ *
+ * The rule for a future change: if a build that doesn't know a field would drop it
+ * when it saves, bump the format and add an upgrade step. Optional fields an older
+ * build may safely ignore don't need a bump, because a save rewrites the whole
+ * document and an older build keeps only what it knows.
+ */
+export const VAULT_FORMAT = 2;
 
 export interface VaultDoc {
   format: typeof VAULT_FORMAT;
@@ -23,7 +38,8 @@ export interface VaultDoc {
   /** When this document was saved, ISO 8601. */
   savedAt: string;
   credentials: Record<string, Credential>;
-  projects: Project[];
+  /** Tags in the person's order: the sidebar, pickers and settings list them this way. */
+  tags: Tag[];
   customKinds: CustomKind[];
   /** Names for the unlock slots (passkeys), kept inside the encryption. */
   slots: SlotInfo[];
@@ -49,10 +65,13 @@ export interface CredentialVersion {
   /** A provider id from the catalog, and the credential within it. */
   provider?: string;
   providerCredential?: string;
-  /** A project id from `VaultDoc.projects`. */
-  project?: string;
+  /**
+   * Tag ids from `VaultDoc.tags`, in the order they were added. An id whose tag was
+   * deleted is ignored when shown (history still names it "a deleted tag").
+   * Environment is not a tag: it drives `.env` export and the production warning.
+   */
+  tags: string[];
   environment?: Environment;
-  labels: string[];
   notes: string;
   /** Field key to value. Which fields are secret comes from the kind. */
   fields: Record<string, string>;
@@ -89,11 +108,42 @@ export const ENVIRONMENTS: readonly Environment[] = [
 /** Where an expiry date came from: set by hand, or read from the credential itself. */
 export type ExpiresSource = 'manual' | 'certificate' | 'jwt' | 'ssh-cert' | 'gpg';
 
-export interface Project {
+/**
+ * The 12 tag colours, also used for kind glyphs. Each is a set of CSS variables in
+ * `src/styles/index.css` (`--keys-tag-<colour>-tint`, `-fg`, `-dot`). Ids are stored,
+ * so they're permanent; a colour this build doesn't know shows as `slate`.
+ */
+export const TAG_COLOURS = [
+  'lime',
+  'green',
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'violet',
+  'purple',
+  'magenta',
+  'slate',
+] as const;
+
+export type TagColour = (typeof TAG_COLOURS)[number];
+
+export function isTagColour(value: unknown): value is TagColour {
+  return typeof value === 'string' && (TAG_COLOURS as readonly string[]).includes(value);
+}
+
+/**
+ * A tag: a folder that a credential can be in alongside others. Projects and
+ * labels both became tags in format 2.
+ */
+export interface Tag {
   id: string;
   name: string;
-  /** A hue in degrees for the project's dot, so projects tell apart at a glance. */
-  hue: number;
+  /** An id from `TAG_ICONS` (`src/features/tags/tag-icons.ts`); unknown ids draw the default. */
+  icon: string;
+  colour: TagColour;
 }
 
 export interface CustomKind {
@@ -150,7 +200,7 @@ export function emptyVault(): VaultDoc {
     vaultId: newId(),
     savedAt: new Date().toISOString(),
     credentials: {},
-    projects: [],
+    tags: [],
     customKinds: [],
     slots: [],
     settings: { ...DEFAULT_SETTINGS },

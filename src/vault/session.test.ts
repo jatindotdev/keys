@@ -53,7 +53,7 @@ function addCredential(name: string) {
     appendVersion(draft.credentials[id], {
       kind: 'generic',
       name,
-      labels: [],
+      tags: [],
       notes: '',
       fields: {},
       files: {},

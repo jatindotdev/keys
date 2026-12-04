@@ -1,5 +1,6 @@
+import { normalize } from './kinds';
 import { currentVersion, hasConflict } from './merge';
-import type { Credential, CredentialVersion, Environment, VaultDoc } from './model';
+import type { Credential, CredentialVersion, Environment, Tag, VaultDoc } from './model';
 
 /**
  * Read-only views of the vault for the UI: the list, filters, search, and what
@@ -76,7 +77,8 @@ export function toRow(
 
 export interface Filter {
   view: View;
-  project?: string;
+  /** Tag ids; a credential must carry every one. */
+  tags?: readonly string[];
   environment?: Environment;
   query?: string;
   warningDays: number;
@@ -90,7 +92,6 @@ function haystack(version: CredentialVersion, extra: string[]): string {
     version.provider ?? '',
     version.providerCredential ?? '',
     version.environment ?? '',
-    ...version.labels,
     ...Object.keys(version.fields),
     ...Object.keys(version.files),
     ...Object.values(version.env),
@@ -100,10 +101,40 @@ function haystack(version: CredentialVersion, extra: string[]): string {
     .toLowerCase();
 }
 
+/** The search prefix that matches a tag by name: `tag:splito`. */
+export const TAG_SEARCH_PREFIX = 'tag:';
+
+/**
+ * Splits a search into plain words and `tag:` terms. Words are lowercased; a tag
+ * term is normalised (`normalize` in kinds: no case, spaces, dots, dashes or
+ * underscores), so `tag:nidus-labs` finds "Nidus Labs".
+ */
+export function parseQuery(query: string): { words: string[]; tagTerms: string[] } {
+  const words: string[] = [];
+  const tagTerms: string[] = [];
+  for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    if (word.startsWith(TAG_SEARCH_PREFIX)) {
+      const term = normalize(word.slice(TAG_SEARCH_PREFIX.length));
+      if (term) tagTerms.push(term);
+    } else words.push(word);
+  }
+  return { words, tagTerms };
+}
+
+/** The version's tags that still exist, in its order. */
+export function tagsOf(version: CredentialVersion, tags: readonly Tag[]): Tag[] {
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  return version.tags.flatMap((id) => {
+    const tag = byId.get(id);
+    return tag ? [tag] : [];
+  });
+}
+
 /**
  * The rows for a filter, sorted for reading: by name, except the attention views,
  * which put the most urgent first. Search matches every word anywhere in the
- * name, kind, provider, labels, field names, file names and env names.
+ * name, kind, provider, tag names, field names, file names and env names; a
+ * `tag:name` term needs a tag whose name starts with it.
  */
 export function rows(
   vault: VaultDoc,
@@ -112,13 +143,13 @@ export function rows(
   secretKeys: (kind: string, key: string) => boolean,
   searchExtra: (version: CredentialVersion) => string[] = () => [],
 ): Row[] {
-  const words = (filter.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const { words, tagTerms } = parseQuery(filter.query ?? '');
   const out: Row[] = [];
   for (const credential of Object.values(vault.credentials)) {
     const row = toRow(credential, now, secretKeys);
     const { current } = row;
     if (filter.view === 'deleted' ? !current.deleted : current.deleted) continue;
-    if (filter.project && current.project !== filter.project) continue;
+    if (filter.tags?.some((id) => !current.tags.includes(id))) continue;
     if (filter.environment && current.environment !== filter.environment) continue;
     if (
       filter.view === 'expiring' &&
@@ -131,8 +162,10 @@ export function rows(
     )
       continue;
     if (filter.view === 'conflicts' && !row.conflict) continue;
-    if (words.length > 0) {
-      const text = haystack(current, searchExtra(current));
+    if (words.length > 0 || tagTerms.length > 0) {
+      const own = tagsOf(current, vault.tags);
+      if (!tagTerms.every((term) => own.some((t) => normalize(t.name).startsWith(term)))) continue;
+      const text = haystack(current, [...own.map((t) => t.name), ...searchExtra(current)]);
       if (!words.every((word) => text.includes(word))) continue;
     }
     out.push(row);

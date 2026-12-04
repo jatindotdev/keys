@@ -21,7 +21,8 @@
  * Warnings name credentials, fields and variables, never values.
  */
 import { ENV_FILE_KEY, hasCapability, kind } from './kinds';
-import type { CredentialVersion, CustomKind } from './model';
+import { currentVersion } from './merge';
+import type { CredentialVersion, CustomKind, Environment, VaultDoc } from './model';
 import { providerCredential } from './providers';
 
 /** The prefix of an `env` key that names a file rather than a field. */
@@ -309,4 +310,25 @@ export function exportDotenv(
     }
   }
   return { text: toDotenv(entries), warnings };
+}
+
+/**
+ * The `.env` file for every live credential carrying all of `tags` and, when given, in
+ * `environment`: the export behind a tag (and environment) filter. Credentials are taken
+ * by name, so which one wins a clashing name doesn't depend on storage order.
+ */
+export function exportDotenvFor(
+  vault: Pick<VaultDoc, 'credentials' | 'customKinds'>,
+  scope: { tags: readonly string[]; environment?: Environment },
+): { text: string; warnings: string[]; count: number } {
+  const versions = Object.values(vault.credentials)
+    .map(currentVersion)
+    .filter(
+      (v) =>
+        !v.deleted &&
+        scope.tags.every((id) => v.tags.includes(id)) &&
+        (scope.environment === undefined || v.environment === scope.environment),
+    )
+    .toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  return { ...exportDotenv(versions, vault.customKinds), count: versions.length };
 }

@@ -4,12 +4,13 @@ import {
   envNames,
   envPlan,
   exportDotenv,
+  exportDotenvFor,
   parseDotenv,
   quoteDotenvValue,
   toDotenv,
   upperSnake,
 } from './env';
-import type { CredentialVersion, CustomKind } from './model';
+import { emptyVault, type CredentialVersion, type CustomKind } from './model';
 
 function version(
   partial: Partial<CredentialVersion> & Pick<CredentialVersion, 'kind' | 'name'>,
@@ -18,7 +19,7 @@ function version(
     versionId: 'v',
     parents: [],
     createdAt: '2026-12-04T00:00:00Z',
-    labels: [],
+    tags: [],
     notes: '',
     fields: {},
     files: {},
@@ -199,5 +200,61 @@ describe('exportDotenv', () => {
       'Main db and Other db both set DATABASE_URL. Kept Main db.',
       'Cluster: KUBECONFIG points at a file, so it isn’t in the .env export.',
     ]);
+  });
+});
+
+describe('exportDotenvFor', () => {
+  it('exports the live credentials carrying every tag, in one environment', () => {
+    const vault = emptyVault();
+    const put = (
+      id: string,
+      v: Partial<CredentialVersion> & Pick<CredentialVersion, 'kind' | 'name'>,
+    ) => {
+      vault.credentials[id] = { id, versions: [version({ ...v, versionId: id })] };
+    };
+    put('a', {
+      kind: 'database.url',
+      name: 'B db',
+      fields: { url: 'b' },
+      tags: ['app'],
+      environment: 'production',
+    });
+    put('b', {
+      kind: 'database.url',
+      name: 'A db',
+      fields: { url: 'a' },
+      tags: ['app', 'x'],
+      environment: 'production',
+    });
+    put('c', {
+      kind: 'smtp',
+      name: 'Mail',
+      fields: { host: 'h', password: 'p' },
+      tags: ['app'],
+      environment: 'staging',
+    });
+    put('d', {
+      kind: 'smtp',
+      name: 'Other',
+      fields: { host: 'o' },
+      tags: ['other'],
+      environment: 'production',
+    });
+    put('e', {
+      kind: 'database.url',
+      name: 'Gone',
+      fields: { url: 'g' },
+      tags: ['app'],
+      deleted: true,
+    });
+    const prod = exportDotenvFor(vault, { tags: ['app'], environment: 'production' });
+    expect(prod.count).toBe(2);
+    expect(prod.text).toBe('DATABASE_URL=a\n');
+    expect(prod.warnings).toEqual(['A db and B db both set DATABASE_URL. Kept A db.']);
+    expect(exportDotenvFor(vault, { tags: ['app'], environment: 'staging' }).text).toBe(
+      'SMTP_PASSWORD=p\nSMTP_HOST=h\n',
+    );
+    expect(exportDotenvFor(vault, { tags: ['app', 'x'] }).count).toBe(1);
+    expect(exportDotenvFor(vault, { tags: ['app'] }).count).toBe(3);
   });
 });

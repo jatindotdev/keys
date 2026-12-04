@@ -137,7 +137,7 @@ const byId = (item: { id: string }) => item.id;
  * Re-applies my changes since `base` on top of `theirs`, the newer document
  * another device saved first. Credentials are unioned version by version, so a
  * credential both sides edited ends up with two heads rather than losing one
- * edit. Projects, custom kinds and slots take my changes per record unless they
+ * edit. Tags, custom kinds and slots take my changes per record unless they
  * changed the same record (`mergeList`); settings take mine per field unless they
  * changed that field too. The result keeps their identity fields and my
  * `savedAt`.
@@ -153,7 +153,7 @@ export function rebase(base: VaultDoc, mine: VaultDoc, theirs: VaultDoc): VaultD
     vaultId: theirs.vaultId,
     savedAt: mine.savedAt,
     credentials,
-    projects: mergeList(base.projects, mine.projects, theirs.projects, byId),
+    tags: mergeList(base.tags, mine.tags, theirs.tags, byId),
     customKinds: mergeList(base.customKinds, mine.customKinds, theirs.customKinds, byId),
     slots: mergeList(base.slots, mine.slots, theirs.slots, (s) => s.slotId),
     settings: mergeSettings(base.settings, mine.settings, theirs.settings),

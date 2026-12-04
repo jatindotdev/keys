@@ -5,8 +5,9 @@ import {
   type Credential,
   type CredentialVersion,
   emptyVault,
-  type Project,
   type SlotInfo,
+  type Tag,
+  type TagColour,
   type VaultDoc,
 } from './model';
 
@@ -22,7 +23,7 @@ function version(
     createdAt,
     kind: 'generic',
     name: versionId,
-    labels: [],
+    tags: [],
     notes: '',
     fields: {},
     files: {},
@@ -36,7 +37,7 @@ const T2 = '2026-12-01T11:00:00.000Z';
 const T3 = '2026-12-01T12:00:00.000Z';
 
 function content(name: string) {
-  return { kind: 'generic', name, labels: [], notes: '', fields: { v: name }, files: {}, env: {} };
+  return { kind: 'generic', name, tags: [], notes: '', fields: { v: name }, files: {}, env: {} };
 }
 
 describe('heads', () => {
@@ -162,7 +163,12 @@ function vaultWith(changes: Partial<VaultDoc> = {}): VaultDoc {
 }
 
 const kind = (id: string) => ({ id, name: id, fields: [] });
-const project = (id: string, name = id, hue = 0): Project => ({ id, name, hue });
+const tag = (id: string, name = id, colour: TagColour = 'blue', icon = 'folder'): Tag => ({
+  id,
+  name,
+  icon,
+  colour,
+});
 const slot = (slotId: string, label = slotId): SlotInfo => ({
   slotId,
   type: 'passkey',
@@ -173,10 +179,10 @@ const slot = (slotId: string, label = slotId): SlotInfo => ({
 describe('rebase', () => {
   it('returns theirs plus my savedAt when I changed nothing', () => {
     const base = vaultWith();
-    const theirs = vaultWith({ projects: [project('p')], savedAt: T2 });
+    const theirs = vaultWith({ tags: [tag('p')], savedAt: T2 });
     const mine = vaultWith({ savedAt: T3 });
     const out = rebase(base, mine, theirs);
-    expect(out.projects).toEqual(theirs.projects);
+    expect(out.tags).toEqual(theirs.tags);
     expect(out.savedAt).toBe(T3);
   });
 
@@ -240,7 +246,7 @@ describe('rebase', () => {
     const base = vaultWith({ credentials: { c: { id: 'c', versions: [a] } } });
     const mine = vaultWith({
       credentials: { c: { id: 'c', versions: [a, version('m', ['a'], T2)] } },
-      projects: [project('p')],
+      tags: [tag('p')],
     });
     const theirs = vaultWith({
       credentials: { c: { id: 'c', versions: [a, version('t', ['a'], T3)] } },
@@ -248,40 +254,37 @@ describe('rebase', () => {
     const before = JSON.stringify([base, mine, theirs]);
     const out = rebase(base, mine, theirs);
     out.credentials.c!.versions.push(version('x', [], T3));
-    out.projects[0]!.name = 'changed';
+    out.tags[0]!.name = 'changed';
     expect(JSON.stringify([base, mine, theirs])).toBe(before);
   });
 
   describe('lists', () => {
     it('takes my list when they left it alone', () => {
-      const base = vaultWith({ projects: [project('a'), project('b')] });
-      const mine = vaultWith({ projects: [project('b'), project('a', 'A')] });
+      const base = vaultWith({ tags: [tag('a'), tag('b')] });
+      const mine = vaultWith({ tags: [tag('b'), tag('a', 'A')] });
       const out = rebase(base, mine, base);
-      expect(out.projects).toEqual(mine.projects);
+      expect(out.tags).toEqual(mine.tags);
     });
 
     it('unions additions from both sides by id', () => {
-      const base = vaultWith({ projects: [project('a')] });
-      const mine = vaultWith({ projects: [project('a'), project('m')] });
-      const theirs = vaultWith({ projects: [project('a'), project('t')] });
-      expect(rebase(base, mine, theirs).projects.map((p) => p.id)).toEqual(['a', 't', 'm']);
+      const base = vaultWith({ tags: [tag('a')] });
+      const mine = vaultWith({ tags: [tag('a'), tag('m')] });
+      const theirs = vaultWith({ tags: [tag('a'), tag('t')] });
+      expect(rebase(base, mine, theirs).tags.map((p) => p.id)).toEqual(['a', 't', 'm']);
     });
 
     it('applies my rename when they changed something else', () => {
-      const base = vaultWith({ projects: [project('a'), project('b')] });
-      const mine = vaultWith({ projects: [project('a', 'Renamed'), project('b')] });
-      const theirs = vaultWith({ projects: [project('a'), project('b', 'b', 200)] });
-      expect(rebase(base, mine, theirs).projects).toEqual([
-        project('a', 'Renamed'),
-        project('b', 'b', 200),
-      ]);
+      const base = vaultWith({ tags: [tag('a'), tag('b')] });
+      const mine = vaultWith({ tags: [tag('a', 'Renamed'), tag('b')] });
+      const theirs = vaultWith({ tags: [tag('a'), tag('b', 'b', 'teal')] });
+      expect(rebase(base, mine, theirs).tags).toEqual([tag('a', 'Renamed'), tag('b', 'b', 'teal')]);
     });
 
     it('lets theirs win when both changed the same record', () => {
-      const base = vaultWith({ projects: [project('a')] });
-      const mine = vaultWith({ projects: [project('a', 'Mine')] });
-      const theirs = vaultWith({ projects: [project('a', 'Theirs')] });
-      expect(rebase(base, mine, theirs).projects).toEqual([project('a', 'Theirs')]);
+      const base = vaultWith({ tags: [tag('a')] });
+      const mine = vaultWith({ tags: [tag('a', 'Mine')] });
+      const theirs = vaultWith({ tags: [tag('a', 'Theirs')] });
+      expect(rebase(base, mine, theirs).tags).toEqual([tag('a', 'Theirs')]);
     });
 
     it('applies my removal when they left the record alone', () => {
@@ -292,24 +295,24 @@ describe('rebase', () => {
     });
 
     it('applies their removal when I left the record alone', () => {
-      const base = vaultWith({ projects: [project('a'), project('b')] });
-      const mine = vaultWith({ projects: [project('a'), project('b'), project('m')] });
-      const theirs = vaultWith({ projects: [project('a')] });
-      expect(rebase(base, mine, theirs).projects.map((p) => p.id)).toEqual(['a', 'm']);
+      const base = vaultWith({ tags: [tag('a'), tag('b')] });
+      const mine = vaultWith({ tags: [tag('a'), tag('b'), tag('m')] });
+      const theirs = vaultWith({ tags: [tag('a')] });
+      expect(rebase(base, mine, theirs).tags.map((p) => p.id)).toEqual(['a', 'm']);
     });
 
     it('keeps my edit of a record they removed', () => {
-      const base = vaultWith({ projects: [project('a'), project('b')] });
-      const mine = vaultWith({ projects: [project('a'), project('b', 'Kept')] });
-      const theirs = vaultWith({ projects: [project('a')] });
-      expect(rebase(base, mine, theirs).projects).toEqual([project('a'), project('b', 'Kept')]);
+      const base = vaultWith({ tags: [tag('a'), tag('b')] });
+      const mine = vaultWith({ tags: [tag('a'), tag('b', 'Kept')] });
+      const theirs = vaultWith({ tags: [tag('a')] });
+      expect(rebase(base, mine, theirs).tags).toEqual([tag('a'), tag('b', 'Kept')]);
     });
 
     it('drops a record both sides removed', () => {
-      const base = vaultWith({ projects: [project('a'), project('b')] });
-      const mine = vaultWith({ projects: [project('a'), project('m')] });
-      const theirs = vaultWith({ projects: [project('a'), project('t')] });
-      expect(rebase(base, mine, theirs).projects.map((p) => p.id)).toEqual(['a', 't', 'm']);
+      const base = vaultWith({ tags: [tag('a'), tag('b')] });
+      const mine = vaultWith({ tags: [tag('a'), tag('m')] });
+      const theirs = vaultWith({ tags: [tag('a'), tag('t')] });
+      expect(rebase(base, mine, theirs).tags.map((p) => p.id)).toEqual(['a', 't', 'm']);
     });
 
     it('merges custom kinds the same way', () => {
@@ -344,6 +347,63 @@ describe('rebase', () => {
         autoLockMinutes: 60,
         expiryWarningDays: 7,
       });
+    });
+  });
+
+  describe('tags on credentials', () => {
+    it('keeps a tag one side added and the other side’s edit as two heads, both carrying their tags', () => {
+      const a = version('a', [], T1, { tags: ['p'] });
+      const base = vaultWith({ tags: [tag('p')], credentials: { c: { id: 'c', versions: [a] } } });
+      const mine = vaultWith({
+        tags: [tag('p'), tag('m')],
+        credentials: {
+          c: { id: 'c', versions: [a, version('m', ['a'], T3, { tags: ['p', 'm'] })] },
+        },
+      });
+      const theirs = vaultWith({
+        tags: [tag('p')],
+        credentials: { c: { id: 'c', versions: [a, version('t', ['a'], T2, { tags: [] })] } },
+      });
+      const out = rebase(base, mine, theirs);
+      expect(out.tags.map((t) => t.id)).toEqual(['p', 'm']);
+      const c = out.credentials.c!;
+      expect(heads(c).map((v) => [v.versionId, v.tags])).toEqual([
+        ['t', []],
+        ['m', ['p', 'm']],
+      ]);
+    });
+
+    it('takes their deletion of a tag I didn’t touch, leaving my versions’ ids to be ignored', () => {
+      const base = vaultWith({ tags: [tag('p'), tag('q')] });
+      const mine = vaultWith({
+        tags: [tag('p'), tag('q')],
+        credentials: { c: { id: 'c', versions: [version('m', [], T2, { tags: ['q'] })] } },
+      });
+      const theirs = vaultWith({ tags: [tag('p')] });
+      const out = rebase(base, mine, theirs);
+      expect(out.tags.map((t) => t.id)).toEqual(['p']);
+      expect(out.credentials.c!.versions[0]!.tags).toEqual(['q']);
+    });
+
+    it('keeps a tag I recoloured when they deleted it, so an edit is never lost', () => {
+      const base = vaultWith({ tags: [tag('p'), tag('q')] });
+      const mine = vaultWith({ tags: [tag('p'), tag('q', 'q', 'lime')] });
+      const theirs = vaultWith({ tags: [tag('p')] });
+      expect(rebase(base, mine, theirs).tags).toEqual([tag('p'), tag('q', 'q', 'lime')]);
+    });
+
+    it('merges a rename on my side with a new icon on theirs per record: theirs wins the same tag', () => {
+      const base = vaultWith({ tags: [tag('p', 'Old')] });
+      const mine = vaultWith({ tags: [tag('p', 'New')] });
+      const theirs = vaultWith({ tags: [tag('p', 'Old', 'blue', 'rocket')] });
+      expect(rebase(base, mine, theirs).tags).toEqual([tag('p', 'Old', 'blue', 'rocket')]);
+    });
+
+    it('adds tags each side created, theirs first', () => {
+      const base = vaultWith({ tags: [tag('p')] });
+      const mine = vaultWith({ tags: [tag('p'), tag('m')] });
+      const theirs = vaultWith({ tags: [tag('p'), tag('t')] });
+      expect(rebase(base, mine, theirs).tags.map((t) => t.id)).toEqual(['p', 't', 'm']);
     });
   });
 });
