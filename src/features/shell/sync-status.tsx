@@ -30,7 +30,10 @@ export function SyncStatus({
     sync.kind === 'saving'
       ? 'Saving…'
       : sync.kind === 'offline'
-        ? 'Offline. Reading only.'
+        ? // The device may be online while Keys' server can't be reached; say which.
+          navigator.onLine
+          ? 'Can’t reach Keys. Reading only.'
+          : 'Offline. Reading only.'
         : sync.kind === 'error'
           ? sync.message
           : sync.savedAt
