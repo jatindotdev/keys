@@ -7,6 +7,7 @@ import {
   MAX_OBJECT_BYTES,
   type ObjectInfo,
 } from '../shared/objects';
+import { type AppVersion, UNKNOWN_BUILD, VAULT_FORMAT, VERSION_PATH } from '../shared/version';
 import { type AccessConfig, accessCaller, type Caller } from './access';
 
 export interface Bindings extends AccessConfig {
@@ -91,6 +92,20 @@ app.delete('/api/objects/:key{.+}', async (c) => {
   await c.env.VAULT.delete(key);
   return c.body(null, 204);
 });
+
+/** This build's commit (`vite.config.ts`), or `unknown` when it wasn't built by Vite. */
+const BUILD =
+  typeof KEYS_BUILD_COMMIT === 'string' && KEYS_BUILD_COMMIT ? KEYS_BUILD_COMMIT : UNKNOWN_BUILD;
+
+/**
+ * The build and the newest vault format this deployment's app writes. The CLI
+ * checks it before saving (`cli/app-version.ts`). Behind Access like everything else.
+ */
+app.get(VERSION_PATH, (c) =>
+  c.json({ build: BUILD, vaultFormat: VAULT_FORMAT } satisfies AppVersion, 200, {
+    'cache-control': 'no-store',
+  }),
+);
 
 app.all('/api/*', (c) => c.json(fail('not-found'), 404));
 

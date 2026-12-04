@@ -13,8 +13,11 @@
  * at the files they had.
  */
 
+import { VAULT_FORMAT } from '../../shared/version';
+
 /**
- * Bumped only for a change old builds can't read or would lose data in.
+ * `VAULT_FORMAT` (defined in `shared/version.ts`, so the Worker can report it):
+ * bumped only for a change old builds can't read or would lose data in.
  *
  * - **1**: credentials carried one `project` and free-text `labels`.
  * - **2** (2026-12-04): both became `tags` (ids into `VaultDoc.tags`). A build that
@@ -29,7 +32,7 @@
  * build may safely ignore don't need a bump, because a save rewrites the whole
  * document and an older build keeps only what it knows.
  */
-export const VAULT_FORMAT = 2;
+export { VAULT_FORMAT };
 
 export interface VaultDoc {
   format: typeof VAULT_FORMAT;

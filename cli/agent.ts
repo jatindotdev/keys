@@ -48,6 +48,11 @@ export interface AgentOptions {
   session: Session;
   host: NodeHost;
   clipboard: Clipboard;
+  /**
+   * Runs before every save and throws to stop it: the CLI checks that the deployed
+   * app reads the vault format it writes (`checkAppReadsOurFormat`).
+   */
+  beforeSave?: () => Promise<void>;
   idleMs?: number;
   /** Called once, after the agent has stopped and the clipboard is cleared. */
   onExit?: () => void;
@@ -174,6 +179,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         await session.refresh();
         let result: { created: boolean; field: string } | undefined;
         const { op: _op, ...set } = request;
+        await options.beforeSave?.();
         await session.save((draft) => {
           result = setValue(draft, set);
         });
@@ -185,6 +191,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         // A dry run first, so an edit with nothing to do saves no new vault version.
         const dry = applyEdit(structuredClone(vault()), request.edit);
         if (!dry.changed) return { op: 'edit', ...dry };
+        await options.beforeSave?.();
         let result: EditResult | undefined;
         await session.save((draft) => {
           result = applyEdit(draft, request.edit);

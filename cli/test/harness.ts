@@ -7,12 +7,14 @@ import { Session } from '@/vault/session';
 import { CiphertextCache } from '@/vault/storage';
 import { FakeHost, FakePasskeys, TEST_SCRYPT_LOG_N } from '@/vault/test/fakes';
 
+import { VERSION_PATH } from '../../shared/version';
 import { type Agent, startAgent } from '../agent';
+import { checkAppReadsOurFormat } from '../app-version';
 import type { Clipboard } from '../clipboard';
 import { readAccess, requireConfig } from '../config';
 import type { Context } from '../main';
 import { paths } from '../paths';
-import { remoteStorage } from '../remote';
+import { remoteFetch, remoteStorage } from '../remote';
 import { cliSession, NodeHost } from '../session';
 import { SoftwareEnclave } from './software-enclave';
 
@@ -100,12 +102,16 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
   /** The CLI's requests' hosts. */
   const hosts: string[] = [];
   let refuse = false;
+  /** Replaces the Worker's answer to `/api/version`, as an older or newer app would give. */
+  let versionAnswer: (() => Response) | undefined;
   const serve =
     (fromWeb: boolean): typeof fetch =>
     async (input, init) => {
       if (refuse)
         return new Response(null, { status: 302, headers: { location: 'https://login' } });
       const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (versionAnswer && url.pathname === VERSION_PATH) return versionAnswer();
       const body = request.method === 'PUT' ? await request.arrayBuffer() : undefined;
       const headers = new Headers(request.headers);
       if (body) headers.set('content-length', String(body.byteLength));
@@ -113,7 +119,10 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
         clientIds.push(headers.get('cf-access-client-id'));
         hosts.push(new URL(request.url).host);
       }
-      return app.request(request.url, { method: request.method, headers, body }, bindings);
+      // The Worker honours DEV_SKIP_ACCESS only on localhost, so the request reaches
+      // it there, whatever host the CLI was given.
+      const local = new URL(`${url.pathname}${url.search}`, 'http://localhost');
+      return app.request(local.href, { method: request.method, headers, body }, bindings);
     };
   const fetcher = serve(false);
 
@@ -154,6 +163,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
         host,
       );
       await session.unlockWithSlot(() => Promise.resolve(identity));
+      const access = await readAccess(p);
       agents.push(
         await startAgent({
           socketPath: p.socket,
@@ -161,6 +171,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
           session,
           host,
           clipboard,
+          beforeSave: () => checkAppReadsOurFormat(remoteFetch(config.url, access, fetcher)),
           idleMs,
         }),
       );
@@ -211,6 +222,10 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     },
     refuseAccess: (on: boolean) => {
       refuse = on;
+    },
+    /** Answers `/api/version` with this instead of the Worker; undefined restores it. */
+    answerVersion: (answer: (() => Response) | undefined) => {
+      versionAnswer = answer;
     },
     async cleanup() {
       await Promise.all(agents.map((a) => a.stop()));

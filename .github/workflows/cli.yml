@@ -5,7 +5,11 @@
 # when cli/enclave/ (its code or Keys.icns) changes, or by hand with "enclave"; otherwise
 # the helper already in cli-latest is kept.
 # Release assets: keys.mjs, Keys.app.zip, install.sh, version.json (commit and
-# build time) and SHA256SUMS over all four.
+# build time) and SHA256SUMS over all four. While the repo is public, publish
+# also makes a GitHub artifact attestation (build provenance) for keys.mjs,
+# Keys.app.zip and install.sh, which install.sh and `keys update` check with
+# `gh attestation verify`. A private repo gets none: GitHub makes them there
+# only on Enterprise Cloud.
 name: CLI
 
 on:
@@ -133,6 +137,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      # Artifact attestations: id-token signs them through Sigstore.
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -168,6 +175,16 @@ jobs:
           printf '{"commit":"%s","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
           sha256sum keys.mjs Keys.app.zip install.sh version.json > SHA256SUMS
           cat SHA256SUMS version.json
+      # Every run attests all three, the reused helper too, so each published
+      # file has an attestation from the run that published it.
+      - name: Attest build provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            out/keys.mjs
+            out/Keys.app.zip
+            out/install.sh
       # The release is a prerelease so it never shows as the repo's latest.
       # Its tag moves to this commit; the assets are replaced in place.
       - name: Publish

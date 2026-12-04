@@ -12,6 +12,8 @@ import { LastPasskeyError } from '@/vault/session';
 import { isCliSlotFile } from '@/vault/slots';
 
 import { slotKey } from '../shared/objects';
+import { type AppVersion, FORMAT_BEFORE_VERSION_ENDPOINT, VAULT_FORMAT } from '../shared/version';
+import { APP_TOO_OLD } from './app-version';
 import { EXIT } from './errors';
 import { main } from './main';
 import { TEST_BUILD, URL_BASE, world } from './test/harness';
@@ -222,6 +224,56 @@ describe('writing', () => {
     expect((await run(w, 'set', 'Stripe', 'value')).code).toBe(EXIT.usage);
     w.pipe('x');
     expect((await run(w, 'set', 'Stripe', 'colour')).code).toBe(EXIT.usage);
+  });
+});
+
+const versionAnswer = (vaultFormat: number) => () =>
+  Response.json({ build: 'abc', vaultFormat } satisfies AppVersion);
+const vaultSaves = (w: World) =>
+  [...w.store.keys()].filter((key) => key.startsWith('vault/')).length;
+
+describe('the deployed app’s vault format', () => {
+  it('stops saves when the app is older than this CLI, and still reads', async () => {
+    const w = await loggedIn();
+    const before = vaultSaves(w);
+    w.answerVersion(versionAnswer(VAULT_FORMAT - 1));
+    w.pipe('sk_test_rotated\n');
+    const set = await run(w, 'set', 'Stripe', 'value');
+    expect(set.code).toBe(EXIT.usage);
+    expect(set.err).toContain(APP_TOO_OLD);
+    const tagged = await run(w, 'tag', 'Stripe', 'Payments');
+    expect(tagged.code).toBe(EXIT.usage);
+    expect(tagged.err).toContain(APP_TOO_OLD);
+    expect(vaultSaves(w)).toBe(before);
+    const read = await run(w, 'get', 'Stripe', 'value');
+    expect(read.code, read.err).toBe(EXIT.ok);
+    expect(read.out).toBe(`${STRIPE}\n`);
+    expect((await run(w, 'ls')).code).toBe(EXIT.ok);
+  });
+
+  it('saves when the app writes the same format or a newer one', async () => {
+    const w = await loggedIn();
+    for (const format of [VAULT_FORMAT, VAULT_FORMAT + 1]) {
+      w.answerVersion(versionAnswer(format));
+      w.pipe(`sk_test_${format}\n`);
+      const set = await run(w, 'set', 'Stripe', 'value');
+      expect(set.code, set.err).toBe(EXIT.ok);
+    }
+  });
+
+  it('counts an app with no /api/version as format 2, which this CLI writes', async () => {
+    const w = await loggedIn();
+    w.answerVersion(() => Response.json({ error: 'not-found' }, { status: 404 }));
+    w.pipe('sk_test_rotated\n');
+    const set = await run(w, 'set', 'Stripe', 'value');
+    expect(FORMAT_BEFORE_VERSION_ENDPOINT).toBe(VAULT_FORMAT);
+    expect(set.code, set.err).toBe(EXIT.ok);
+  });
+
+  it('asks the real Worker, which reports this build’s format', async () => {
+    const w = await loggedIn();
+    w.pipe('sk_test_rotated\n');
+    expect((await run(w, 'set', 'Stripe', 'value')).code).toBe(EXIT.ok);
   });
 });
 

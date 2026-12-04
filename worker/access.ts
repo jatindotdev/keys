@@ -21,8 +21,41 @@ function jwks(teamDomain: string) {
 export interface AccessConfig {
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
-  /** Local development only (`.dev.vars`): there is no Access on localhost. */
+  /**
+   * Local development only (`.dev.vars`): there is no Access on localhost. Honoured
+   * only for requests to `localhost` or `127.0.0.1` (`DEV_HOSTS`).
+   */
   DEV_SKIP_ACCESS?: string;
+}
+
+/** The only hostnames `DEV_SKIP_ACCESS` works on. */
+export const DEV_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
+
+/** Logged once per Worker instance when `DEV_SKIP_ACCESS` is set on another hostname. */
+export const DEV_SKIP_IGNORED =
+  'DEV_SKIP_ACCESS is set but ignored: it works only on localhost. Remove it from this deployment.';
+
+let warnedDevSkip = false;
+
+/** Whether this request may skip Access: `DEV_SKIP_ACCESS` is on and it came to localhost. */
+export function skipsAccess(
+  request: Request,
+  env: AccessConfig,
+  // oxlint-disable-next-line no-console -- the Worker's log is where a deployment's owner sees this
+  warn: (message: string) => void = console.warn,
+): boolean {
+  if (env.DEV_SKIP_ACCESS !== '1') return false;
+  if (DEV_HOSTS.has(new URL(request.url).hostname)) return true;
+  if (!warnedDevSkip) {
+    warnedDevSkip = true;
+    warn(DEV_SKIP_IGNORED);
+  }
+  return false;
+}
+
+/** Lets tests see the one warning again. */
+export function resetDevSkipWarning() {
+  warnedDevSkip = false;
 }
 
 /**
@@ -63,8 +96,9 @@ export async function accessCaller(
   request: Request,
   env: AccessConfig,
   keys?: JWTVerifyGetKey,
+  warn?: (message: string) => void,
 ): Promise<Caller | undefined> {
-  if (env.DEV_SKIP_ACCESS === '1') {
+  if (skipsAccess(request, env, warn)) {
     const clientId = request.headers.get(CLIENT_ID_HEADER);
     return clientId ? { kind: 'service', clientId } : DEV_PERSON;
   }

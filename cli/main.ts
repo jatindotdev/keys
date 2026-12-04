@@ -7,6 +7,7 @@ import { DEFAULT_PASSWORD_OPTIONS, generatePassword, type PasswordOptions } from
 
 import { startAgent } from './agent';
 import { AGENT_REFUSAL, isAgentEnv, sha256Hex } from './agent-mode';
+import { checkAppReadsOurFormat } from './app-version';
 import {
   AFTER_UPDATE_ARG,
   AGENT_ARG,
@@ -35,7 +36,7 @@ import {
   update,
   UPDATE_CHECK_TIMEOUT_MS,
 } from './release';
-import { remoteStorage } from './remote';
+import { remoteFetch, remoteStorage } from './remote';
 import { cliSession, NodeHost } from './session';
 import { terminalPrompter } from './tty';
 import type { CredentialRef, Detail, Edit, EnvInfo, Summary, TagInfo } from './vault-ops';
@@ -716,7 +717,7 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         return EXIT.ok;
       case 'update':
         parse(args, {}, false);
-        return await update(ctx.bundleDir, await installedBuild(ctx.bundleDir));
+        return await update(ctx.bundleDir, await installedBuild(ctx.bundleDir), ctx.say);
       case 'version':
       case '--version':
       case '-v':
@@ -779,6 +780,7 @@ async function agentProcess(): Promise<void> {
       session,
       host,
       clipboard: macClipboard,
+      beforeSave: () => checkAppReadsOurFormat(remoteFetch(config.url, access)),
       onExit: () => process.exit(EXIT.ok),
     });
     respond('ready');

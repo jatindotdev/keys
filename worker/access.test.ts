@@ -1,7 +1,13 @@
 import { generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it } from 'vitest';
 
-import { accessCaller, callerFromClaims, DEV_PERSON } from './access';
+import {
+  accessCaller,
+  callerFromClaims,
+  DEV_PERSON,
+  DEV_SKIP_IGNORED,
+  resetDevSkipWarning,
+} from './access';
 
 const TEAM = 'team.cloudflareaccess.com';
 const AUD = 'aud-tag';
@@ -20,8 +26,12 @@ async function signer() {
   return { sign, keys: async () => publicKey };
 }
 
-function request(token?: string, headers: Record<string, string> = {}) {
-  return new Request('https://keys.example/api/objects', {
+function request(
+  token?: string,
+  headers: Record<string, string> = {},
+  origin = 'https://keys.example',
+) {
+  return new Request(`${origin}/api/objects`, {
     headers: token ? { 'cf-access-jwt-assertion': token, ...headers } : headers,
   });
 }
@@ -67,10 +77,42 @@ describe('Access callers', () => {
 
   it('stands in for Access locally, as a service when the client id header is sent', async () => {
     const dev = { ...config, DEV_SKIP_ACCESS: '1' };
-    expect(await accessCaller(request(), dev)).toEqual(DEV_PERSON);
-    expect(await accessCaller(request(undefined, { 'cf-access-client-id': 'id' }), dev)).toEqual({
-      kind: 'service',
-      clientId: 'id',
+    for (const origin of ['http://localhost:5173', 'http://127.0.0.1:8787']) {
+      expect(await accessCaller(request(undefined, {}, origin), dev)).toEqual(DEV_PERSON);
+      expect(
+        await accessCaller(request(undefined, { 'cf-access-client-id': 'id' }, origin), dev),
+      ).toEqual({ kind: 'service', clientId: 'id' });
+    }
+  });
+
+  it('ignores DEV_SKIP_ACCESS on any other hostname, and warns once', async () => {
+    resetDevSkipWarning();
+    const dev = { ...config, DEV_SKIP_ACCESS: '1' };
+    const warnings: string[] = [];
+    const warn = (m: string) => warnings.push(m);
+    for (const origin of ['https://keys.example', 'https://localhost.example', 'http://[::1]']) {
+      expect(await accessCaller(request(undefined, {}, origin), dev, undefined, warn)).toBe(
+        undefined,
+      );
+    }
+    expect(
+      await accessCaller(
+        request(undefined, { 'cf-access-client-id': 'id' }, 'https://keys.example'),
+        dev,
+        undefined,
+        warn,
+      ),
+    ).toBeUndefined();
+    expect(warnings).toEqual([DEV_SKIP_IGNORED]);
+  });
+
+  it('still lets a valid Access token in when DEV_SKIP_ACCESS is ignored', async () => {
+    const { sign, keys } = await signer();
+    const token = await sign({ email: 'me@example.com' });
+    const dev = { ...config, DEV_SKIP_ACCESS: '1' };
+    expect(await accessCaller(request(token), dev, keys, () => undefined)).toEqual({
+      kind: 'person',
+      email: 'me@example.com',
     });
   });
 });

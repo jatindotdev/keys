@@ -108,7 +108,7 @@ The CLI reaches Keys with an Access service token, since it can't sign in throug
 ### Install and log in
 
 ```sh
-curl -fsSL https://github.com/niduslabs-dev/keys/releases/download/cli-latest/install.sh | sh
+curl -fsSL https://github.com/jatindotdev/keys/releases/download/cli-latest/install.sh | sh
 keys login --url https://keys.example.com
 ```
 
@@ -119,19 +119,57 @@ keys login --url https://keys.example.com
   - Touch ID: to make this Mac's unlock key in the Secure Enclave.
 - The Mac shows up in **Settings** as `CLI on <your Mac>`. Remove it there to cut it off.
 - Try it: `keys ls`.
+- With `gh` installed and signed in, the installer also checks each file's GitHub build attestation. Details: [security-model.md](security-model.md#installing-the-cli).
+
+### Build the CLI from source
+
+Instead of the installer, if you'd rather run what you built.
+
+- **Needs:** a Mac with Xcode's command-line tools (`xcode-select --install`), Node 24 or later, and pnpm (`corepack enable` sets up the version in `package.json`).
+- **Build:**
+
+```sh
+git clone https://github.com/jatindotdev/keys.git
+cd keys
+pnpm install
+pnpm build:cli
+```
+
+- **What you get,** in `cli/dist/`:
+  - `keys.mjs`: the CLI, one Node file;
+  - `Keys.app`: the Secure Enclave helper, ad-hoc signed. It must stay next to `keys.mjs`.
+- **Put it on your PATH** with a small launcher (use your clone's full path):
+
+```sh
+mkdir -p ~/.local/bin
+printf '#!/bin/sh\nexec node "%s/cli/dist/keys.mjs" "$@"\n' "$PWD" > ~/.local/bin/keys
+chmod 755 ~/.local/bin/keys
+```
+
+- Then `keys login --url https://keys.example.com` as above.
+- `keys --version` says it's a repo build. It doesn't check for updates or update itself.
+- **Updating:**
+
+```sh
+git pull
+pnpm install
+pnpm build:cli
+keys lock   # so the next command unlocks with the new build
+```
 
 ## Updating
 
-- **CLI:** `keys update`.
+- **CLI:** `keys update`. Built from source: see [Build the CLI from source](#build-the-cli-from-source).
 - **Web app:** pull the new release into your copy of the repo and push. Workers Builds deploys it.
 
 ```sh
-git remote add upstream https://github.com/niduslabs-dev/keys.git   # once
+git remote add upstream https://github.com/jatindotdev/keys.git   # once
 git pull upstream main
 git push
 ```
 
 - The custom domain and the Access variables stay as they are.
+- **Update the web app before the CLI** when both changed. A CLI that would save a newer vault format than your app reads stops with "Your Keys app is older than this CLI. Redeploy it first." Reading still works.
 - Open Keys afterwards. It offers to reload into the new version.
 
 ## When something's wrong

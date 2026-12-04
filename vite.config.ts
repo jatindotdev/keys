@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +37,20 @@ function readLocalDeployConfig(): Record<string, unknown> | undefined {
     throw new Error('deploy.local.json must hold one JSON object.');
   }
   return Object.fromEntries(Object.entries(parsed));
+}
+
+/**
+ * The commit this build comes from, which the Worker reports at `/api/version`:
+ * Workers Builds' `WORKERS_CI_COMMIT_SHA`, else git, else `unknown`.
+ */
+function buildCommit(): string {
+  const fromCi = process.env.WORKERS_CI_COMMIT_SHA;
+  if (fromCi) return fromCi;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    return 'unknown';
+  }
 }
 
 /**
@@ -107,6 +122,7 @@ export default defineConfig({
       },
     },
   },
+  define: { KEYS_BUILD_COMMIT: JSON.stringify(buildCommit()) },
   worker: { format: 'es' },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },

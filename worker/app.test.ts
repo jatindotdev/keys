@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { fileKey, slotKey, vaultKey, RECOVERY_KEY } from '../shared/objects';
+import { isAppVersion, VAULT_FORMAT } from '../shared/version';
 import { app, type Bindings } from './app';
 
 const ID = '0123456789abcdefghjkmnpqrs';
@@ -136,6 +137,40 @@ describe('storage API', () => {
     });
     expect((await app.request('/api/objects', {}, bindings)).status).toBe(401);
     expect((await app.request('/', {}, bindings)).status).toBe(401);
+  });
+
+  it('ignores DEV_SKIP_ACCESS away from localhost', async () => {
+    const { bucket } = fakeBucket();
+    const bindings = env(bucket, {
+      ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+      ACCESS_AUD: 'aud',
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect((await app.request('https://keys.example.com/api/objects', {}, bindings)).status).toBe(
+        401,
+      );
+      expect((await app.request('https://keys.example.com/', {}, bindings)).status).toBe(401);
+      expect((await app.request('http://localhost/api/objects', {}, bindings)).status).toBe(200);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('reports its build and vault format, behind Access', async () => {
+    const { bucket } = fakeBucket();
+    const response = await app.request('/api/version', {}, env(bucket));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body: unknown = await response.json();
+    expect(isAppVersion(body)).toBe(true);
+    expect(body).toEqual({ build: 'unknown', vaultFormat: VAULT_FORMAT });
+    const closed = env(bucket, {
+      DEV_SKIP_ACCESS: undefined,
+      ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+      ACCESS_AUD: 'aud',
+    });
+    expect((await app.request('/api/version', {}, closed)).status).toBe(401);
   });
 
   it('serves pages with the strict content security policy', async () => {

@@ -12,11 +12,10 @@
   </p>
 
 <p>
-  <a href="https://niduslabs.dev/keys"><img src="https://img.shields.io/badge/website-niduslabs.dev%2Fkeys-AC5327" alt="Website" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-AC5327" alt="License: MIT" /></a>
 </p>
 
-<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/niduslabs-dev/keys"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" /></a>
+<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/jatindotdev/keys"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" /></a>
 
   <p>
     <a href="#self-host-in-3-steps"><b>Self-host</b></a>
@@ -63,6 +62,8 @@
 </p>
 <p align="center"><sub>Import reads what each file is. ⌘K finds anything.</sub></p>
 
+<!-- Demo GIF (launch step 5): docs/screenshots/import.gif goes here, under the two screenshots. -->
+
 ## Security model
 
 - Your browser encrypts everything with [age](https://age-encryption.org) before it leaves. The Worker and R2 only ever hold ciphertext.
@@ -93,7 +94,7 @@ Step by step: [docs/self-host.md](docs/self-host.md).
 macOS only, for now. It never prints a value unless you ask for that field or run `keys env`. It needs an Access service token (see [docs/self-host.md](docs/self-host.md)).
 
 ```sh
-curl -fsSL https://github.com/niduslabs-dev/keys/releases/download/cli-latest/install.sh | sh
+curl -fsSL https://github.com/jatindotdev/keys/releases/download/cli-latest/install.sh | sh
 keys login --url https://keys.example.com
 ```
 
@@ -119,11 +120,11 @@ Stripe secret key's Token now goes in STRIPE_API_KEY.
 $ keys run --tag Lantern --env production -- npm start
 ```
 
-Inside Claude Code or Codex (or with `KEYS_AGENT=1`) it won't print secret values. It can still copy them, write them to a file or pass them to a command. Every command: `keys --help`.
+Inside Claude Code or Codex (or with `KEYS_AGENT=1`) it won't print secret values. It can still copy them, write them to a file or pass them to a command. That guards against mistakes, not a hostile agent: [its limits](docs/security-model.md#agent-mode-and-its-limits). Every command: `keys --help`.
 
 ## Updating
 
-The CLI: `keys update`. The web app: bring the new release into your copy of the repo, and Cloudflare deploys it (see [docs/self-host.md](docs/self-host.md)).
+The CLI: `keys update`. With `gh` signed in, it checks the release's build attestations first. To build it yourself: [docs/self-host.md](docs/self-host.md#build-the-cli-from-source). The web app: bring the new release into your copy of the repo, and Cloudflare deploys it (see [docs/self-host.md](docs/self-host.md)).
 
 ## Uninstalling
 
@@ -151,8 +152,8 @@ Found a problem? Report it privately: [SECURITY.md](SECURITY.md).
 
 ## Support
 
-None is promised. Issues are welcome, and may not get an answer.
+None is promised. [Issues](https://github.com/jatindotdev/keys/issues) are welcome, and may not get an answer.
 
 ## License
 
-MIT. Made by Nidus Labs.
+MIT. A personal project by Jatin Kumar.

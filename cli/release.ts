@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +19,11 @@ import { ensureDir, readJson, writePrivate } from './files';
  * Release files come over plain HTTPS from the public release URLs. A private
  * repo answers those with 404, so `gh` (signed in to an account that can read
  * the repo) is the fallback.
+ *
+ * The release workflow also makes a GitHub artifact attestation (build
+ * provenance) for `keys.mjs`, `Keys.app.zip` and `install.sh` while the repo is
+ * public. `keys update` checks `install.sh`'s with `gh attestation verify`, and
+ * `install.sh` checks the other two (`verifyProvenance`).
  */
 
 /** The GitHub repo the CLI ships from. Keep it equal to `REPO` in `cli/install.sh`. */
@@ -200,16 +207,60 @@ export async function checkForUpdate(check: UpdateCheck): Promise<string | undef
   }
 }
 
+/** Printed when the attestation check can't run. */
+export const PROVENANCE_NO_GH = 'Skipped the build attestation check: it needs gh, signed in.';
+export const PROVENANCE_PRIVATE = `Skipped the build attestation check: ${REPO} is private.`;
+
+/**
+ * Checks a downloaded release file's GitHub build attestation with `gh
+ * attestation verify --repo REPO`. Returns a one-line note when it can't check:
+ * `gh` is missing or signed out, or the repo is private (GitHub makes
+ * attestations for private repos only on Enterprise Cloud, so the workflow skips
+ * them there). Throws when the check runs and fails.
+ */
+export async function verifyProvenance(
+  path: string,
+  name: string,
+  run: ReleaseSources['gh'] = gh,
+): Promise<string | undefined> {
+  if ((await run(['auth', 'status'], UPDATE_CHECK_TIMEOUT_MS)) === undefined) {
+    return PROVENANCE_NO_GH;
+  }
+  const isPrivate = await run(['api', `repos/${REPO}`, '--jq', '.private'], INSTALLER_TIMEOUT_MS);
+  if (isPrivate?.trim() === 'true') return PROVENANCE_PRIVATE;
+  const verified = await run(['attestation', 'verify', path, '--repo', REPO], INSTALLER_TIMEOUT_MS);
+  if (verified === undefined) {
+    throw new CliError(
+      `${name} has no valid build attestation from ${REPO}. Nothing was installed.`,
+    );
+  }
+  return undefined;
+}
+
 /**
  * `keys update`: runs the release's own `install.sh`, so a fix to the
  * installer reaches the next update. It installs into the running copy's
  * folder, verifies `SHA256SUMS` and prints old → new commit. From a repo build
- * it installs the default copy.
+ * it installs the default copy. The installer's build attestation is checked
+ * first (`verifyProvenance`).
  */
-export async function update(dir: string, installed: BuildInfo | undefined): Promise<number> {
+export async function update(
+  dir: string,
+  installed: BuildInfo | undefined,
+  say: (message: string) => void,
+): Promise<number> {
   const script = await releaseFile(INSTALLER, INSTALLER_TIMEOUT_MS);
   if (script === undefined) {
     throw new CliError(`Can’t download the installer. Check your connection, then try again.`);
+  }
+  const scratch = await mkdtemp(join(tmpdir(), 'keys-update-'));
+  try {
+    const path = join(scratch, INSTALLER);
+    await writeFile(path, script);
+    const note = await verifyProvenance(path, INSTALLER);
+    if (note) say(note);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
   const env = installed ? { ...process.env, KEYS_CLI_DIR: dir } : process.env;
   return new Promise((resolve) => {

@@ -13,11 +13,14 @@ import {
   helperPath,
   installedBuild,
   latestBuild,
+  PROVENANCE_NO_GH,
+  PROVENANCE_PRIVATE,
   RELEASE_TAG,
   releaseFile,
   releaseUrl,
   REPO,
   UPDATE_NOTICE,
+  verifyProvenance,
 } from './release';
 
 const INSTALLER = fileURLToPath(new URL('./install.sh', import.meta.url));
@@ -166,6 +169,13 @@ describe('release files', () => {
   });
 });
 
+/** What the fake `gh` answers: signed in or not, the repo private or not, attestations valid. */
+interface GhState {
+  signedIn?: boolean;
+  private?: boolean;
+  attested?: boolean;
+}
+
 /**
  * Runs `install.sh` with the release's files, as given, in a local folder:
  * curl reads them through `KEYS_RELEASE_URL` (a file:// URL). With
@@ -201,6 +211,7 @@ async function install(
   sums?: string,
   installed?: Record<string, string>,
   via: 'curl' | 'gh' | 'nothing' = 'curl',
+  ghState: GhState = {},
 ) {
   const root = await tempDir();
   const assets = join(root, 'release');
@@ -216,9 +227,17 @@ async function install(
         .join(''),
   );
   // `gh release download <tag> -R <repo> -D <dir> -p <file>...`: copies each file.
+  // `auth status`, `api repos/<repo>` and `attestation verify` answer from FAKE_GH_*.
   await writeFile(
     join(fakeBin, 'gh'),
     `#!/bin/sh
+case "$1 $2" in
+  "auth status") [ "$FAKE_GH_AUTH" = yes ]; exit ;;
+  "api repos/"*) echo "$FAKE_GH_PRIVATE"; exit 0 ;;
+  "attestation verify")
+    echo "$(basename "$3") $4 $5" >>"$FAKE_GH_LOG"
+    [ "$FAKE_GH_ATTEST" = pass ]; exit ;;
+esac
 [ "$FAKE_GH" = works ] || exit 1
 dest=.
 while [ $# -gt 0 ]; do
@@ -250,6 +269,10 @@ done
           PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
           FAKE_RELEASE: assets,
           FAKE_GH: via === 'gh' ? 'works' : 'fails',
+          FAKE_GH_AUTH: ghState.signedIn ? 'yes' : 'no',
+          FAKE_GH_PRIVATE: ghState.private ? 'true' : 'false',
+          FAKE_GH_ATTEST: ghState.attested === false ? 'fail' : 'pass',
+          FAKE_GH_LOG: join(root, 'gh.log'),
           KEYS_RELEASE_URL:
             via === 'curl' ? pathToFileURL(assets).href : pathToFileURL(join(root, 'none')).href,
           KEYS_CLI_DIR: installDir,
@@ -260,7 +283,8 @@ done
         resolve({ code: error ? Number(error.code ?? 1) : 0, stdout, stderr }),
     );
   });
-  return { ...result, installDir, binDir };
+  const ghLog = await readFile(join(root, 'gh.log'), 'utf8').catch(() => '');
+  return { ...result, installDir, binDir, ghLog };
 }
 
 const RELEASE = {
@@ -359,5 +383,81 @@ describe('install.sh', () => {
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain("Checksums don't match. Nothing was installed.");
     expect(await exists(r.installDir)).toBe(false);
+  });
+
+  it('skips the attestation check with a note when gh isn’t signed in', async () => {
+    const r = await install(RELEASE);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain('Skipped the build attestation check: it needs gh, signed in.');
+    expect(r.ghLog).toBe('');
+  });
+
+  it('checks both files’ attestations against the repo when gh is signed in', async () => {
+    const r = await install(RELEASE, undefined, undefined, 'curl', { signedIn: true });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).not.toContain('Skipped');
+    expect(r.ghLog).toBe(`keys.mjs --repo ${REPO}\nKeys.app.zip --repo ${REPO}\n`);
+  });
+
+  it('installs nothing when an attestation doesn’t verify', async () => {
+    const r = await install(RELEASE, undefined, undefined, 'curl', {
+      signedIn: true,
+      attested: false,
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain(`keys.mjs has no valid build attestation from ${REPO}.`);
+    expect(await exists(r.installDir)).toBe(false);
+  });
+
+  it('skips the check while the repo is private, so installs still work', async () => {
+    const r = await install(RELEASE, undefined, undefined, 'gh', {
+      signedIn: true,
+      private: true,
+      attested: false,
+    });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain(`Skipped the build attestation check: ${REPO} is private.`);
+    expect(r.ghLog).toBe('');
+  });
+});
+
+/** A fake `gh` for `verifyProvenance` that records its calls. */
+const ghAnswers =
+  (state: { signedIn: boolean; isPrivate?: boolean; verifies?: boolean }, calls: string[][]) =>
+  (args: string[]) => {
+    calls.push(args);
+    if (args[0] === 'auth') return Promise.resolve(state.signedIn ? '' : undefined);
+    if (args[0] === 'api') return Promise.resolve(state.isPrivate ? 'true\n' : 'false\n');
+    return Promise.resolve(state.verifies ? 'ok' : undefined);
+  };
+
+describe('keys update’s attestation check', () => {
+  it('verifies install.sh against the repo', async () => {
+    const calls: string[][] = [];
+    expect(
+      await verifyProvenance(
+        '/t/install.sh',
+        'install.sh',
+        ghAnswers({ signedIn: true, verifies: true }, calls),
+      ),
+    ).toBeUndefined();
+    expect(calls.at(-1)).toEqual(['attestation', 'verify', '/t/install.sh', '--repo', REPO]);
+  });
+
+  it('stops when the attestation doesn’t verify', async () => {
+    await expect(
+      verifyProvenance('/t/install.sh', 'install.sh', ghAnswers({ signedIn: true }, [])),
+    ).rejects.toThrow(`install.sh has no valid build attestation from ${REPO}.`);
+  });
+
+  it('skips with a note without gh, or while the repo is private', async () => {
+    expect(await verifyProvenance('/t/x', 'x', ghAnswers({ signedIn: false }, []))).toBe(
+      PROVENANCE_NO_GH,
+    );
+    const calls: string[][] = [];
+    expect(
+      await verifyProvenance('/t/x', 'x', ghAnswers({ signedIn: true, isPrivate: true }, calls)),
+    ).toBe(PROVENANCE_PRIVATE);
+    expect(calls.some((c) => c[0] === 'attestation')).toBe(false);
   });
 });

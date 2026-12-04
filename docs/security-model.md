@@ -1,0 +1,133 @@
+# Security model
+
+How Keys protects a vault, what each party can see, and what it can't protect against. File paths point at the code that does it.
+
+## In one paragraph
+
+Your browser (or the Mac CLI) encrypts everything with [age](https://age-encryption.org) before it's sent. Your Worker stores only ciphertext in R2, behind Cloudflare Access. The vault opens with a passkey, the CLI's Secure Enclave key, or the recovery key. The weak point: you trust the JavaScript your Worker serves.
+
+## What's encrypted, and how
+
+### The vault key
+
+- One age X25519 identity per vault, made in the browser at setup (`generateIdentity` in `src/vault/age-ops.ts`).
+- Everything is encrypted to its recipient:
+  - the vault document, one JSON file per version (`vault/<n>.age`);
+  - each attached file (`files/<id>.age`).
+- The identity itself is never stored in the clear. Each way to unlock is a "slot": a small age file holding the identity, encrypted another way (`shared/objects.ts`).
+
+### Unlock slots
+
+| Slot         | File                | How it's encrypted                                                                        | Code                                                                       |
+| ------------ | ------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Passkey      | `keys/<slotId>.age` | age's `fido2prf` recipient (typage): a key derived from the passkey's WebAuthn PRF output | `src/vault/passkeys.ts`                                                    |
+| Mac CLI      | `keys/<slotId>.age` | age's `p256tag` recipient: a P-256 key inside this Mac's Secure Enclave                   | `cli/enclave.ts`, `cli/enclave/keys-enclave.swift`                         |
+| Recovery key | `keys/recovery.age` | age's scrypt passphrase mode, work factor 2^18                                            | `src/vault/recovery.ts`, `RECOVERY_SCRYPT_LOG_N` in `src/vault/age-ops.ts` |
+
+- **Passkeys:** the PRF output never leaves the browser. A passkey belongs to the hostname that made it (`rpIdFor` in `src/vault/passkeys.ts`), so it works only on your Keys' own domain.
+- **Secure Enclave:** the private key can't leave the chip. It's created with `.userPresence` and `WhenUnlockedThisDeviceOnly`, so every use asks for Touch ID or the Mac's password. The CLI keeps only the key's encrypted handle, in `enclave.key`.
+- **Recovery key:** 28 characters from a 32-letter alphabet, 140 random bits (`generateRecoveryKey`). Shown once at setup. With the bucket's files and this key, the plain `age` tool opens everything, without Keys.
+
+### What stays in memory only
+
+- The unlocked identity and the decrypted vault live in the page's memory (`Session` in `src/vault/session.ts`). The crypto worker gets the identity with each call and keeps nothing (`src/vault/crypto.ts`).
+- The browser's IndexedDB keeps ciphertext only: the newest vault file, the slot files, and passkey hints (credential ids, no secrets). That's what lets a locked app unlock offline (`CiphertextCache` in `src/vault/storage.ts`).
+- The web app locks after 15 minutes without input by default (`autoLockMinutes`, `src/core/model.ts`).
+
+## Who can see what
+
+### Your Worker and R2
+
+- Ciphertext only. The Worker lists, reads and creates age files. It never decrypts (`worker/app.ts`).
+- Objects are created, never overwritten. R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
+- Only unlock slots can be deleted (`isDeletableKey` in `shared/objects.ts`). The recovery slot, vault versions and files can't be deleted through the API.
+
+### Cloudflare
+
+Cloudflare runs the Worker and stores the bucket, so it can see:
+
+- **Object names.** They show how many vault versions, files and unlock slots exist. Names never include a credential's name.
+- **Object sizes and times.** Roughly how big the vault and each file are, and when each was saved.
+- **Slot types.** A slot file's age header shows whether it's a passkey or a CLI slot (`src/vault/slots.ts`).
+- **Requests.** The Worker's logs (`observability` in `wrangler.jsonc`) record each request's path, method and status.
+
+It never sees a credential's name, value, notes or a file's contents.
+
+### Cloudflare Access
+
+- Access decides who reaches the app at all. The Worker checks Access's signed token on every request, pages and app files included (`worker/access.ts`, `run_worker_first` in `wrangler.jsonc`).
+- Access logs each sign-in: your email, IP address and the time.
+- A service token (the CLI's) gets the same access as you.
+- Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
+  - add new objects, which could break loading until they're removed by hand;
+  - delete unlock slots, which locks those devices out (the recovery key still works).
+
+## The trust line
+
+**Whoever can change the JavaScript your Worker serves can read your vault the next time you unlock.**
+
+- That includes anyone who can push to the repo your Worker deploys from, change your Cloudflare account, or change a dependency before you build.
+- The strict CSP (`worker/app.ts`) stops other origins' scripts and outside connections, but it can't stop your own Worker from serving bad code.
+- The same is true for the CLI: whoever can change the release you install from can read the vault on your next unlock. See "Installing the CLI" below.
+
+## What Keys doesn't protect against
+
+- **A compromised device.** Malware on your Mac or phone while the vault is unlocked can read it, the clipboard included.
+- **Malicious browser extensions.** One that can read your Keys page can read the vault while it's unlocked.
+- **A malicious deploy.** See the trust line above. Keys doesn't check that the Worker serves the code from this repo.
+- **Someone else's Access policy.** If your Access application lets other people in, they get past the gate.
+- **Removed devices that kept a copy.** Removing a slot deletes its file, but the vault key stays the same. A device that saved the key or a slot file before it was removed could still decrypt old and new versions. Keys can't change the vault key yet.
+
+## Recovery
+
+- **Lost a device:** unlock on another one, then remove its passkey or CLI slot in **Settings**.
+- **Lost every passkey:** unlock with the recovery key, then add a new passkey in **Settings**.
+- **Lost every passkey and the recovery key:** the vault can't be opened. Nobody can reset it, Cloudflare and the author included.
+- **Backups:** **Settings** › download an encrypted backup. It's a tar of the bucket's age files (`exportBackup` in `src/vault/session.ts`), so it opens with the recovery key and the `age` tool.
+
+## The CLI
+
+- **Unlocking:** one Touch ID prompt opens this Mac's slot (`cli/client.ts`). A background agent then holds the vault key in memory and answers on a socket (`cli/agent.ts`).
+  - It locks 10 minutes after its last request, on `keys lock`, or on the vault's own auto-lock.
+  - The socket is `0600` in a `0700` folder (`cli/files.ts`, `cli/paths.ts`). Any process running as you can use it while it's unlocked.
+- **Local files** (`~/Library/Application Support/Keys/`, all `0600`):
+  - `access.json` holds the Access service token in plain text. Anyone who can read it can reach your Worker, but still sees only ciphertext.
+  - `enclave.key` is the Secure Enclave key's handle, useless on any other Mac.
+  - `cache/` holds ciphertext only.
+- **Values:** `show`, `ls`, `search` and `tags` never print a value or notes. Only `get` with an explicit field, `env` and `run` do (`cli/vault-ops.ts`).
+- **`--copy`:** the agent clears the clipboard after the vault's clipboard setting, 30 seconds by default, if it still holds the copied value.
+
+### Agent mode and its limits
+
+- When `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, any `CODEX_*` variable or `KEYS_AGENT=1` is set, the CLI never writes a secret value or a file's bytes to its output (`isAgentEnv` in `cli/agent-mode.ts`, the checks in `cli/main.ts`).
+  - `get` needs `--copy`, `--out` or `--sha256`; `env` needs `--out`.
+  - `verify` and `--sha256` compare values without showing them.
+- **It's a guard for agents that follow the rules, not a sandbox.** An agent that runs commands as you can still:
+  - unset those variables;
+  - read a file it wrote with `--out`, or the clipboard after `--copy`;
+  - run `keys run -- <command>` with a command that prints its environment;
+  - talk to the agent's socket directly.
+- Keep agents away from a vault they shouldn't fully read.
+
+## Safeguards
+
+- **Dev bypass is localhost only.** `DEV_SKIP_ACCESS` (for local development) works only when the request's hostname is `localhost` or `127.0.0.1`. Anywhere else it's ignored, and the Worker logs one warning (`skipsAccess` in `worker/access.ts`).
+- **No workers.dev or preview URLs.** Both would skip Access, so both are off (`wrangler.jsonc`).
+- **Format check before CLI saves.** The Worker reports the newest vault format its app writes at `GET /api/version`, behind Access. The CLI won't save a newer format than the deployed app reads: it stops with "Your Keys app is older than this CLI. Redeploy it first." (`cli/app-version.ts`). Reading still works.
+- **No third-party requests.** Fonts and icons are bundled, and the CSP allows only your own origin.
+
+## Installing the CLI
+
+- `install.sh` checks every file against the release's `SHA256SUMS` before it installs anything (`cli/install.sh`).
+- **Build attestations:** while the repo is public, the release workflow attests `keys.mjs`, `Keys.app.zip` and `install.sh` with GitHub's build provenance (`.github/workflows/cli.yml`).
+  - With `gh` installed and signed in, `install.sh` verifies `keys.mjs` and `Keys.app.zip`, and `keys update` verifies `install.sh` (`verifyProvenance` in `cli/release.ts`). A failed check stops the install.
+  - Without `gh`, or while the repo is private, the check is skipped with a one-line note.
+  - `curl … | sh` can't check the script it's running. To check it first:
+
+```sh
+curl -fsSLO https://github.com/jatindotdev/keys/releases/download/cli-latest/install.sh
+gh attestation verify install.sh --repo jatindotdev/keys
+sh install.sh
+```
+
+- Or build it yourself: [self-host.md](self-host.md#build-the-cli-from-source).
