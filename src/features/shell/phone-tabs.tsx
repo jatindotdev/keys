@@ -25,7 +25,7 @@ export function PhoneTabs() {
   return (
     <nav
       aria-label="Vault"
-      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--keys-phone-tabbar)+env(safe-area-inset-bottom))] border-t border-hairline bg-base/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--keys-phone-tabbar)+env(safe-area-inset-bottom))] border-t border-hairline bg-base/90 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-xl solid:bg-base solid:backdrop-blur-none md:hidden"
     >
       <Link to="/" search={{}} className={tab(inList && view !== 'expiring')}>
         <Icon icon={Key01Icon} size="sidebar" />

@@ -45,7 +45,8 @@ export function Sheet({
             <Drawer.Popup
               className={cn(
                 'drawer flex max-h-[92dvh] w-full flex-col rounded-t-panel bg-base shadow-window outline-none',
-                'pb-[env(safe-area-inset-bottom)]',
+                // Phones without a home indicator report no inset; the sheet still keeps a gap at the edge.
+                'pb-[max(env(safe-area-inset-bottom),var(--space-s))]',
                 instant && 'instant',
               )}
             >

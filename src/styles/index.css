@@ -27,6 +27,21 @@
   }
 }
 
+/*
+ * Hover styles only where a precise pointer can hover. Tailwind's own `hover:` checks
+ * `(hover: hover)` alone, which some Android phones claim; a tap there left the hover stuck.
+ */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
+/* Reduce Transparency: see-through bars and overlays turn solid (`solid:bg-base`). */
+@custom-variant solid (@media (prefers-reduced-transparency: reduce));
+
 @theme inline {
   --color-*: initial;
   --color-transparent: transparent;
@@ -166,10 +181,56 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+    /* No font inflation when a phone turns to landscape. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /*
+   * The page itself never scrolls (the shell is one screen tall, its panes scroll), so pulling
+   * past an edge must not refresh the page or rubber-band the whole app.
+   */
+  html,
+  body {
+    overscroll-behavior: none;
   }
 
   body {
     min-height: 100dvh;
+  }
+
+  /* Taps fire at once: nothing here zooms on a double tap. */
+  button,
+  a,
+  label,
+  summary,
+  [role='button'],
+  [role='option'],
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='radio'],
+  [role='tab'],
+  [role='switch'],
+  [role='checkbox'] {
+    touch-action: manipulation;
+  }
+
+  /*
+   * A long press on a control mustn't select its label or open the link callout. Content
+   * (names, values, notes) stays selectable; a list row is a control, its detail is content.
+   */
+  button,
+  nav a,
+  [role='button'],
+  [role='option'],
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='radio'],
+  [role='tab'],
+  [role='switch'] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
 
   :focus-visible {
@@ -185,12 +246,19 @@
     html {
       font-size: var(--keys-phone-body);
     }
+  }
+}
 
-    input,
-    textarea,
-    select {
-      font-size: var(--keys-phone-input);
-    }
+/*
+ * Fields stay at 16 px on phones and on any touch screen (an iPad is wider than the phone
+ * layout but zooms the same way), or iOS zooms into the focused field and stays zoomed.
+ * Unlayered on purpose: it must beat a text-size utility on the field itself.
+ */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio']),
+  textarea,
+  select {
+    font-size: var(--keys-phone-input);
   }
 }
 

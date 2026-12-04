@@ -387,7 +387,7 @@ export function ImportPage() {
           aria-hidden
           className={cn(
             'pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-panel',
-            'border-(length:--border-focus-ring) border-dashed border-action bg-base/85 text-section font-medium text-primary',
+            'border-(length:--border-focus-ring) border-dashed border-action bg-base/85 solid:bg-base text-section font-medium text-primary',
             'transition-opacity duration-(--keys-duration-pop-in) ease-out',
             dragging ? 'opacity-100' : 'opacity-0',
           )}
@@ -694,7 +694,7 @@ function ReviewStep({
         </div>
       )}
 
-      <footer className="sticky bottom-0 -mx-2 flex flex-wrap items-center justify-end gap-3 rounded-card bg-base/90 px-2 py-3 backdrop-blur-xl">
+      <footer className="sticky bottom-0 -mx-2 flex flex-wrap items-center justify-end gap-3 rounded-card bg-base/90 px-2 py-3 backdrop-blur-xl solid:bg-base solid:backdrop-blur-none">
         {needAnswer > 0 && (
           <span className="mr-auto text-callout text-secondary">
             {needAnswer === 1

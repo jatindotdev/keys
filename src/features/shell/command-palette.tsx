@@ -57,7 +57,7 @@ export function CommandPalette() {
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
         <Dialog.Popup
           aria-label="Command palette"
-          className="fixed top-[12vh] left-1/2 z-50 flex max-h-[70dvh] w-[min(calc(100vw-var(--space-xl)),var(--size-sheet-width))] -translate-x-1/2 flex-col overflow-hidden rounded-panel border border-hairline bg-menu shadow-window outline-none max-md:top-[env(safe-area-inset-top)]"
+          className="fixed top-[12vh] left-1/2 z-50 flex max-h-[70dvh] w-[min(calc(100vw-var(--space-xl)),var(--size-sheet-width))] -translate-x-1/2 flex-col overflow-hidden rounded-panel border border-hairline bg-menu shadow-window outline-none max-md:top-[max(env(safe-area-inset-top),var(--space-s))]"
         >
           {palette && <PaletteBody />}
         </Dialog.Popup>

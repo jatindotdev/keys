@@ -30,6 +30,27 @@ function apply(preference: ThemePreference) {
   const root = document.documentElement;
   if (preference === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', preference);
+  syncThemeColor(preference);
+}
+
+/**
+ * The phone's status bar and browser chrome take `theme-color`, which index.html sets per
+ * system look. A pinned look must win over the system one, so both tags take the pinned
+ * page ground; "System" puts each tag's own colour back.
+ */
+function syncThemeColor(preference: ThemePreference) {
+  const tags = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (tags.length === 0) return;
+  const pinned =
+    preference === 'system'
+      ? undefined
+      : getComputedStyle(document.documentElement)
+          .getPropertyValue('--color-role-surface-base-solid')
+          .trim();
+  for (const tag of tags) {
+    tag.dataset.systemColor ??= tag.content;
+    tag.content = pinned || tag.dataset.systemColor;
+  }
 }
 
 /**
