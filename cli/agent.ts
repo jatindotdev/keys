@@ -14,7 +14,17 @@ import {
   isAgentRequest,
 } from './protocol';
 import type { NodeHost } from './session';
-import { envEntries, getValue, search, setValue } from './vault-ops';
+import {
+  applyEdit,
+  describe,
+  type EditResult,
+  envEntries,
+  fileRef,
+  getValue,
+  listTags,
+  search,
+  setValue,
+} from './vault-ops';
 
 /**
  * The session agent: after one unlock, a background process holds the vault
@@ -117,15 +127,27 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       case 'list':
         await session.refresh();
         return { op: 'list', items: search(vault(), request.query) };
+      case 'show':
+        await session.refresh();
+        return { op: 'show', detail: describe(vault(), request.ref) };
       case 'get': {
         await session.refresh();
-        const { field, value } = getValue(vault(), request.name, request.field, request.env);
+        const { field, value } = getValue(vault(), request.ref, request.field);
         return { op: 'get', field, value };
       }
+      case 'file': {
+        await session.refresh();
+        const file = fileRef(vault(), request.ref, request.file);
+        const bytes = await session.readFile(file.id);
+        return { op: 'file', name: file.name, base64: Buffer.from(bytes).toString('base64') };
+      }
+      case 'tags':
+        await session.refresh();
+        return { op: 'tags', tags: listTags(vault()) };
       case 'copy': {
         await session.refresh();
         const v = vault();
-        const { field, value } = getValue(v, request.name, request.field, request.env);
+        const { field, value } = getValue(v, request.ref, request.field);
         await clearClipboard();
         await clipboard.write(value);
         const seconds = v.settings.clipboardClearSeconds;
@@ -148,6 +170,18 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         });
         if (!result) throw new CliError('Couldn’t save.');
         return { op: 'set', ...result };
+      }
+      case 'edit': {
+        await session.refresh();
+        // A dry run first, so an edit with nothing to do saves no new vault version.
+        const dry = applyEdit(structuredClone(vault()), request.edit);
+        if (!dry.changed) return { op: 'edit', ...dry };
+        let result: EditResult | undefined;
+        await session.save((draft) => {
+          result = applyEdit(draft, request.edit);
+        });
+        if (!result) throw new CliError('Couldn’t save.');
+        return { op: 'edit', ...result };
       }
       case 'lock':
         return { op: 'lock' };

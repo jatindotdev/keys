@@ -10,6 +10,7 @@ import { macClipboard } from './clipboard';
 import { DEFAULT_URL, readAccess, readConfig, requireConfig } from './config';
 import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
+import { writePrivate } from './files';
 import { defaultLabel, type LoginContext, login, logout } from './login';
 import { paths } from './paths';
 import {
@@ -25,23 +26,34 @@ import {
 import { remoteStorage } from './remote';
 import { cliSession, NodeHost } from './session';
 import { terminalPrompter } from './tty';
-import type { Summary } from './vault-ops';
+import type { CredentialRef, Detail, Edit, Summary, TagInfo } from './vault-ops';
 
 /**
  * `keys`: the Keys vault from the terminal. Every command that needs the vault
  * asks the session agent; the first one unlocks (one Touch ID or password
- * prompt) and starts it. Values print only for `get` and `env`, and `run` passes
- * them to its command as environment variables, never a file.
+ * prompt) and starts it. Values print only for `get` with an explicit field and
+ * `env`; `run` passes them to its command as environment variables, never a
+ * file. `show`, `ls`, `search` and `tags` describe without values, so an agent
+ * can audit and tidy the vault without seeing a secret.
  */
 
 const USAGE = `Usage: keys <command>
 
-  get <name> [field]     Print a value (--copy to copy it, --env to pick)
+  show <name>            Kind, tags, fields set or empty, files. No values (--json)
+  get <name> <field>     Print one value (--copy to copy it instead)
+  get <name> --file <f>  Write an attached file to stdout or --out <path>
   ls                     List credentials, no values (--ids, --json)
   search <words>         Find by name, kind, tag (tag:x) or env, no values
   env --tag <t>          Print .env lines for a tag (--env to narrow)
   run --tag <t> -- <cmd> Run a command with those values as env vars
   set <name> <field>     Save a value read from stdin (--kind for a new one)
+  rename <name> <new>    Rename a credential
+  kind <name> <kind>     Change the kind, only if no field or file is lost
+  tag <name> <tag>...    Add tags (makes missing ones)
+  untag <name> <tag>...  Remove tags
+  tags                   List tags with their counts (--json)
+  tag-rename <old> <new> Rename a tag
+  tag-delete <tag>       Delete a tag and take it off every credential
   gen                    New password (--length n, --words n, --no-symbols)
   lock                   Lock now
   status                 Locked or unlocked, and this Mac's setup
@@ -49,10 +61,18 @@ const USAGE = `Usage: keys <command>
   logout                 Remove this Mac's key and files
   update                 Install the newest build
   --version              The installed build's commit
+
+A <name> matches without case. --env narrows names shared across
+environments; --id <id> (from keys ls --ids) picks one exactly, in place
+of the name.
 `;
 
 export interface Context extends LoginContext {
   out: (text: string) => void;
+  /** Raw bytes to stdout: an attached file. */
+  outBytes: (bytes: Uint8Array) => void;
+  /** Whether stdout is a terminal, where file bytes are refused without --force. */
+  stdoutIsTTY: () => boolean;
   /** The folder holding the running `keys.mjs` and its helper. */
   bundleDir: string;
   /** Runs `keys run`'s command; resolves with the exit code to pass on. */
@@ -96,15 +116,7 @@ function table(items: Summary[], withIds: boolean, now = Date.now()): string {
     s.environment ?? '',
     expiry(s.expiresAt, now),
   ]);
-  const widths = lines[0]?.map((_, i) => Math.max(...lines.map((l) => (l[i] ?? '').length))) ?? [];
-  return `${lines
-    .map((l) =>
-      l
-        .map((cell, i) => cell.padEnd(widths[i] ?? 0))
-        .join('  ')
-        .trimEnd(),
-    )
-    .join('\n')}\n`;
+  return `${columns(lines)}\n`;
 }
 
 async function list(ctx: Context, args: string[], query?: string) {
@@ -120,23 +132,215 @@ async function list(ctx: Context, args: string[], query?: string) {
   else ctx.out(table(result.items, values.ids === true));
 }
 
+/** Flags every command that names a credential takes. */
+const REF_OPTIONS = { env: { type: 'string' }, id: { type: 'string' } } as const;
+
+/**
+ * The credential a command names, and the words after it. With `--id`, the
+ * first word isn't a name, so every word is left for the command.
+ */
+function credentialRef(
+  values: { env?: unknown; id?: unknown },
+  positionals: string[],
+): { ref: CredentialRef; rest: string[] } | undefined {
+  const env = str(values.env);
+  const id = str(values.id);
+  if (id !== undefined) return { ref: { id, ...(env ? { env } : {}) }, rest: positionals };
+  const [name, ...rest] = positionals;
+  if (name === undefined) return undefined;
+  return { ref: { name, ...(env ? { env } : {}) }, rest };
+}
+
+/** Aligned columns, two spaces apart, no trailing spaces. */
+function columns(lines: string[][], indent = ''): string {
+  const widths = lines[0]?.map((_, i) => Math.max(...lines.map((l) => (l[i] ?? '').length))) ?? [];
+  return lines
+    .map(
+      (l) =>
+        indent +
+        l
+          .map((cell, i) => cell.padEnd(widths[i] ?? 0))
+          .join('  ')
+          .trimEnd(),
+    )
+    .join('\n');
+}
+
+const KIB = 1024;
+
+function size(bytes: number): string {
+  if (bytes < KIB) return `${bytes} B`;
+  if (bytes < KIB * KIB) return `${(bytes / KIB).toFixed(1)} KB`;
+  return `${(bytes / KIB / KIB).toFixed(1)} MB`;
+}
+
+/** `keys show` as text. Never a value: field values aren't in `Detail` at all. */
+function detailText(d: Detail, now = Date.now()): string {
+  const about = [
+    ['id', d.id],
+    ['kind', `${d.kind} (${d.kindId})`],
+    ['tags', d.tags.join(', ') || 'none'],
+    ['environment', d.environment ?? 'none'],
+    ['expiry', expiry(d.expiresAt, now) || 'none'],
+    ['notes', d.notesLength > 0 ? `${d.notesLength} characters` : 'none'],
+  ];
+  const fields = d.fields.map((f) => [
+    f.key,
+    f.label,
+    f.set ? 'set' : 'empty',
+    f.secret ? 'secret' : '',
+  ]);
+  const files = d.files.map((f) => [f.name, size(f.size), f.type ?? '']);
+  return [
+    d.name,
+    columns(about, '  '),
+    'Fields',
+    fields.length > 0 ? columns(fields, '  ') : '  none',
+    'Files',
+    files.length > 0 ? columns(files, '  ') : '  none',
+    '',
+  ].join('\n');
+}
+
+async function show(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, { ...REF_OPTIONS, json: { type: 'boolean' } });
+  const target = credentialRef(values, positionals);
+  if (!target || target.rest.length > 0) throw new CliError('Usage: keys show <name>', EXIT.usage);
+  const result = await request(ctx, { op: 'show', ref: target.ref });
+  if (result.op !== 'show') return;
+  ctx.out(values.json ? `${JSON.stringify(result.detail, null, 2)}\n` : detailText(result.detail));
+}
+
 async function get(ctx: Context, args: string[]) {
   const { values, positionals } = parse(args, {
+    ...REF_OPTIONS,
     copy: { type: 'boolean' },
-    env: { type: 'string' },
+    file: { type: 'string' },
+    out: { type: 'string' },
+    force: { type: 'boolean' },
   });
-  const [name, field, ...extra] = positionals;
-  if (!name || extra.length > 0) throw new CliError('Usage: keys get <name> [field]', EXIT.usage);
-  const env = str(values.env);
+  const target = credentialRef(values, positionals);
+  const [field, ...extra] = target?.rest ?? [];
+  if (!target || extra.length > 0) {
+    throw new CliError('Usage: keys get <name> <field>', EXIT.usage);
+  }
+  const file = str(values.file);
+  if (file !== undefined) {
+    if (field !== undefined || values.copy) {
+      throw new CliError('--file takes no field and no --copy.', EXIT.usage);
+    }
+    await getFile(ctx, target.ref, file, str(values.out), values.force === true);
+    return;
+  }
+  if (field === undefined) {
+    // Printing a value always takes an explicit field: say which ones there are instead.
+    const shown = await request(ctx, { op: 'show', ref: target.ref });
+    if (shown.op === 'show') ctx.warn(detailText(shown.detail).trimEnd());
+    throw new CliError(
+      `Say which field: keys get ${target.ref.id === undefined ? (target.ref.name ?? '') : `--id ${target.ref.id}`} <field>.`,
+      EXIT.usage,
+    );
+  }
   if (values.copy) {
-    const result = await request(ctx, { op: 'copy', name, field, env });
+    const result = await request(ctx, { op: 'copy', ref: target.ref, field });
     if (result.op === 'copy') {
-      ctx.say(`Copied ${name} ${result.field}. Clears in ${result.clearAfterSeconds} s.`);
+      ctx.say(`Copied ${result.field}. Clears in ${result.clearAfterSeconds} s.`);
     }
     return;
   }
-  const result = await request(ctx, { op: 'get', name, field, env });
+  const result = await request(ctx, { op: 'get', ref: target.ref, field });
   if (result.op === 'get') ctx.out(`${result.value}\n`);
+}
+
+/**
+ * An attached file's raw bytes, to stdout or to `out` (created 0600, never
+ * over an existing file unless `force`). Refuses a terminal stdout unless
+ * `force`, before anything is decrypted.
+ */
+async function getFile(
+  ctx: Context,
+  ref: CredentialRef,
+  file: string,
+  out: string | undefined,
+  force: boolean,
+) {
+  if (out === undefined && ctx.stdoutIsTTY() && !force) {
+    throw new CliError(
+      'Not writing a file to the terminal. Pipe it, use --out <path>, or add --force.',
+      EXIT.usage,
+    );
+  }
+  const result = await request(ctx, { op: 'file', ref, file });
+  if (result.op !== 'file') return;
+  const bytes = new Uint8Array(Buffer.from(result.base64, 'base64'));
+  if (out === undefined) {
+    ctx.outBytes(bytes);
+    return;
+  }
+  try {
+    await writePrivate(out, bytes, { createOnly: !force });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new CliError(`${out} exists. Add --force to replace it.`, EXIT.usage);
+    }
+    throw error;
+  }
+  ctx.say(`Wrote ${result.name} to ${out}.`);
+}
+
+async function tags(ctx: Context, args: string[]) {
+  const { values } = parse(args, { json: { type: 'boolean' } }, false);
+  const result = await request(ctx, { op: 'tags' });
+  if (result.op !== 'tags') return;
+  if (values.json) ctx.out(`${JSON.stringify(result.tags, null, 2)}\n`);
+  else if (result.tags.length === 0) ctx.say('No tags yet.');
+  else ctx.out(`${columns(result.tags.map(tagLine))}\n`);
+}
+
+function tagLine(t: TagInfo): string[] {
+  return [t.name, t.icon, t.colour, t.count === 1 ? '1 credential' : `${t.count} credentials`];
+}
+
+async function edit(ctx: Context, change: Edit) {
+  const result = await request(ctx, { op: 'edit', edit: change });
+  if (result.op === 'edit') ctx.say(result.message);
+}
+
+/** `tag`, `untag`, `rename` and `kind`: a credential, then words. */
+async function editCredential(ctx: Context, command: string, args: string[]) {
+  const { values, positionals } = parse(args, REF_OPTIONS);
+  const target = credentialRef(values, positionals);
+  const rest = target?.rest ?? [];
+  const usage = {
+    tag: 'keys tag <name> <tag>...',
+    untag: 'keys untag <name> <tag>...',
+    rename: 'keys rename <name> <new name>',
+    kind: 'keys kind <name> <kind>',
+  }[command];
+  const one = command === 'rename' || command === 'kind';
+  if (!target || rest.length === 0 || (one && rest.length > 1)) {
+    throw new CliError(`Usage: ${usage ?? command}`, EXIT.usage);
+  }
+  const { ref } = target;
+  const first = rest[0] ?? '';
+  if (command === 'tag') await edit(ctx, { type: 'tag', ref, tags: rest });
+  else if (command === 'untag') await edit(ctx, { type: 'untag', ref, tags: rest });
+  else if (command === 'rename') await edit(ctx, { type: 'rename', ref, to: first });
+  else await edit(ctx, { type: 'kind', ref, kind: first });
+}
+
+async function editTag(ctx: Context, command: 'tag-rename' | 'tag-delete', args: string[]) {
+  const { positionals } = parse(args, {});
+  const [tag, to, ...extra] = positionals;
+  if (command === 'tag-rename') {
+    if (!tag || to === undefined || extra.length > 0) {
+      throw new CliError('Usage: keys tag-rename <tag> <new name>', EXIT.usage);
+    }
+    await edit(ctx, { type: 'tag-rename', tag, to });
+    return;
+  }
+  if (!tag || to !== undefined) throw new CliError('Usage: keys tag-delete <tag>', EXIT.usage);
+  await edit(ctx, { type: 'tag-delete', tag });
 }
 
 async function envFor(ctx: Context, values: Record<string, unknown>) {
@@ -280,8 +484,24 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
   const [command, ...args] = argv;
   try {
     switch (command) {
+      case 'show':
+        await show(ctx, args);
+        return EXIT.ok;
       case 'get':
         await get(ctx, args);
+        return EXIT.ok;
+      case 'tags':
+        await tags(ctx, args);
+        return EXIT.ok;
+      case 'tag':
+      case 'untag':
+      case 'rename':
+      case 'kind':
+        await editCredential(ctx, command, args);
+        return EXIT.ok;
+      case 'tag-rename':
+      case 'tag-delete':
+        await editTag(ctx, command, args);
         return EXIT.ok;
       case 'ls':
         await list(ctx, args, '');
@@ -420,6 +640,8 @@ export function nodeContext(script: string): Context {
     readStdin: async () => (process.stdin.isTTY ? undefined : readAll(process.stdin)),
     say: (message) => process.stderr.write(`${message}\n`),
     out: (text) => process.stdout.write(text),
+    outBytes: (bytes) => process.stdout.write(bytes),
+    stdoutIsTTY: () => process.stdout.isTTY,
     bundleDir: bundleDir(import.meta.url),
     exec: execCommand,
   };

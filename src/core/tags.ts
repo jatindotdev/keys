@@ -24,6 +24,20 @@ export function findTagByName<T extends { name: string }>(
   return key ? tags.find((t) => tagKey(t.name) === key) : undefined;
 }
 
+/**
+ * Why `name` can't be a tag's name, or undefined when it can: it must not be blank, and no
+ * other tag may have it (without case). `selfId` is the tag being renamed, which may keep it.
+ */
+export function tagNameError(
+  name: string,
+  tags: readonly Tag[],
+  selfId?: string,
+): string | undefined {
+  if (!name.trim()) return 'Give the tag a name.';
+  const same = findTagByName(name, tags);
+  return same && same.id !== selfId ? 'A tag already has this name.' : undefined;
+}
+
 /** The first colour no tag uses yet, so a new tag stands out without picking; then they cycle. */
 export function freeColour(tags: readonly { colour: TagColour }[]): TagColour {
   const used = new Set(tags.map((t) => t.colour));

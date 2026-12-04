@@ -127,7 +127,8 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
   const enclave = new SoftwareEnclave();
   const clipboard = new MemoryClipboard();
   const agents: Agent[] = [];
-  const output = { out: '', err: '' };
+  const output = { out: '', err: '', bytes: [] as Uint8Array[] };
+  let tty = false;
   const answers: string[] = [];
   let stdin: string | undefined;
   const execs: { command: string[]; env: Record<string, string> }[] = [];
@@ -150,6 +151,8 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     warn: (m) => (output.err += `${m}\n`),
     say: (m) => (output.err += `${m}\n`),
     out: (t) => (output.out += t),
+    outBytes: (b) => output.bytes.push(b),
+    stdoutIsTTY: () => tty,
     bundleDir: home,
     prompter: {
       ask: (question) => {
@@ -183,6 +186,10 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     answer: (...a: string[]) => answers.push(...a),
     pipe: (text: string) => {
       stdin = text;
+    },
+    /** Makes stdout a terminal, or a pipe again. */
+    terminal: (on: boolean) => {
+      tty = on;
     },
     refuseAccess: (on: boolean) => {
       refuse = on;

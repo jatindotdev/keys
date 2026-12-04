@@ -31,7 +31,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 | Unlock slot     | `cli/enclave.ts`                          | Vault identity age-encrypted to an `age1tag1` recipient (typage). `EnclaveIdentity` finds this Mac's `p256tag` stanza by its tag and asks the helper for the file key                                                                                                                                                                   |
 | Enclave helper  | `cli/enclave/keys-enclave.swift`          | `create` / `public` / `open <key file>`. Key `.userPresence`, kept only as its `dataRepresentation` in `enclave.key`. Exit 2 = prompt cancelled                                                                                                                                                                                         |
 | Session agent   | `cli/agent.ts`, `cli/client.ts`           | The client unlocks (one prompt), spawns `keys.mjs __agent` detached, hands the identity over stdin. Agent runs the web `Session`, answers JSON lines on `agent.sock`, exits 10 min after last use, on `keys lock`, or on the vault's auto-lock. `--copy` is done by the agent, which clears the clipboard after `clipboardClearSeconds` |
-| Vault ops       | `cli/vault-ops.ts`                        | Pure: search (no values), get, `.env` entries, set (new version, or a new credential with `--kind`)                                                                                                                                                                                                                                     |
+| Vault ops       | `cli/vault-ops.ts`                        | Pure: search and `describe` (no values), get (explicit field only), file refs, `.env` entries, set, and `applyEdit` (tag, untag, rename, kind, tag rename and delete). Edits run inside `Session.save` (create-only write, conflict re-apply); the agent dry-runs first so a no-op saves nothing                                        |
 | Storage, cache  | `cli/remote.ts`, `cli/file-cache.ts`      | `ApiStorage` with the server URL and `CF-Access-Client-Id`/`Secret`; ciphertext cache in files                                                                                                                                                                                                                                          |
 | Login           | `cli/login.ts`                            | Service token (stdin or prompts), recovery key (hidden, `/dev/tty`), Enclave key, `Session.addSlot` type `cli`, then one prompt to check the slot opens                                                                                                                                                                                 |
 | Files           | `cli/paths.ts`                            | `~/Library/Application Support/Keys/` 0700: `config.json`, `access.json`, `enclave.key`, `cache/`, `agent.sock`, all 0600. `KEYS_HOME` moves it                                                                                                                                                                                         |
@@ -43,17 +43,27 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 - **Dev Access:** with `DEV_SKIP_ACCESS=1`, a request with `cf-access-client-id` counts as a service caller.
 - **Never** run `keys login` against production or Jatin's vault from an agent. Real Touch ID can't be tested by an agent.
 
-| Command                                            | Does                                                        |
-| -------------------------------------------------- | ----------------------------------------------------------- |
-| `keys login [--url u] [--label l]`                 | Sets up this Mac (default label `CLI on <host>`)            |
-| `keys get <name> [field] [--copy] [--env e]`       | Prints a value (main secret by default)                     |
-| `keys ls [--ids] [--json]`, `keys search <words>`  | Names, kinds, tags, env, expiry; no values                  |
-| `keys env --tag t [--env e]`                       | `.env` lines, the web export's mapping                      |
-| `keys run --tag t [--env e] -- cmd`                | Runs `cmd` with those as env vars                           |
-| `keys set <name> <field> [--kind k] [--env e]`     | Value from stdin (or a hidden prompt)                       |
-| `keys gen [--length n] [--words n] [--no-symbols]` | `src/core/password.ts`                                      |
-| `keys lock`, `keys status`, `keys logout`          | Logout removes local files; the slot is removed in Settings |
-| `keys update`, `keys --version`                    | Installs the newest `cli-latest`; prints the build's commit |
+| Command                                                  | Does                                                                                                                                           |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `keys login [--url u] [--label l]`                       | Sets up this Mac (default label `CLI on <host>`)                                                                                               |
+| `keys show <name> [--json]`                              | Kind, tags, env, expiry, notes length, fields (set or empty, secret), files (size, type). No values                                            |
+| `keys get <name> <field> [--copy]`                       | Prints (or copies) one value. Without a field it lists the fields on stderr and exits 2                                                        |
+| `keys get <name> --file f [--out p] [--force]`           | A file's raw bytes to stdout; refuses a terminal without `--force`. `--out` writes 0600, never over a file without `--force`                   |
+| `keys ls [--ids] [--json]`, `keys search <words>`        | Names, kinds, tags, env, expiry; no values                                                                                                     |
+| `keys tags [--json]`                                     | Tag names, icons, colours, credential counts                                                                                                   |
+| `keys tag <name> <tag>...`, `keys untag <name> <tag>...` | By tag name; `tag` makes a missing tag with `makeTag` (default icon, free colour, as the web)                                                  |
+| `keys rename <name> <new>`                               | New version with the new name                                                                                                                  |
+| `keys kind <name> <kind>`                                | Only when every filled field has a place (`changeKindFields`; the main secret moves) and files are kept; else lists what would be lost, exit 2 |
+| `keys tag-rename <old> <new>`, `keys tag-delete <t>`     | `tagNameError` and `deleteTag` from `src/core/tags.ts`, as the web's tag settings                                                              |
+| `keys env --tag t [--env e]`                             | `.env` lines, the web export's mapping                                                                                                         |
+| `keys run --tag t [--env e] -- cmd`                      | Runs `cmd` with those as env vars                                                                                                              |
+| `keys set <name> <field> [--kind k] [--env e]`           | Value from stdin (or a hidden prompt)                                                                                                          |
+| `keys gen [--length n] [--words n] [--no-symbols]`       | `src/core/password.ts`                                                                                                                         |
+| `keys lock`, `keys status`, `keys logout`                | Logout removes local files; the slot is removed in Settings                                                                                    |
+| `keys update`, `keys --version`                          | Installs the newest `cli-latest`; prints the build's commit                                                                                    |
+
+- **Naming a credential:** names match without case; `--env e` narrows a shared name; several matches list id, kind and env and exit 2; `--id <id>` (from `keys ls --ids`) picks exactly and replaces the name.
+- **Values print only with an explicit field** (`keys get <name> <field>`), plus `env` and `run`. `show`, `ls`, `search` and `tags` never include values or notes text, so an agent can audit and tidy without seeing a secret.
 
 ## Rules
 

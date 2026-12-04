@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { Tag } from '@/core/model';
-import { deleteTag, findTagByName, makeTag, tagCounts } from '@/core/tags';
+import { deleteTag, makeTag, tagCounts, tagNameError } from '@/core/tags';
 import { Button } from '@/ui/button';
 import { Confirm, Sheet } from '@/ui/dialog';
 import { FormField, TextInput } from '@/ui/field';
@@ -106,12 +106,7 @@ function TagForm({ open, onClose, tagId }: { open: boolean; onClose: () => void;
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const trimmed = name.trim();
-  const same = findTagByName(trimmed, vault.tags);
-  const error = !trimmed
-    ? 'Give the tag a name.'
-    : same && same.id !== existing?.id
-      ? 'A tag already has this name.'
-      : undefined;
+  const error = tagNameError(trimmed, vault.tags, existing?.id);
 
   async function submit() {
     setSubmitted(true);

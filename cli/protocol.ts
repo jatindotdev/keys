@@ -1,7 +1,15 @@
 import type { DotenvEntry } from '@/core/env';
 
 import type { ExitCode } from './errors';
-import type { SetRequest, Summary } from './vault-ops';
+import type {
+  CredentialRef,
+  Detail,
+  Edit,
+  EditResult,
+  SetRequest,
+  Summary,
+  TagInfo,
+} from './vault-ops';
 
 /**
  * Requests to the session agent over its unix socket: one JSON line each way per
@@ -11,10 +19,14 @@ import type { SetRequest, Summary } from './vault-ops';
 export type AgentRequest =
   | { op: 'status' }
   | { op: 'list'; query?: string }
-  | { op: 'get'; name: string; field?: string; env?: string }
-  | { op: 'copy'; name: string; field?: string; env?: string }
+  | { op: 'show'; ref: CredentialRef }
+  | { op: 'get'; ref: CredentialRef; field?: string }
+  | { op: 'copy'; ref: CredentialRef; field?: string }
+  | { op: 'file'; ref: CredentialRef; file: string }
   | { op: 'env'; tag: string; env?: string }
+  | { op: 'tags' }
   | ({ op: 'set' } & SetRequest)
+  | { op: 'edit'; edit: Edit }
   | { op: 'lock' };
 
 export interface AgentStatus {
@@ -29,17 +41,34 @@ export interface AgentStatus {
 export type AgentResult =
   | { op: 'status'; status: AgentStatus }
   | { op: 'list'; items: Summary[] }
+  | { op: 'show'; detail: Detail }
   | { op: 'get'; field: string; value: string }
   | { op: 'copy'; field: string; clearAfterSeconds: number }
+  /** The file's bytes, base64, since the socket speaks JSON lines. */
+  | { op: 'file'; name: string; base64: string }
   | { op: 'env'; entries: DotenvEntry[]; warnings: string[]; count: number }
+  | { op: 'tags'; tags: TagInfo[] }
   | { op: 'set'; created: boolean; field: string }
+  | ({ op: 'edit' } & EditResult)
   | { op: 'lock' };
 
 export type AgentResponse =
   | { ok: true; result: AgentResult; syncError?: string }
   | { ok: false; message: string; code: ExitCode };
 
-const OPS: ReadonlySet<string> = new Set(['status', 'list', 'get', 'copy', 'env', 'set', 'lock']);
+const OPS: ReadonlySet<string> = new Set([
+  'status',
+  'list',
+  'show',
+  'get',
+  'copy',
+  'file',
+  'env',
+  'tags',
+  'set',
+  'edit',
+  'lock',
+]);
 
 /** A shape check: requests come only from the CLI itself, through the private socket. */
 export function isAgentRequest(value: unknown): value is AgentRequest {

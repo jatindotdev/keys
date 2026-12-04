@@ -1,4 +1,5 @@
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -119,9 +120,9 @@ describe('keys login', () => {
 });
 
 describe('reading', () => {
-  it('gets the main value, a field by label, and fails clearly on unknown names', async () => {
+  it('gets a field by key or label, and fails clearly on unknown names', async () => {
     const w = await loggedIn();
-    expect((await run(w, 'get', 'stripe')).out).toBe(`${STRIPE}\n`);
+    expect((await run(w, 'get', 'stripe', 'value')).out).toBe(`${STRIPE}\n`);
     expect((await run(w, 'get', 'Database', 'URL')).out).toBe('postgres://u:p@db/x\n');
     const missing = await run(w, 'get', 'Nope');
     expect(missing.code).toBe(EXIT.notFound);
@@ -158,7 +159,7 @@ describe('reading', () => {
     await w.web.save((draft) => {
       draft.settings.clipboardClearSeconds = 0;
     });
-    const copied = await run(w, 'get', 'Stripe', '--copy');
+    const copied = await run(w, 'get', 'Stripe', 'value', '--copy');
     expect(copied.out).toBe('');
     expect(copied.err).toContain('Clears in 0 s');
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -187,7 +188,7 @@ describe('writing', () => {
     expect(stripe?.versions).toHaveLength(2);
     expect(byName('Mail') && currentVersion(byName('Mail')!).kind).toBe('password');
     expect(vault?.settings.expiryWarningDays).toBe(14);
-    expect((await run(w, 'get', 'Mail')).out).toBe('hunter2\n');
+    expect((await run(w, 'get', 'Mail', 'password')).out).toBe('hunter2\n');
   });
 
   it('refuses an empty value and a field the kind lacks', async () => {
@@ -199,14 +200,230 @@ describe('writing', () => {
   });
 });
 
+const P8 =
+  '-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\n-----END PRIVATE KEY-----\n';
+
+/** Adds an Apple key with a filled field and an attached `.p8` (bytes include a NUL). */
+async function withAppleKey(w: World) {
+  const bytes = new Uint8Array([...new TextEncoder().encode(P8), 0, 255]);
+  const fileId = await w.web.putFile(bytes);
+  await w.web.save((draft) => {
+    const id = newId();
+    draft.credentials[id] = {
+      id,
+      versions: [
+        {
+          versionId: newId(),
+          parents: [],
+          createdAt: new Date().toISOString(),
+          kind: 'apple.p8',
+          name: 'Apple Key',
+          tags: [],
+          notes: 'rotate me',
+          fields: { key_id: 'ABC123DEF4' },
+          files: {
+            'AuthKey_ABC.p8': { id: fileId, size: bytes.length, type: 'application/x-pem' },
+          },
+          env: {},
+        },
+      ],
+    };
+  });
+  return bytes;
+}
+
+/** The web's view of the credential called `name`, after a refresh. */
+async function webCredential(w: World, name: string) {
+  await w.web.refresh();
+  const vault = w.web.getSnapshot().vault;
+  const found = Object.values(vault?.credentials ?? {}).find(
+    (c) => currentVersion(c).name === name,
+  );
+  return { vault, credential: found, version: found && currentVersion(found) };
+}
+
+describe('auditing without values', () => {
+  it('show lists fields set or empty, files and notes length, never a value', async () => {
+    const w = await loggedIn();
+    await withAppleKey(w);
+    const text = await run(w, 'show', 'stripe');
+    expect(text.code).toBe(EXIT.ok);
+    expect(text.out).toContain('API key or token (token)');
+    expect(text.out).toMatch(/value\s+Token\s+set\s+secret/);
+    expect(text.out).toMatch(/host\s+Host\s+empty/);
+    expect(text.out).toContain('production');
+    expect(text.out).not.toContain(STRIPE);
+    const apple = await run(w, 'show', 'Apple Key', '--json');
+    const detail: unknown = JSON.parse(apple.out);
+    expect(detail).toMatchObject({
+      kindId: 'apple.p8',
+      notesLength: 9,
+      files: [{ name: 'AuthKey_ABC.p8', type: 'application/x-pem' }],
+    });
+    expect(apple.out).not.toContain('ABC123DEF4');
+    expect(apple.out).not.toContain('rotate me');
+    expect(apple.out).not.toContain('PRIVATE KEY');
+    expect((await run(w, 'show', 'nope')).code).toBe(EXIT.notFound);
+  });
+
+  it('get without a field lists the fields and prints no value', async () => {
+    const w = await loggedIn();
+    for (const argv of [
+      ['get', 'Stripe'],
+      ['get', 'Stripe', '--copy'],
+    ]) {
+      const result = await run(w, ...argv);
+      expect(result.code).toBe(EXIT.usage);
+      expect(result.out).toBe('');
+      expect(result.err).toContain('Say which field');
+      expect(result.err).toContain('value');
+      expect(result.err).not.toContain(STRIPE);
+    }
+    expect(w.clipboard.text).toBe('');
+  });
+
+  it('tags lists names, icons, colours and counts, never a value', async () => {
+    const w = await loggedIn();
+    const text = await run(w, 'tags');
+    expect(text.out).toMatch(/Splito\s+folder\s+lime\s+2 credentials/);
+    expect(JSON.parse((await run(w, 'tags', '--json')).out)).toEqual([
+      { name: 'Splito', icon: 'folder', colour: 'lime', count: 2 },
+    ]);
+    expect(text.out + text.err).not.toContain(STRIPE);
+  });
+
+  it('ambiguous names list the matches and exit 2; --id picks one', async () => {
+    const w = await loggedIn();
+    w.pipe('sk_test_staging');
+    await run(w, 'set', 'Stripe Staging', 'value', '--kind', 'token');
+    await run(w, 'rename', 'stripe staging', 'STRIPE');
+    const both = await run(w, 'show', 'stripe');
+    expect(both.code).toBe(EXIT.usage);
+    const { credential } = await webCredential(w, 'STRIPE');
+    expect(both.err).toContain(credential?.id ?? '?');
+    expect(both.err).not.toContain('sk_test');
+    const exact = await run(w, 'get', '--id', credential?.id ?? '', 'value');
+    expect(exact.out).toBe('sk_test_staging\n');
+    expect((await run(w, 'show', '--id', 'nope')).code).toBe(EXIT.notFound);
+  });
+});
+
+describe('attached files', () => {
+  it('writes raw bytes to a pipe, refuses a terminal, and writes --out at 0600', async () => {
+    const w = await loggedIn();
+    const bytes = await withAppleKey(w);
+    w.output.bytes = [];
+    expect((await run(w, 'get', 'apple key', '--file', 'authkey_abc.p8')).code).toBe(EXIT.ok);
+    expect(w.output.bytes).toEqual([bytes]);
+
+    w.terminal(true);
+    w.output.bytes = [];
+    const refused = await run(w, 'get', 'Apple Key', '--file', 'AuthKey_ABC.p8');
+    expect(refused.code).toBe(EXIT.usage);
+    expect(refused.err).toContain('terminal');
+    expect(w.output.bytes).toEqual([]);
+    expect((await run(w, 'get', 'Apple Key', '--file', 'AuthKey_ABC.p8', '--force')).code).toBe(
+      EXIT.ok,
+    );
+    expect(w.output.bytes).toEqual([bytes]);
+
+    w.terminal(false);
+    const out = join(w.paths.home, 'key.p8');
+    expect((await run(w, 'get', 'Apple Key', '--file', 'AuthKey_ABC.p8', '--out', out)).code).toBe(
+      EXIT.ok,
+    );
+    expect(new Uint8Array(await readFile(out))).toEqual(bytes);
+    expect((await stat(out)).mode & 0o777).toBe(0o600);
+    const again = await run(w, 'get', 'Apple Key', '--file', 'AuthKey_ABC.p8', '--out', out);
+    expect(again.code).toBe(EXIT.usage);
+    expect((await run(w, 'get', 'Apple Key', '--file', 'nope.p8')).code).toBe(EXIT.notFound);
+  });
+});
+
+describe('tidying', () => {
+  it('tags and untags by name, making a missing tag like the web does', async () => {
+    const w = await loggedIn();
+    const tagged = await run(w, 'tag', 'stripe', 'splito', 'Payments');
+    expect(tagged.err).toContain('Tagged Stripe Payments. New tags: Payments.');
+    const { vault, credential, version } = await webCredential(w, 'Stripe');
+    const payments = vault?.tags.find((t) => t.name === 'Payments');
+    expect(payments).toMatchObject({ icon: 'folder', colour: 'green' });
+    expect(version?.tags).toContain(payments?.id);
+    expect(credential?.versions).toHaveLength(2);
+    // Nothing to do saves nothing.
+    expect((await run(w, 'tag', 'Stripe', 'payments')).err).toContain('already has');
+    expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(2);
+    expect((await run(w, 'untag', 'Stripe', 'SPLITO')).err).toContain('Removed Splito');
+    const after = await webCredential(w, 'Stripe');
+    expect(after.version?.tags).toEqual([payments?.id]);
+    expect(after.version?.fields.value).toBe(STRIPE);
+    expect((await run(w, 'untag', 'Stripe', 'nope')).code).toBe(EXIT.notFound);
+  });
+
+  it('renames a credential as a new version', async () => {
+    const w = await loggedIn();
+    expect((await run(w, 'rename', 'stripe', 'Stripe Live')).err).toContain(
+      'Renamed Stripe to Stripe Live.',
+    );
+    const { credential, version } = await webCredential(w, 'Stripe Live');
+    expect(credential?.versions).toHaveLength(2);
+    expect(version?.fields.value).toBe(STRIPE);
+    expect((await run(w, 'rename', 'Stripe Live', ' ')).code).toBe(EXIT.usage);
+  });
+
+  it('changes the kind only when no filled field or file would be lost', async () => {
+    const w = await loggedIn();
+    await withAppleKey(w);
+    const moved = await run(w, 'kind', 'Stripe', 'password');
+    expect(moved.code).toBe(EXIT.ok);
+    const stripe = await webCredential(w, 'Stripe');
+    expect(stripe.version?.kind).toBe('password');
+    expect(stripe.version?.fields).toEqual({ password: STRIPE });
+
+    const lost = await run(w, 'kind', 'Database', 'apple.p8');
+    expect(lost.code).toBe(EXIT.usage);
+    expect(lost.err).toContain('URL');
+    expect(lost.err).not.toContain('postgres://');
+    expect((await webCredential(w, 'Database')).credential?.versions).toHaveLength(1);
+
+    const apple = await run(w, 'kind', 'Apple Key', 'token');
+    expect(apple.code).toBe(EXIT.usage);
+    expect(apple.err).toContain('Key ID');
+    expect(apple.err).toContain('AuthKey_ABC.p8');
+    expect((await run(w, 'kind', 'Stripe', 'nonsense')).code).toBe(EXIT.usage);
+  });
+
+  it('renames and deletes tags with the web’s rules, merging with a web edit', async () => {
+    const w = await loggedIn();
+    await run(w, 'tag', 'Stripe', 'Payments');
+    const taken = await run(w, 'tag-rename', 'payments', 'SPLITO');
+    expect(taken.code).toBe(EXIT.usage);
+    expect(taken.err).toContain('A tag already has this name.');
+    expect((await run(w, 'tag-rename', 'payments', 'Billing')).err).toContain(
+      'Renamed tag Payments to Billing.',
+    );
+    // The web saves meanwhile, from an older version: both edits must survive.
+    await w.web.save((draft) => {
+      draft.settings.expiryWarningDays = 14;
+    });
+    const deleted = await run(w, 'tag-delete', 'splito');
+    expect(deleted.err).toContain('Deleted Splito. Removed it from 2 credentials.');
+    const { vault, version } = await webCredential(w, 'Stripe');
+    expect(vault?.tags.map((t) => t.name)).toEqual(['Billing']);
+    expect(version?.tags).toEqual([vault?.tags[0]?.id]);
+    expect(vault?.settings.expiryWarningDays).toBe(14);
+    expect((await run(w, 'tag-delete', 'splito')).code).toBe(EXIT.notFound);
+  });
+});
+
 describe('the session agent', () => {
   it('locks on keys lock, then unlocks again with one prompt', async () => {
     const w = await loggedIn();
     expect((await run(w, 'lock')).err).toContain('Locked.');
     expect((await run(w, 'status')).err).toContain('Locked.');
-    expect((await run(w, 'get', 'Stripe')).out).toBe(`${STRIPE}\n`);
+    expect((await run(w, 'get', 'Stripe', 'value')).out).toBe(`${STRIPE}\n`);
     expect(w.enclave.prompts).toBe(2);
-    await run(w, 'get', 'Database');
+    await run(w, 'get', 'Database', 'url');
     expect(w.enclave.prompts).toBe(2);
   });
 
@@ -220,7 +437,7 @@ describe('the session agent', () => {
     const w = await loggedIn();
     await run(w, 'lock');
     w.enclave.cancel = true;
-    const result = await run(w, 'get', 'Stripe');
+    const result = await run(w, 'get', 'Stripe', 'value');
     expect(result.code).toBe(EXIT.locked);
     expect(result.err).toContain('cancelled');
   });
