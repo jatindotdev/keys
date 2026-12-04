@@ -18,7 +18,7 @@ import {
   request,
 } from './client';
 import { macClipboard } from './clipboard';
-import { DEFAULT_URL, readAccess, readConfig, requireConfig } from './config';
+import { readAccess, readConfig, requireConfig } from './config';
 import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
 import { writePrivate } from './files';
@@ -75,7 +75,7 @@ const USAGE = `Usage: keys <command>
   gen                    New password (--length n, --words n, --no-symbols)
   lock                   Lock now
   status                 Locked or unlocked, and this Mac's setup
-  login                  Set up this Mac (--url, --label)
+  login --url <url>      Set up this Mac for the Keys at <url> (--label)
   logout                 Remove this Mac's key and files
   update                 Install the newest build
   --version              The installed build's commit
@@ -616,9 +616,18 @@ async function afterUpdate(ctx: Context) {
   if (await lockAgent(ctx.paths.socket)) ctx.say('Locked, so the new build unlocks next time.');
 }
 
+/** A Keys URL for usage examples. */
+const EXAMPLE_URL = 'https://keys.example.com';
+
 async function loginCommand(ctx: Context, args: string[]) {
   const { values } = parse(args, { url: { type: 'string' }, label: { type: 'string' } }, false);
-  const url = str(values.url) ?? DEFAULT_URL;
+  const url = str(values.url);
+  if (url === undefined) {
+    throw new CliError(
+      `keys login needs your Keys URL. Example: keys login --url ${EXAMPLE_URL}`,
+      EXIT.usage,
+    );
+  }
   if (!URL.canParse(url)) throw new CliError(`${url} isn’t a URL.`, EXIT.usage);
   const label = str(values.label)?.trim() || defaultLabel();
   await login(ctx, url, label);

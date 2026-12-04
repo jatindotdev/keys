@@ -97,6 +97,8 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
   };
   /** The CLI's requests' service token client ids. */
   const clientIds: (string | null)[] = [];
+  /** The CLI's requests' hosts. */
+  const hosts: string[] = [];
   let refuse = false;
   const serve =
     (fromWeb: boolean): typeof fetch =>
@@ -107,7 +109,10 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
       const body = request.method === 'PUT' ? await request.arrayBuffer() : undefined;
       const headers = new Headers(request.headers);
       if (body) headers.set('content-length', String(body.byteLength));
-      if (!fromWeb) clientIds.push(headers.get('cf-access-client-id'));
+      if (!fromWeb) {
+        clientIds.push(headers.get('cf-access-client-id'));
+        hosts.push(new URL(request.url).host);
+      }
       return app.request(request.url, { method: request.method, headers, body }, bindings);
     };
   const fetcher = serve(false);
@@ -193,6 +198,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     enclave,
     clipboard,
     clientIds,
+    hosts,
     execs,
     output,
     answer: (...a: string[]) => answers.push(...a),

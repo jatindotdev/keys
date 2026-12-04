@@ -7,7 +7,7 @@
   <key>CFBundleDisplayName</key>
   <string>Keys</string>
   <key>CFBundleIdentifier</key>
-  <string>dev.jatinkumar.keys.helper</string>
+  <string>dev.niduslabs.keys.helper</string>
   <key>CFBundleExecutable</key>
   <string>Keys</string>
   <key>CFBundleIconFile</key>

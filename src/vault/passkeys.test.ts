@@ -5,7 +5,6 @@ import { toBase64Url } from './encoding';
 import {
   PasskeyCancelledError,
   type PasskeyRef,
-  PRODUCTION_RP_ID,
   rpIdFor,
   slotIdForCredential,
   WebAuthnPasskeys,
@@ -17,7 +16,7 @@ import {
  * secret. `pick` plays the person choosing a passkey in a discoverable prompt.
  */
 class FakeAuthenticator {
-  readonly creds: { rawId: Uint8Array<ArrayBuffer>; secret: CryptoKey }[] = [];
+  readonly creds: { rawId: Uint8Array<ArrayBuffer>; secret: CryptoKey; rpId: string }[] = [];
   readonly requests: CredentialRequestOptions[] = [];
   pick = 0;
   prf = true;
@@ -27,12 +26,13 @@ class FakeAuthenticator {
   }
 
   readonly container = {
-    create: async () => {
+    create: async (options?: CredentialCreationOptions) => {
+      const rpId = options!.publicKey!.rp.id!;
       const rawId = crypto.getRandomValues(new Uint8Array(20));
       const secret = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, [
         'sign',
       ]);
-      this.creds.push({ rawId, secret });
+      this.creds.push({ rawId, secret, rpId });
       return {
         rawId: rawId.buffer,
         response: { getTransports: () => ['internal'] },
@@ -43,10 +43,11 @@ class FakeAuthenticator {
       this.requests.push(options!);
       const publicKey = options!.publicKey!;
       const allow = publicKey.allowCredentials ?? [];
+      const forSite = this.creds.filter((c) => c.rpId === publicKey.rpId);
       const pool =
         allow.length === 0
-          ? this.creds
-          : this.creds.filter((c) =>
+          ? forSite
+          : forSite.filter((c) =>
               allow.some(
                 (a) => toBase64Url(new Uint8Array(a.id as ArrayBuffer)) === toBase64Url(c.rawId),
               ),
@@ -67,9 +68,8 @@ class FakeAuthenticator {
   };
 }
 
-function setup() {
-  const auth = new FakeAuthenticator();
-  const passkeys = new WebAuthnPasskeys({ rpId: 'localhost', credentials: () => auth.container });
+function setup(rpId = 'localhost', auth = new FakeAuthenticator()) {
+  const passkeys = new WebAuthnPasskeys({ rpId, credentials: () => auth.container });
   return { auth, passkeys };
 }
 
@@ -86,12 +86,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The relying party id every passkey made before ids came from the hostname has. */
+const EXISTING_RP_ID = 'keys.jatinkumar.dev';
+
 describe('rpIdFor', () => {
-  it('uses the hostname on localhost and the production id elsewhere', () => {
+  it('is the page hostname, and localhost without a page', () => {
     expect(rpIdFor('localhost')).toBe('localhost');
-    expect(rpIdFor('keys.jatinkumar.dev')).toBe(PRODUCTION_RP_ID);
-    expect(rpIdFor('preview.workers.dev')).toBe(PRODUCTION_RP_ID);
-    expect(rpIdFor(undefined)).toBe(PRODUCTION_RP_ID);
+    expect(rpIdFor('vault.example.com')).toBe('vault.example.com');
+    expect(rpIdFor(undefined)).toBe('localhost');
+  });
+
+  it('keeps the existing relying party id on the host those passkeys were made on', () => {
+    expect(rpIdFor(EXISTING_RP_ID)).toBe(EXISTING_RP_ID);
+  });
+
+  it('opens a slot made with the existing relying party id on that host', async () => {
+    const { passkeys: before, auth } = setup(EXISTING_RP_ID);
+    const ref = await before.create('MacBook', signal());
+    const slots = await slotsFor(before, [ref]);
+
+    const { passkeys: after } = setup(rpIdFor(EXISTING_RP_ID), auth);
+    auth.requests.length = 0;
+    const out = await after.unwrap(slots, [ref], signal());
+    expect(out.secret).toBe(SECRET);
+    expect(auth.requests[0]!.publicKey!.rpId).toBe(EXISTING_RP_ID);
+
+    const { passkeys: elsewhere } = setup(rpIdFor('vault.example.com'), auth);
+    await expect(elsewhere.unwrap(slots, [ref], signal())).rejects.toThrow(PasskeyCancelledError);
   });
 });
 

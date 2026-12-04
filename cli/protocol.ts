@@ -14,7 +14,7 @@ import type {
 /**
  * Requests to the session agent over its unix socket: one JSON line each way per
  * connection. The socket is in the 0700 CLI folder and is itself 0600, so only
- * Jatin's own processes reach it, the same reach a running `keys` has anyway.
+ * the person's own processes reach it, the same reach a running `keys` has anyway.
  */
 export type AgentRequest =
   | { op: 'status' }

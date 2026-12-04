@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { pageEntrySrc, runsPrecachedShell, type ShellCaches, updateAction } from './update-policy';
 
-const PRECACHE = 'workbox-precache-v2-https://keys.jatinkumar.dev/';
+const PRECACHE = 'workbox-precache-v2-https://keys.example.com/';
 
 /** CacheStorage holding the given caches, each a map of URL to body. */
 function fakeCaches(caches: Record<string, Record<string, string>>): ShellCaches {
@@ -34,10 +34,10 @@ describe('updateAction', () => {
 
 describe('runsPrecachedShell', () => {
   const caches = fakeCaches({
-    'keys-other': { 'https://keys.jatinkumar.dev/index.html': shell('/assets/index-OLD.js') },
+    'keys-other': { 'https://keys.example.com/index.html': shell('/assets/index-OLD.js') },
     [PRECACHE]: {
-      'https://keys.jatinkumar.dev/assets/index-NEW.js': '',
-      'https://keys.jatinkumar.dev/index.html?__WB_REVISION__=abc': shell('/assets/index-NEW.js'),
+      'https://keys.example.com/assets/index-NEW.js': '',
+      'https://keys.example.com/index.html?__WB_REVISION__=abc': shell('/assets/index-NEW.js'),
     },
   });
 

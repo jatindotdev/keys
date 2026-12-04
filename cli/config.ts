@@ -2,9 +2,6 @@ import { CliError, EXIT } from './errors';
 import { readJson, writePrivate } from './files';
 import type { Paths } from './paths';
 
-/** The production Keys. `keys login --url` points a setup at another one (the dev Worker). */
-export const DEFAULT_URL = 'https://keys.jatinkumar.dev';
-
 /** What `keys login` set up on this Mac. */
 export interface Config {
   url: string;

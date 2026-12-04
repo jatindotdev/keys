@@ -18,6 +18,8 @@ import { TEST_BUILD, URL_BASE, world } from './test/harness';
 
 const TOKEN = 'client-id.access\nclient-secret-value\n';
 const STRIPE = 'sk_test_51NcCLIexample000000000000';
+/** The URL `keys login` used when it had a default, kept in setups made back then. */
+const OLD_DEFAULT_URL = 'https://keys.jatinkumar.dev';
 
 type World = Awaited<ReturnType<typeof world>>;
 let current: World | undefined;
@@ -111,6 +113,27 @@ describe('keys login', () => {
     const refused = await run(w, 'login', '--url', URL_BASE);
     expect(refused.code).toBe(EXIT.setup);
     expect(refused.err).toContain('refused the service token');
+  });
+
+  it('needs --url, and shows an example', async () => {
+    const w = await world();
+    current = w;
+    const result = await run(w, 'login');
+    expect(result.code).toBe(EXIT.usage);
+    expect(result.err).toContain('keys login --url https://');
+  });
+
+  it('keeps using the URL an existing setup saved', async () => {
+    const w = await loggedIn();
+    const saved = { ...JSON.parse(await readFile(w.paths.config, 'utf8')), url: OLD_DEFAULT_URL };
+    await writeFile(w.paths.config, JSON.stringify(saved));
+    await run(w, 'lock');
+    w.hosts.length = 0;
+    const listed = await run(w, 'ls');
+    expect(listed.code, listed.err).toBe(EXIT.ok);
+    expect(listed.out).toContain('Stripe');
+    expect(w.hosts.length).toBeGreaterThan(0);
+    expect(w.hosts.every((host) => host === new URL(OLD_DEFAULT_URL).host)).toBe(true);
   });
 
   it('says to set up on the web first when there is no vault', async () => {

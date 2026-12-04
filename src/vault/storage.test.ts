@@ -110,10 +110,10 @@ describe('CiphertextCache', () => {
     const hint = { rpId: 'localhost', slotId: 's1', credentialId: 'AA', transports: [] };
     await cache.putHint(hint);
     await cache.putHint({ ...hint, transports: ['internal'] });
-    await cache.putHint({ ...hint, rpId: 'keys.jatinkumar.dev' });
+    await cache.putHint({ ...hint, rpId: 'keys.example.com' });
     expect(await cache.getHints('localhost')).toEqual([{ ...hint, transports: ['internal'] }]);
     await cache.removeHint('s1');
-    expect(await cache.getHints('keys.jatinkumar.dev')).toEqual([]);
+    expect(await cache.getHints('keys.example.com')).toEqual([]);
   });
 
   it('clears everything', async () => {

@@ -25,20 +25,18 @@ import { crockford, fromBase64Url, ownBytes, toBase64Url } from './encoding';
  * another slot, a second prompt asks for that passkey alone against its file.
  */
 
-/** The production relying party. Passkeys made for it work only on that host. */
-export const PRODUCTION_RP_ID = 'keys.jatinkumar.dev';
-
-/** Hosts where development passkeys are bound to the page's own hostname. */
-const LOCAL_HOSTNAMES: ReadonlySet<string> = new Set(['localhost']);
-
-export function rpIdFor(hostname: string | undefined): string {
-  return hostname !== undefined && LOCAL_HOSTNAMES.has(hostname) ? hostname : PRODUCTION_RP_ID;
-}
+/** The relying party when there is no page, as in tests. */
+const NO_PAGE_RP_ID = 'localhost';
 
 /**
- * The relying party id for this page, passed explicitly to every WebAuthn call so
- * a preview hostname can't silently mint passkeys for itself.
+ * A passkey's relying party is the hostname of the page that made it, so each
+ * deployment's passkeys work only on that deployment's own hostname.
  */
+export function rpIdFor(hostname: string | undefined): string {
+  return hostname || NO_PAGE_RP_ID;
+}
+
+/** The relying party id for this page, passed explicitly to every WebAuthn call. */
 export const RP_ID = rpIdFor(typeof location === 'undefined' ? undefined : location.hostname);
 
 /** The site name passkey managers show next to the passkey. */

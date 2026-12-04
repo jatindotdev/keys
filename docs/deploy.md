@@ -56,11 +56,11 @@ Only for a new account or a rebuild. All done for the live setup.
 4. **Vars:** set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`. Not secrets: the Worker checks every token's signature against Access's public keys.
 5. **Create-only writes on real R2** (proven on the live account; results in `.claude/race/`). To rerun:
 
-| Step                                   | Command                                                                                   |
-| -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Throwaway bucket                       | `npx wrangler r2 bucket create keys-race-test`                                            |
-| Point a copy of the config at it, then | `npx wrangler dev --remote`                                                               |
-| Race                                   | `node ~/Work/personal/keys-spikes/scripts/race.mjs`                                       |
-| Clean up                               | `npx wrangler r2 bucket delete keys-race-test`                                            |
+| Step                                   | Command                                             |
+| -------------------------------------- | --------------------------------------------------- |
+| Throwaway bucket                       | `npx wrangler r2 bucket create keys-race-test`      |
+| Point a copy of the config at it, then | `npx wrangler dev --remote`                         |
+| Race                                   | `node ~/Work/personal/keys-spikes/scripts/race.mjs` |
+| Clean up                               | `npx wrangler r2 bucket delete keys-race-test`      |
 
 - The race should end with exactly one winner per round.
