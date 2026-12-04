@@ -62,7 +62,10 @@
 </p>
 <p align="center"><sub>Import reads what each file is. ⌘K finds anything.</sub></p>
 
-<!-- Demo GIF (launch step 5): docs/screenshots/import.gif goes here, under the two screenshots. -->
+<p align="center">
+  <img src="docs/screenshots/import.gif" width="100%" alt="A folder named Harbor is dropped on the Import page. Keys reads three files: an Apple key, a TLS certificate that expires Feb 3, 2027, and a .env file with 4 variables, all set to a new Harbor tag. The Apple key is marked as an App Store Connect key and all three are imported. The Harbor tag then lists them, and the certificate opens with its expiry read from the file.">
+</p>
+<p align="center"><sub>Drop a folder. Keys sorts it, tags it and reads the expiry.</sub></p>
 
 ## Security model
 
