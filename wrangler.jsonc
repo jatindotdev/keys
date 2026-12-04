@@ -23,6 +23,7 @@
   "vars": {
     // Cloudflare Access: the team domain and the application's audience tag.
     "ACCESS_TEAM_DOMAIN": "niduslabs.cloudflareaccess.com",
-    "ACCESS_AUD": "",
+    // Shared with the dashboard and artifacts: one Access application covers all three hostnames.
+    "ACCESS_AUD": "f94ceb9c262b022c23a03c7664d4267767c11821c4c2968bb987ded91695fa47",
   },
 }
