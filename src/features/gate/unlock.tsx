@@ -40,9 +40,7 @@ export function Unlock({ passkeys, hasRecovery }: { passkeys: number; hasRecover
 
   return (
     <GateLayout
-      footer={
-        offline ? 'Offline. You can unlock and read; changes wait for a connection.' : undefined
-      }
+      footer={offline ? 'Offline. You can unlock and read. Saving needs a connection.' : undefined}
     >
       <h1 className="text-window font-semibold leading-heading text-primary">Unlock your vault</h1>
       {mode === 'passkey' ? (

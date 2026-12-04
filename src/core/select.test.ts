@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { appendVersion } from './merge';
 import { emptyVault, newId, type Credential, type CredentialVersion, type VaultDoc } from './model';
-import { attention, lastChanged, rows } from './select';
+import { attention, calendarDaysFrom, lastChanged, rows } from './select';
 
 const NOW = new Date('2026-12-04T12:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -90,5 +90,14 @@ describe('lastChanged', () => {
     const changed = credential.versions.at(-1)?.createdAt;
     appendVersion(credential, version({ fields: { value: 'two' }, notes: 'renamed' }));
     expect(lastChanged(credential, (key) => key === 'value')).toBe(changed);
+  });
+});
+
+describe('calendarDaysFrom', () => {
+  it('counts calendar days, not 24-hour spans', () => {
+    const now = new Date(2026, 11, 4, 9, 0).getTime();
+    expect(calendarDaysFrom(now, new Date(2026, 11, 4, 8, 59).toISOString())).toBe(0);
+    expect(calendarDaysFrom(now, new Date(2026, 11, 3, 23, 0).toISOString())).toBe(-1);
+    expect(calendarDaysFrom(now, new Date(2026, 11, 24, 1, 0).toISOString())).toBe(20);
   });
 });

@@ -19,20 +19,22 @@ export function PhoneTabs() {
   const location = useRouterState({ select: (s) => s.location });
   const view = (location.search as { view?: string }).view;
   const counts = useAttention();
+  // A credential's page belongs to the list it was opened from.
+  const inList = location.pathname === '/' || location.pathname.startsWith('/c/');
   const attention = counts.expired + counts.expiring + counts.rotation;
   return (
     <nav
       aria-label="Vault"
       className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--keys-phone-tabbar)+env(safe-area-inset-bottom))] border-t border-hairline bg-base/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
     >
-      <Link to="/" search={{}} className={tab(location.pathname === '/' && !view)}>
+      <Link to="/" search={{}} className={tab(inList && view !== 'expiring')}>
         <Icon icon={Key01Icon} size="sidebar" />
         Vault
       </Link>
       <Link
         to="/"
         search={{ view: 'expiring' }}
-        className={cn(tab(view === 'expiring'), 'relative')}
+        className={cn(tab(inList && view === 'expiring'), 'relative')}
       >
         <Icon icon={Clock01Icon} size="sidebar" />
         Expiring

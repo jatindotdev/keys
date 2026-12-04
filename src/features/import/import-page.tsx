@@ -6,7 +6,7 @@ import {
   Upload01Icon,
 } from '@hugeicons/core-free-icons';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { appendVersion, currentVersion } from '@/core/merge';
@@ -585,6 +585,7 @@ function ReviewStep({
 }) {
   const vault = useVault();
   const moreInput = useRef<HTMLInputElement>(null);
+  const allId = useId();
   const [showSkipped, setShowSkipped] = useState(false);
   const projectOptions = [
     { value: NO_PROJECT, label: 'None' },
@@ -649,13 +650,14 @@ function ReviewStep({
         <div className="flex flex-col rounded-card bg-card">
           <div className="flex items-center gap-3 border-b border-hairline px-4 py-2">
             <Checkbox
+              id={allId}
               checked={allIncluded}
               onChange={onAll}
               label={allIncluded ? 'Import none' : 'Import all'}
             />
-            <span className="flex-1 text-callout text-secondary">
+            <label htmlFor={allId} className="flex-1 text-callout text-secondary">
               {allIncluded ? 'All selected' : 'Select all'}
-            </span>
+            </label>
             <Button
               size="small"
               variant="ghost"

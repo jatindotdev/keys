@@ -20,7 +20,7 @@ import { kind, kindLabel } from '@/core/kinds';
 import { appendVersion, currentVersion, hasConflict } from '@/core/merge';
 import type { CredentialVersion } from '@/core/model';
 import { provider, providerCredential } from '@/core/providers';
-import { lastChanged } from '@/core/select';
+import { calendarDaysFrom, lastChanged } from '@/core/select';
 import { copyPlain, copySecret } from '@/lib/clipboard';
 import { useNow } from '@/lib/now';
 import { Button, IconButton } from '@/ui/button';
@@ -37,7 +37,7 @@ import { KindGlyph } from '../kind-glyph';
 import { ExpiryTag } from '../list/expiry-tag';
 import { setUi } from '../ui-state';
 import { useSecretKeys, useVault } from '../vault-hooks';
-import { calendarDaysFrom, formatBytes, formatDate, relativeDays } from './format';
+import { formatBytes, formatDate, relativeDays } from './format';
 import { TotpCode } from './totp-code';
 
 function Section({
@@ -170,7 +170,11 @@ export function CredentialDetail({ id }: { id: string }) {
         </Link>
         <span className="max-md:hidden" />
         <div className="flex items-center gap-1">
-          {!v.deleted && (
+          {v.deleted ? (
+            <Button icon={RefreshIcon} onClick={() => void remove(false)}>
+              Restore
+            </Button>
+          ) : (
             <Button icon={PencilEdit01Icon} onClick={() => setUi({ editor: { mode: 'edit', id } })}>
               Edit
             </Button>
@@ -396,9 +400,11 @@ export function CredentialDetail({ id }: { id: string }) {
             : `${credential.versions.length} versions`}
         </button>
         {v.importedFrom && <span>Imported from {v.importedFrom}</span>}
-        <span className="ml-auto hidden items-center gap-1 md:flex">
-          <Kbd>E</Kbd> edit
-        </span>
+        {!v.deleted && (
+          <span className="ml-auto hidden items-center gap-1 md:flex">
+            <Kbd>E</Kbd> edit
+          </span>
+        )}
       </footer>
 
       <Confirm
