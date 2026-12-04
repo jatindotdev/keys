@@ -12,9 +12,9 @@ Touches the real Cloudflare account: Jatin runs it or says yes first.
 | workers.dev, preview URLs | off: both would skip Access, and passkeys only work on `keys.jatinkumar.dev` |
 | Cost | R2 free allowance plus the Workers Paid plan the account has. A personal vault uses well under 1% |
 
-## Still to do (Jatin)
+## Access settings
 
-- **Add `keys.jatinkumar.dev` to the shared Access application** (Zero Trust › Access › Applications). Keys refuses every request until then. (check: AGENTS.md says it's already listed)
+- **`keys.jatinkumar.dev` is on the shared Access application** (Zero Trust › Access › Applications). Any service token on that app gets full access.
   - Whole hostname, path empty, so `/api` is covered too.
   - Policy: your own email only, with a login you trust (GitHub or one-time PIN).
   - Session: 24 hours or less.
