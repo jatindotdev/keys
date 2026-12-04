@@ -168,7 +168,9 @@ function PaletteBody() {
 
   return (
     <>
-      <div className="flex items-center gap-2.5 border-b border-hairline px-4 has-[input:focus-visible]:outline-(length:--border-focus-ring) has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-focus">
+      {/* No focus ring: the palette is one search field, and its caret already shows where typing goes. A ring here
+          drew square inside the rounded panel and showed even when opened with the mouse. */}
+      <div className="flex items-center gap-2.5 border-b border-hairline px-4">
         <Icon icon={Search01Icon} size="large" className="text-secondary" />
         <input
           value={query}
