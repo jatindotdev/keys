@@ -182,6 +182,8 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
           aria-label={title}
           tabIndex={0}
           onKeyDown={(e) => {
+            // Plain keys only: ⌘K opens the palette and must not also move the selection.
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.key === 'ArrowDown' || e.key === 'j') {
               e.preventDefault();
               moveSelection(1);
