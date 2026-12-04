@@ -3,7 +3,8 @@
   "references": [
     { "path": "./tsconfig.worker.json" },
     { "path": "./tsconfig.client.json" },
-    { "path": "./tsconfig.node.json" }
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.cli.json" }
   ],
   "compilerOptions": { "paths": { "@/*": ["./src/*"] } }
 }

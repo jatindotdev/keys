@@ -1,0 +1,407 @@
+import { spawn } from 'node:child_process';
+import { parseArgs, type ParseArgsConfig } from 'node:util';
+
+import { toDotenv } from '@/core/env';
+import { DEFAULT_PASSWORD_OPTIONS, generatePassword, type PasswordOptions } from '@/core/password';
+
+import { startAgent } from './agent';
+import { AGENT_ARG, ask, type ClientContext, explain, processLauncher, request } from './client';
+import { macClipboard } from './clipboard';
+import { DEFAULT_URL, readAccess, readConfig, requireConfig } from './config';
+import { HelperEnclave } from './enclave';
+import { CliError, EXIT } from './errors';
+import { defaultLabel, type LoginContext, login, logout } from './login';
+import { paths } from './paths';
+import { remoteStorage } from './remote';
+import { cliSession, NodeHost } from './session';
+import { terminalPrompter } from './tty';
+import type { Summary } from './vault-ops';
+
+/**
+ * `keys`: the Keys vault from the terminal. Every command that needs the vault
+ * asks the session agent; the first one unlocks (one Touch ID or password
+ * prompt) and starts it. Values print only for `get` and `env`, and `run` passes
+ * them to its command as environment variables, never a file.
+ */
+
+const USAGE = `Usage: keys <command>
+
+  get <name> [field]     Print a value (--copy to copy it, --env to pick)
+  ls                     List credentials, no values (--ids, --json)
+  search <words>         Find by name, kind, tag (tag:x) or env, no values
+  env --tag <t>          Print .env lines for a tag (--env to narrow)
+  run --tag <t> -- <cmd> Run a command with those values as env vars
+  set <name> <field>     Save a value read from stdin (--kind for a new one)
+  gen                    New password (--length n, --words n, --no-symbols)
+  lock                   Lock now
+  status                 Locked or unlocked, and this Mac's setup
+  login                  Set up this Mac (--url, --label)
+  logout                 Remove this Mac's key and files
+`;
+
+export interface Context extends LoginContext {
+  out: (text: string) => void;
+  /** Runs `keys run`'s command; resolves with the exit code to pass on. */
+  exec: (command: string[], env: Record<string, string>) => Promise<number>;
+}
+
+type Options = NonNullable<ParseArgsConfig['options']>;
+
+/** Flags for one command. Extra words are an error when `positionals` is false. */
+function parse<T extends Options>(args: string[], options: T, positionals = true) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args, options, allowPositionals: true, strict: true });
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : 'Bad arguments.', EXIT.usage);
+  }
+  if (!positionals && parsed.positionals.length > 0) {
+    throw new CliError(`Unexpected ${parsed.positionals.join(' ')}.`, EXIT.usage);
+  }
+  return parsed;
+}
+
+function str(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function expiry(iso: string | undefined, now: number): string {
+  if (!iso) return '';
+  const day = iso.slice(0, 10);
+  return Date.parse(iso) < now ? `expired ${day}` : `expires ${day}`;
+}
+
+/** Aligned columns: name, kind, tags, environment, expiry. */
+function table(items: Summary[], withIds: boolean, now = Date.now()): string {
+  if (items.length === 0) return '';
+  const lines = items.map((s) => [
+    ...(withIds ? [s.id] : []),
+    s.name,
+    s.kind,
+    s.tags.join(', '),
+    s.environment ?? '',
+    expiry(s.expiresAt, now),
+  ]);
+  const widths = lines[0]?.map((_, i) => Math.max(...lines.map((l) => (l[i] ?? '').length))) ?? [];
+  return `${lines
+    .map((l) =>
+      l
+        .map((cell, i) => cell.padEnd(widths[i] ?? 0))
+        .join('  ')
+        .trimEnd(),
+    )
+    .join('\n')}\n`;
+}
+
+async function list(ctx: Context, args: string[], query?: string) {
+  const { values, positionals } = parse(args, {
+    ids: { type: 'boolean' },
+    json: { type: 'boolean' },
+  });
+  const q = query ?? positionals.join(' ');
+  const result = await request(ctx, { op: 'list', query: q });
+  if (result.op !== 'list') return;
+  if (values.json) ctx.out(`${JSON.stringify(result.items, null, 2)}\n`);
+  else if (result.items.length === 0) ctx.say(q ? `Nothing matches ${q}.` : 'The vault is empty.');
+  else ctx.out(table(result.items, values.ids === true));
+}
+
+async function get(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, {
+    copy: { type: 'boolean' },
+    env: { type: 'string' },
+  });
+  const [name, field, ...extra] = positionals;
+  if (!name || extra.length > 0) throw new CliError('Usage: keys get <name> [field]', EXIT.usage);
+  const env = str(values.env);
+  if (values.copy) {
+    const result = await request(ctx, { op: 'copy', name, field, env });
+    if (result.op === 'copy') {
+      ctx.say(`Copied ${name} ${result.field}. Clears in ${result.clearAfterSeconds} s.`);
+    }
+    return;
+  }
+  const result = await request(ctx, { op: 'get', name, field, env });
+  if (result.op === 'get') ctx.out(`${result.value}\n`);
+}
+
+async function envFor(ctx: Context, values: Record<string, unknown>) {
+  const tag = str(values.tag);
+  if (!tag) throw new CliError('Say which tag: --tag <name>.', EXIT.usage);
+  const result = await request(ctx, { op: 'env', tag, env: str(values.env) });
+  if (result.op !== 'env') throw new CliError('Unexpected answer from the agent.');
+  for (const warning of result.warnings) ctx.warn(warning);
+  if (result.count === 0)
+    ctx.warn(`Nothing is tagged ${tag}${values.env ? ` in ${str(values.env)}` : ''}.`);
+  return result.entries;
+}
+
+async function envCommand(ctx: Context, args: string[]) {
+  const { values } = parse(args, { tag: { type: 'string' }, env: { type: 'string' } }, false);
+  ctx.out(toDotenv(await envFor(ctx, values)));
+}
+
+async function run(ctx: Context, args: string[]): Promise<number> {
+  const split = args.indexOf('--');
+  if (split < 0 || split === args.length - 1) {
+    throw new CliError('Usage: keys run --tag <t> [--env e] -- <command>', EXIT.usage);
+  }
+  const { values } = parse(
+    args.slice(0, split),
+    { tag: { type: 'string' }, env: { type: 'string' } },
+    false,
+  );
+  const entries = await envFor(ctx, values);
+  return ctx.exec(args.slice(split + 1), Object.fromEntries(entries.map((e) => [e.key, e.value])));
+}
+
+async function set(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, {
+    kind: { type: 'string' },
+    env: { type: 'string' },
+  });
+  const [name, field, ...extra] = positionals;
+  if (!name || !field || extra.length > 0) {
+    throw new CliError('Usage: echo -n value | keys set <name> <field>', EXIT.usage);
+  }
+  const value =
+    (await ctx.readStdin()) ?? (await ctx.prompter.ask(`${name} ${field}: `, { hidden: true }));
+  const result = await request(ctx, {
+    op: 'set',
+    name,
+    field,
+    value,
+    kind: str(values.kind),
+    env: str(values.env),
+  });
+  if (result.op === 'set') {
+    ctx.say(
+      result.created ? `Added ${name} with ${result.field}.` : `Saved ${name} ${result.field}.`,
+    );
+  }
+}
+
+function wholeNumber(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new CliError(`--${flag} takes a whole number.`, EXIT.usage);
+  }
+  return n;
+}
+
+function gen(ctx: Context, args: string[]) {
+  const { values } = parse(
+    args,
+    { length: { type: 'string' }, words: { type: 'string' }, 'no-symbols': { type: 'boolean' } },
+    false,
+  );
+  const words = wholeNumber('words', str(values.words));
+  const length = wholeNumber('length', str(values.length));
+  const options: PasswordOptions = {
+    ...DEFAULT_PASSWORD_OPTIONS,
+    ...(words === undefined ? {} : { mode: 'passphrase' as const, words }),
+    ...(length === undefined ? {} : { length }),
+    ...(values['no-symbols'] ? { symbols: false } : {}),
+  };
+  ctx.out(`${generatePassword(options)}\n`);
+}
+
+async function status(ctx: Context) {
+  const config = await readConfig(ctx.paths);
+  if (!config) {
+    ctx.say('Not set up on this Mac. Run keys login.');
+    return EXIT.setup;
+  }
+  const where = `This Mac is ${config.label}, on ${config.url}.`;
+  const response = await ask(ctx.paths.socket, { op: 'status' });
+  if (!response?.ok || response.result.op !== 'status') {
+    ctx.say(`Locked. ${where}`);
+    return EXIT.ok;
+  }
+  const s = response.result.status;
+  const minutes = Math.max(1, Math.ceil(s.locksInMs / 60_000));
+  const saved = s.savedAt ? `, saved ${s.savedAt.slice(0, 10)}` : '';
+  ctx.say(`Unlocked. Locks in ${minutes} min. Vault version ${s.version ?? '?'}${saved}. ${where}`);
+  if (s.syncError) ctx.warn(`Can’t reach Keys right now. ${s.syncError}`);
+  return EXIT.ok;
+}
+
+async function lock(ctx: Context) {
+  const response = await ask(ctx.paths.socket, { op: 'lock' });
+  ctx.say(response ? 'Locked.' : 'Already locked.');
+}
+
+async function loginCommand(ctx: Context, args: string[]) {
+  const { values } = parse(args, { url: { type: 'string' }, label: { type: 'string' } }, false);
+  const url = str(values.url) ?? DEFAULT_URL;
+  if (!URL.canParse(url)) throw new CliError(`${url} isn’t a URL.`, EXIT.usage);
+  const label = str(values.label)?.trim() || defaultLabel();
+  await login(ctx, url, label);
+  ctx.say(`Set up. This Mac shows as ${label} in Settings. Keys stays unlocked for 10 minutes.`);
+}
+
+async function logoutCommand(ctx: Context) {
+  const label = await logout(ctx);
+  if (label === undefined) {
+    ctx.say('Removed this Mac’s Keys files.');
+    return;
+  }
+  ctx.say(
+    `Removed this Mac’s key and files. Also remove ${label} in Keys Settings, under Unlocking.`,
+  );
+}
+
+/** Runs one command; returns the exit code. Errors print their message only. */
+export async function main(argv: string[], ctx: Context): Promise<number> {
+  const [command, ...args] = argv;
+  try {
+    switch (command) {
+      case 'get':
+        await get(ctx, args);
+        return EXIT.ok;
+      case 'ls':
+        await list(ctx, args, '');
+        return EXIT.ok;
+      case 'search':
+        await list(ctx, args);
+        return EXIT.ok;
+      case 'env':
+        await envCommand(ctx, args);
+        return EXIT.ok;
+      case 'run':
+        return await run(ctx, args);
+      case 'set':
+        await set(ctx, args);
+        return EXIT.ok;
+      case 'gen':
+        gen(ctx, args);
+        return EXIT.ok;
+      case 'lock':
+        await lock(ctx);
+        return EXIT.ok;
+      case 'status':
+        return await status(ctx);
+      case 'login':
+        await loginCommand(ctx, args);
+        return EXIT.ok;
+      case 'logout':
+        await logoutCommand(ctx);
+        return EXIT.ok;
+      case undefined:
+      case 'help':
+      case '--help':
+      case '-h':
+        ctx.out(USAGE);
+        return command === undefined ? EXIT.usage : EXIT.ok;
+      default:
+        ctx.warn(`Unknown command ${command}.`);
+        ctx.out(USAGE);
+        return EXIT.usage;
+    }
+  } catch (caught) {
+    const error = explain(caught);
+    if (error instanceof CliError) {
+      ctx.warn(error.message);
+      return error.code;
+    }
+    ctx.warn(error instanceof Error ? error.message : 'Something went wrong.');
+    return EXIT.failed;
+  }
+}
+
+async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
+  let text = '';
+  for await (const chunk of stream) text += String(chunk);
+  return text;
+}
+
+/** Tells the launching CLI how the start went (`processLauncher`). */
+function respond(line: string) {
+  process.stdout.write(`${line}\n`);
+}
+
+/** The background agent: reads the identity from the pipe, unlocks, listens. */
+async function agentProcess(): Promise<void> {
+  const p = paths();
+  try {
+    const input: unknown = JSON.parse(await readAll(process.stdin));
+    const identity =
+      typeof input === 'object' &&
+      input !== null &&
+      'identity' in input &&
+      typeof input.identity === 'string'
+        ? input.identity
+        : undefined;
+    if (!identity) throw new Error('No identity.');
+    const config = await requireConfig(p);
+    const access = await readAccess(p);
+    const host = new NodeHost();
+    const session = cliSession(remoteStorage(config.url, access), p.cache, host);
+    await session.unlockWithSlot(() => Promise.resolve(identity));
+    await startAgent({
+      socketPath: p.socket,
+      session,
+      host,
+      clipboard: macClipboard,
+      onExit: () => process.exit(EXIT.ok),
+    });
+    respond('ready');
+    process.stdout.end();
+  } catch (error) {
+    respond(`error ${error instanceof Error ? error.message : 'The agent failed.'}`);
+    process.exit(EXIT.failed);
+  }
+}
+
+function execCommand(command: string[], vars: Record<string, string>): Promise<number> {
+  const [file, ...args] = command;
+  if (!file) return Promise.resolve(EXIT.usage);
+  return new Promise((resolve) => {
+    const child = spawn(file, args, { stdio: 'inherit', env: { ...process.env, ...vars } });
+    const forward = (signal: NodeJS.Signals) => child.kill(signal);
+    process.on('SIGINT', forward).on('SIGTERM', forward).on('SIGHUP', forward);
+    child.on('error', () => {
+      process.stderr.write(`Can’t run ${file}.\n`);
+      resolve(127);
+    });
+    child.on('exit', (code, signal) => {
+      if (signal) {
+        process.removeAllListeners(signal);
+        process.kill(process.pid, signal);
+      }
+      resolve(code ?? EXIT.failed);
+    });
+  });
+}
+
+/** The real context: this terminal, the Swift helper next to the bundle, the agent as a child. */
+export function nodeContext(script: string): Context {
+  const helper =
+    process.env.KEYS_ENCLAVE_HELPER ?? new URL('./keys-enclave', import.meta.url).pathname;
+  const base: ClientContext = {
+    paths: paths(),
+    enclave: new HelperEnclave(helper),
+    launch: processLauncher(script),
+    warn: (message) => process.stderr.write(`${message}\n`),
+  };
+  return {
+    ...base,
+    prompter: terminalPrompter,
+    readStdin: async () => (process.stdin.isTTY ? undefined : readAll(process.stdin)),
+    say: (message) => process.stderr.write(`${message}\n`),
+    out: (text) => process.stdout.write(text),
+    exec: execCommand,
+  };
+}
+
+/** The bundle's entry (`cli/dist/keys.mjs`). */
+export async function cli(): Promise<void> {
+  const argv = process.argv.slice(2);
+  if (argv[0] === AGENT_ARG) {
+    await agentProcess();
+    return;
+  }
+  const script = process.argv[1] ?? '';
+  process.exitCode = await main(argv, nodeContext(script));
+}

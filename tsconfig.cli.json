@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "paths": { "@/*": ["./src/*"] },
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.cli.tsbuildinfo"
+  },
+  "include": ["cli", "src/core", "src/vault", "shared", "vite.cli.config.ts"],
+  "exclude": ["cli/dist"]
+}

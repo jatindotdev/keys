@@ -1,0 +1,194 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { ageOps } from '@/vault/age-ops';
+import { Session } from '@/vault/session';
+import { CiphertextCache } from '@/vault/storage';
+import { FakeHost, FakePasskeys, TEST_SCRYPT_LOG_N } from '@/vault/test/fakes';
+
+import { type Agent, startAgent } from '../agent';
+import type { Clipboard } from '../clipboard';
+import { readAccess, requireConfig } from '../config';
+import type { Context } from '../main';
+import { paths } from '../paths';
+import { remoteStorage } from '../remote';
+import { cliSession, NodeHost } from '../session';
+import { SoftwareEnclave } from './software-enclave';
+
+/**
+ * The CLI against the real Worker code (`worker/app.ts`) in process, on an
+ * in-memory R2 with the dev Access stand-in (`DEV_SKIP_ACCESS`), plus a web
+ * device (the app's `Session` with fake passkeys) to make the vault and check
+ * what the CLI saved. The Enclave is a software P-256 key.
+ */
+
+export const URL_BASE = 'https://keys.test';
+
+/** Just enough of R2 for the API: create-only puts, list, get, delete. */
+export function memoryBucket() {
+  const store = new Map<string, Uint8Array>();
+  const bucket = {
+    async put(key: string, body: ArrayBuffer, options?: { onlyIf?: Headers }) {
+      if (options?.onlyIf?.get('if-none-match') === '*' && store.has(key)) return null;
+      store.set(key, new Uint8Array(body));
+      return { size: body.byteLength, uploaded: new Date(0) };
+    },
+    async get(key: string) {
+      const bytes = store.get(key);
+      return bytes ? { body: bytes, httpEtag: '"e"' } : null;
+    },
+    async list({ prefix }: { prefix: string }) {
+      const objects = [...store.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, bytes]) => ({ key, size: bytes.byteLength, uploaded: new Date(0) }));
+      return { objects, truncated: false };
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+  };
+  return { store, bucket };
+}
+
+export class MemoryClipboard implements Clipboard {
+  text = '';
+  write(text: string) {
+    this.text = text;
+    return Promise.resolve();
+  }
+  read() {
+    return Promise.resolve(this.text);
+  }
+}
+
+/** The part of the Worker's Hono app the harness calls. */
+interface WorkerApp {
+  request(url: string, init: RequestInit, env: unknown): Response | Promise<Response>;
+}
+
+/**
+ * Loaded at run time so the CLI's typecheck doesn't need the Workers types; the
+ * Worker's own tests check `app` itself.
+ */
+const WORKER_APP = '../../worker/app.ts';
+
+async function workerApp(): Promise<WorkerApp> {
+  const module: unknown = await import(/* @vite-ignore */ WORKER_APP);
+  if (typeof module === 'object' && module !== null && 'app' in module) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the Worker's Hono app
+    return module.app as WorkerApp;
+  }
+  throw new Error('worker/app.ts has no app export.');
+}
+
+let dbCount = 0;
+
+export async function world({ idleMs }: { idleMs?: number } = {}) {
+  const { store, bucket } = memoryBucket();
+  const app = await workerApp();
+  const bindings = {
+    VAULT: bucket,
+    ASSETS: { fetch: async () => new Response('page') },
+    ACCESS_TEAM_DOMAIN: '',
+    ACCESS_AUD: '',
+    DEV_SKIP_ACCESS: '1',
+  };
+  /** The CLI's requests' service token client ids. */
+  const clientIds: (string | null)[] = [];
+  let refuse = false;
+  const serve =
+    (fromWeb: boolean): typeof fetch =>
+    async (input, init) => {
+      if (refuse)
+        return new Response(null, { status: 302, headers: { location: 'https://login' } });
+      const request = new Request(input, init);
+      const body = request.method === 'PUT' ? await request.arrayBuffer() : undefined;
+      const headers = new Headers(request.headers);
+      if (body) headers.set('content-length', String(body.byteLength));
+      if (!fromWeb) clientIds.push(headers.get('cf-access-client-id'));
+      return app.request(request.url, { method: request.method, headers, body }, bindings);
+    };
+  const fetcher = serve(false);
+
+  const web = new Session({
+    storage: remoteStorage(URL_BASE, undefined, serve(true)),
+    cache: new CiphertextCache(`cli-test-${dbCount++}`),
+    crypto: ageOps,
+    passkeys: new FakePasskeys(),
+    rpId: 'localhost',
+    host: new FakeHost(),
+    recoveryLogN: TEST_SCRYPT_LOG_N,
+  });
+
+  // The socket path must stay under macOS's 104-byte limit, so not the long scratch path.
+  const home = await mkdtemp(join(tmpdir(), 'keys-cli-'));
+  const p = paths({ KEYS_HOME: home });
+  const enclave = new SoftwareEnclave();
+  const clipboard = new MemoryClipboard();
+  const agents: Agent[] = [];
+  const output = { out: '', err: '' };
+  const answers: string[] = [];
+  let stdin: string | undefined;
+  const execs: { command: string[]; env: Record<string, string> }[] = [];
+
+  const ctx: Context = {
+    paths: p,
+    enclave,
+    fetcher,
+    launch: async (identity) => {
+      const config = await requireConfig(p);
+      const host = new NodeHost();
+      const session = cliSession(
+        remoteStorage(config.url, await readAccess(p), fetcher),
+        p.cache,
+        host,
+      );
+      await session.unlockWithSlot(() => Promise.resolve(identity));
+      agents.push(await startAgent({ socketPath: p.socket, session, host, clipboard, idleMs }));
+    },
+    warn: (m) => (output.err += `${m}\n`),
+    say: (m) => (output.err += `${m}\n`),
+    out: (t) => (output.out += t),
+    prompter: {
+      ask: (question) => {
+        const answer = answers.shift();
+        return answer === undefined
+          ? Promise.reject(new Error(`Unexpected question: ${question}`))
+          : Promise.resolve(answer);
+      },
+    },
+    readStdin: () => {
+      const value = stdin;
+      stdin = undefined;
+      return Promise.resolve(value);
+    },
+    exec: (command, env) => {
+      execs.push({ command, env });
+      return Promise.resolve(0);
+    },
+  };
+
+  return {
+    store,
+    web,
+    ctx,
+    paths: p,
+    enclave,
+    clipboard,
+    clientIds,
+    execs,
+    output,
+    answer: (...a: string[]) => answers.push(...a),
+    pipe: (text: string) => {
+      stdin = text;
+    },
+    refuseAccess: (on: boolean) => {
+      refuse = on;
+    },
+    async cleanup() {
+      await Promise.all(agents.map((a) => a.stop()));
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+}

@@ -10,6 +10,7 @@ export default defineConfig({
       'worker/**/*.test.ts',
       'shared/**/*.test.ts',
       'scripts/**/*.test.ts',
+      'cli/**/*.test.ts',
     ],
     environment: 'node',
     setupFiles: ['fake-indexeddb/auto'],
