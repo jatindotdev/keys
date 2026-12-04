@@ -28,6 +28,21 @@ import { ensureDir, readJson, writePrivate } from './files';
 
 /** The GitHub repo the CLI ships from. Keep it equal to `REPO` in `cli/install.sh`. */
 export const REPO = 'jatindotdev/keys';
+
+/**
+ * What `gh attestation verify` requires of an attestation: made by the release
+ * workflow in this repo, from `main`, on a GitHub-hosted runner. Keep it equal to
+ * `ATTEST_FLAGS` in `cli/install.sh`.
+ */
+export const ATTESTATION_FLAGS = [
+  '--repo',
+  REPO,
+  '--signer-workflow',
+  `${REPO}/.github/workflows/cli.yml`,
+  '--source-ref',
+  'refs/heads/main',
+  '--deny-self-hosted-runners',
+] as const;
 export const RELEASE_TAG = 'cli-latest';
 /** The helper's app bundle. It gives the Touch ID prompt its name and icon. */
 export const HELPER_APP = 'Keys.app';
@@ -213,7 +228,7 @@ export const PROVENANCE_PRIVATE = `Skipped the build attestation check: ${REPO} 
 
 /**
  * Checks a downloaded release file's GitHub build attestation with `gh
- * attestation verify --repo REPO`. Returns a one-line note when it can't check:
+ * attestation verify` and `ATTESTATION_FLAGS`. Returns a one-line note when it can't check:
  * `gh` is missing or signed out, or the repo is private (GitHub makes
  * attestations for private repos only on Enterprise Cloud, so the workflow skips
  * them there). Throws when the check runs and fails.
@@ -228,7 +243,10 @@ export async function verifyProvenance(
   }
   const isPrivate = await run(['api', `repos/${REPO}`, '--jq', '.private'], INSTALLER_TIMEOUT_MS);
   if (isPrivate?.trim() === 'true') return PROVENANCE_PRIVATE;
-  const verified = await run(['attestation', 'verify', path, '--repo', REPO], INSTALLER_TIMEOUT_MS);
+  const verified = await run(
+    ['attestation', 'verify', path, ...ATTESTATION_FLAGS],
+    INSTALLER_TIMEOUT_MS,
+  );
   if (verified === undefined) {
     throw new CliError(
       `${name} has no valid build attestation from ${REPO}. Nothing was installed.`,

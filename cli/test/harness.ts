@@ -28,7 +28,7 @@ import { SoftwareEnclave } from './software-enclave';
 export const URL_BASE = 'https://keys.test';
 export const TEST_BUILD = 'test-build';
 
-/** Just enough of R2 for the API: create-only puts, list, get, delete. */
+/** Just enough of R2 for the API: create-only puts, head, list, get, delete. */
 export function memoryBucket() {
   const store = new Map<string, Uint8Array>();
   const bucket = {
@@ -36,6 +36,9 @@ export function memoryBucket() {
       if (options?.onlyIf?.get('if-none-match') === '*' && store.has(key)) return null;
       store.set(key, new Uint8Array(body));
       return { size: body.byteLength, uploaded: new Date(0) };
+    },
+    async head(key: string) {
+      return store.has(key) ? { key } : null;
     },
     async get(key: string) {
       const bytes = store.get(key);

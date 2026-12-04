@@ -12,6 +12,8 @@ import {
 const TEAM = 'team.cloudflareaccess.com';
 const AUD = 'aud-tag';
 const config = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+/** Local development: no Access settings, only the skip flag. */
+const dev = { ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_SKIP_ACCESS: '1' };
 
 async function signer() {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
@@ -76,7 +78,6 @@ describe('Access callers', () => {
   });
 
   it('stands in for Access locally, as a service when the client id header is sent', async () => {
-    const dev = { ...config, DEV_SKIP_ACCESS: '1' };
     for (const origin of ['http://localhost:5173', 'http://127.0.0.1:8787']) {
       expect(await accessCaller(request(undefined, {}, origin), dev)).toEqual(DEV_PERSON);
       expect(
@@ -87,7 +88,6 @@ describe('Access callers', () => {
 
   it('ignores DEV_SKIP_ACCESS on any other hostname, and warns once', async () => {
     resetDevSkipWarning();
-    const dev = { ...config, DEV_SKIP_ACCESS: '1' };
     const warnings: string[] = [];
     const warn = (m: string) => warnings.push(m);
     for (const origin of ['https://keys.example', 'https://localhost.example', 'http://[::1]']) {
@@ -106,11 +106,30 @@ describe('Access callers', () => {
     expect(warnings).toEqual([DEV_SKIP_IGNORED]);
   });
 
+  it('ignores DEV_SKIP_ACCESS on localhost whenever an Access setting is set', async () => {
+    resetDevSkipWarning();
+    const warnings: string[] = [];
+    const warn = (m: string) => warnings.push(m);
+    const configured = [
+      { ...dev, ...config },
+      { ...dev, ACCESS_AUD: AUD },
+      { ...dev, ACCESS_TEAM_DOMAIN: TEAM },
+    ];
+    for (const env of configured) {
+      for (const headers of [{}, { 'cf-access-client-id': 'id' }] as Record<string, string>[]) {
+        expect(
+          await accessCaller(request(undefined, headers, 'http://localhost'), env, undefined, warn),
+        ).toBeUndefined();
+      }
+    }
+    expect(warnings).toEqual([DEV_SKIP_IGNORED]);
+  });
+
   it('still lets a valid Access token in when DEV_SKIP_ACCESS is ignored', async () => {
     const { sign, keys } = await signer();
     const token = await sign({ email: 'me@example.com' });
-    const dev = { ...config, DEV_SKIP_ACCESS: '1' };
-    expect(await accessCaller(request(token), dev, keys, () => undefined)).toEqual({
+    const deployed = { ...config, DEV_SKIP_ACCESS: '1' };
+    expect(await accessCaller(request(token), deployed, keys, () => undefined)).toEqual({
       kind: 'person',
       email: 'me@example.com',
     });

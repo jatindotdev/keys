@@ -25,6 +25,7 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 | Recovery key | `keys/recovery.age` | age's scrypt passphrase mode, work factor 2^18                                            | `src/vault/recovery.ts`, `RECOVERY_SCRYPT_LOG_N` in `src/vault/age-ops.ts` |
 
 - **Passkeys:** the PRF output never leaves the browser. A passkey belongs to the hostname that made it (`rpIdFor` in `src/vault/passkeys.ts`), so it works only on your Keys' own domain.
+  - A synced passkey (iCloud Keychain, Google Password Manager) carries its PRF secret with it. Whoever gets into that Apple or Google account can open the passkey's slot.
 - **Secure Enclave:** the private key can't leave the chip. It's created with `.userPresence` and `WhenUnlockedThisDeviceOnly`, so every use asks for Touch ID or the Mac's password. The CLI keeps only the key's encrypted handle, in `enclave.key`.
 - **Recovery key:** 28 characters from a 32-letter alphabet, 140 random bits (`generateRecoveryKey`). Shown once at setup. With the bucket's files and this key, the plain `age` tool opens everything, without Keys.
 
@@ -39,8 +40,10 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 ### Your Worker and R2
 
 - Ciphertext only. The Worker lists, reads and creates age files. It never decrypts (`worker/app.ts`).
-- Objects are created, never overwritten. R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
-- Only unlock slots can be deleted (`isDeletableKey` in `shared/objects.ts`). The recovery slot, vault versions and files can't be deleted through the API.
+- Through the Worker, objects are created, never overwritten. R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
+- Vault versions follow each other: the Worker creates `vault/<n>.age` only when `vault/<n-1>.age` exists (version 1 needs none).
+- Only unlock slots can be deleted through the Worker (`isDeletableKey` in `shared/objects.ts`). The recovery slot, vault versions and files can't.
+- These are Worker rules, not R2 rules. Cloudflare, or anyone with your R2 credentials or dashboard, can overwrite, delete or replay any object. See "What Keys doesn't protect against".
 
 ### Cloudflare
 
@@ -59,8 +62,9 @@ It never sees a credential's name, value, notes or a file's contents.
 - Access logs each sign-in: your email, IP address and the time.
 - A service token (the CLI's) gets the same access as you.
 - Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
-  - add new objects, which could break loading until they're removed by hand;
-  - delete unlock slots, which locks those devices out (the recovery key still works).
+  - add a junk next vault version, which breaks loading on devices without a newer copy and stops saving until it's removed in R2 by hand (they can no longer jump to the last version number, so it's one version at a time);
+  - delete unlock slots, which locks those devices out (the recovery key still works);
+  - upload files until storage costs money (no quota).
 
 ## The trust line
 
@@ -76,7 +80,14 @@ It never sees a credential's name, value, notes or a file's contents.
 - **Malicious browser extensions.** One that can read your Keys page can read the vault while it's unlocked.
 - **A malicious deploy.** See the trust line above. Keys doesn't check that the Worker serves the code from this repo.
 - **Someone else's Access policy.** If your Access application lets other people in, they get past the gate.
-- **Removed devices that kept a copy.** Removing a slot deletes its file, but the vault key stays the same. A device that saved the key or a slot file before it was removed could still decrypt old and new versions. Keys can't change the vault key yet.
+- **Removed devices that kept a copy.** Removing a slot deletes its file, but the vault key stays the same. Keys can't change the vault key yet. A device that saved the key or a slot file before it was removed can still:
+  - decrypt old and new versions;
+  - write new versions that every device accepts as genuine;
+  - reach your Worker with its Access service token until you revoke the token in Cloudflare Access.
+- **Removed passkeys.** Removing a passkey doesn't revoke it. It still opens any copy of its slot file: another device's cache, the browser's HTTP cache, or a downloaded backup.
+- **A leaked recovery key.** It can't be changed. Whoever has it and a copy of the files can open the vault for good.
+- **Rollback and fork by whoever controls storage.** Cloudflare or anyone with your R2 credentials can serve an old version under a new number, hide newer versions, or show two devices different histories. The vault doesn't carry its own version or the previous version's hash yet, so Keys can't tell. The same goes for swapping one attached file for another.
+- **Files you save in plain text.** An attached file downloaded from the web app, and the recovery key `.txt` from setup, land in your Downloads folder unencrypted. Move or delete them.
 
 ## Recovery
 
@@ -91,7 +102,7 @@ It never sees a credential's name, value, notes or a file's contents.
   - It locks 10 minutes after its last request, on `keys lock`, or on the vault's own auto-lock.
   - The socket is `0600` in a `0700` folder (`cli/files.ts`, `cli/paths.ts`). Any process running as you can use it while it's unlocked.
 - **Local files** (`~/Library/Application Support/Keys/`, all `0600`):
-  - `access.json` holds the Access service token in plain text. Anyone who can read it can reach your Worker, but still sees only ciphertext.
+  - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can delete slots, add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.
   - `enclave.key` is the Secure Enclave key's handle, useless on any other Mac.
   - `cache/` holds ciphertext only.
 - **Values:** `show`, `ls`, `search` and `tags` never print a value or notes. Only `get` with an explicit field, `env` and `run` do (`cli/vault-ops.ts`).
@@ -111,22 +122,25 @@ It never sees a credential's name, value, notes or a file's contents.
 
 ## Safeguards
 
-- **Dev bypass is localhost only.** `DEV_SKIP_ACCESS` (for local development) works only when the request's hostname is `localhost` or `127.0.0.1`. Anywhere else it's ignored, and the Worker logs one warning (`skipsAccess` in `worker/access.ts`).
+- **Dev bypass is local only.** `DEV_SKIP_ACCESS` (for local development) works only when neither `ACCESS_AUD` nor `ACCESS_TEAM_DOMAIN` is set and the request's hostname is `localhost` or `127.0.0.1`. A deployment sets both, so the flag never applies there. When it's ignored, the Worker logs one warning (`skipsAccess` in `worker/access.ts`).
 - **No workers.dev or preview URLs.** Both would skip Access, so both are off (`wrangler.jsonc`).
 - **Format check before CLI saves.** The Worker reports the newest vault format its app writes at `GET /api/version`, behind Access. The CLI won't save a newer format than the deployed app reads: it stops with "Your Keys app is older than this CLI. Redeploy it first." (`cli/app-version.ts`). Reading still works.
 - **No third-party requests.** Fonts and icons are bundled, and the CSP allows only your own origin.
 
 ## Installing the CLI
 
-- `install.sh` checks every file against the release's `SHA256SUMS` before it installs anything (`cli/install.sh`).
+- `install.sh` checks every file against the release's `SHA256SUMS` before it installs anything (`cli/install.sh`). That only catches a broken download: `SHA256SUMS` comes from the same release, so whoever can change the files can change it too. The attestation is the tamper check.
 - **Build attestations:** while the repo is public, the release workflow attests `keys.mjs`, `Keys.app.zip` and `install.sh` with GitHub's build provenance (`.github/workflows/cli.yml`).
-  - With `gh` installed and signed in, `install.sh` verifies `keys.mjs` and `Keys.app.zip`, and `keys update` verifies `install.sh` (`verifyProvenance` in `cli/release.ts`). A failed check stops the install.
+  - Each file is attested only by the run that built it.
+  - With `gh` installed and signed in, `install.sh` verifies `keys.mjs` and `Keys.app.zip`, and `keys update` verifies `install.sh` (`verifyProvenance` in `cli/release.ts`). The check requires the attestation to come from `.github/workflows/cli.yml` on `main` of this repo. A failed check stops the install.
   - Without `gh`, or while the repo is private, the check is skipped with a one-line note.
   - `curl … | sh` can't check the script it's running. To check it first:
 
 ```sh
 curl -fsSLO https://github.com/jatindotdev/keys/releases/download/cli-latest/install.sh
-gh attestation verify install.sh --repo jatindotdev/keys
+gh attestation verify install.sh --repo jatindotdev/keys \
+  --signer-workflow jatindotdev/keys/.github/workflows/cli.yml \
+  --source-ref refs/heads/main --deny-self-hosted-runners
 sh install.sh
 ```
 

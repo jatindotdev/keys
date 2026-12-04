@@ -4,6 +4,8 @@
  *
  * - `vault/<n>.age`: the whole vault document, version n (8 digits, zero padded so
  *   names sort by number). The highest n is current. Older ones are kept forever.
+ *   Setup writes version 1; every later version n may be created only once
+ *   version n-1 exists, so the numbers have no gaps.
  * - `files/<id>.age`: one attached file.
  * - `keys/<slotId>.age`: the vault key, wrapped for one unlock slot: a
  *   passkey, or the CLI's Secure Enclave key on one Mac.
@@ -22,6 +24,9 @@ export const RECOVERY_KEY = 'keys/recovery.age';
 
 /** Digits in a vault version's name. */
 const VERSION_DIGITS = 8;
+
+/** The vault version setup writes. It is the only one that needs no previous version. */
+export const FIRST_VAULT_VERSION = 1;
 
 /** The largest object the API accepts: a vault document or one attached file. */
 export const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
@@ -50,7 +55,19 @@ export function slotKey(slotId: string): string {
 
 /** Whether the API may create an object with this name. */
 export function isWritableKey(key: string): boolean {
-  return VAULT_RE.test(key) || FILE_RE.test(key) || SLOT_RE.test(key) || key === RECOVERY_KEY;
+  const version = vaultVersion(key);
+  if (version !== undefined) return version >= FIRST_VAULT_VERSION;
+  return FILE_RE.test(key) || SLOT_RE.test(key) || key === RECOVERY_KEY;
+}
+
+/**
+ * The vault version that must exist before `key` may be created: `vault/<n-1>.age`.
+ * Undefined for the first version and for names that aren't vault versions.
+ */
+export function previousVaultKey(key: string): string | undefined {
+  const version = vaultVersion(key);
+  if (version === undefined || version <= FIRST_VAULT_VERSION) return undefined;
+  return vaultKey(version - 1);
 }
 
 /** Whether the API may delete this object: unlock slots (passkeys and CLIs) only. */
@@ -66,4 +83,10 @@ export interface ObjectInfo {
 }
 
 /** Error codes the API returns as `{ error }`. */
-export type ApiError = 'exists' | 'not-found' | 'bad-key' | 'too-large' | 'unauthorized';
+export type ApiError =
+  | 'exists'
+  | 'not-found'
+  | 'bad-key'
+  | 'no-previous'
+  | 'too-large'
+  | 'unauthorized';

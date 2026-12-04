@@ -28,15 +28,19 @@ const VENDOR_CHUNKS = [
  * merged over the generic `wrangler.jsonc` when the gitignored
  * `deploy.local.json` exists. The build writes the result to
  * `dist/keys/wrangler.json`, which `wrangler deploy` uses (docs/deploy.md).
+ * `vite dev` leaves out its `vars`: with Access settings set, the Worker ignores
+ * `DEV_SKIP_ACCESS` (`worker/access.ts`), and there is no Access on localhost.
  */
 const LOCAL_DEPLOY_CONFIG = fileURLToPath(new URL('./deploy.local.json', import.meta.url));
-function readLocalDeployConfig(): Record<string, unknown> | undefined {
+function readLocalDeployConfig(command: 'build' | 'serve'): Record<string, unknown> | undefined {
   if (!existsSync(LOCAL_DEPLOY_CONFIG)) return undefined;
   const parsed: unknown = JSON.parse(readFileSync(LOCAL_DEPLOY_CONFIG, 'utf8'));
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('deploy.local.json must hold one JSON object.');
   }
-  return Object.fromEntries(Object.entries(parsed));
+  const config = Object.fromEntries(Object.entries(parsed));
+  if (command === 'serve') delete config.vars;
+  return config;
 }
 
 /**
@@ -58,7 +62,7 @@ function buildCommit(): string {
  * the service worker that keeps the app shell for offline reading, and runs the
  * Worker in workerd.
  */
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
@@ -113,7 +117,7 @@ export default defineConfig({
         ],
       },
     }),
-    cloudflare({ config: readLocalDeployConfig() }),
+    cloudflare({ config: readLocalDeployConfig(command) }),
   ],
   environments: {
     client: {
@@ -127,4 +131,4 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-});
+}));

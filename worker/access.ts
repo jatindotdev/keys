@@ -23,7 +23,8 @@ export interface AccessConfig {
   ACCESS_AUD: string;
   /**
    * Local development only (`.dev.vars`): there is no Access on localhost. Honoured
-   * only for requests to `localhost` or `127.0.0.1` (`DEV_HOSTS`).
+   * only when neither Access setting is set and the request went to `localhost` or
+   * `127.0.0.1` (`DEV_HOSTS`).
    */
   DEV_SKIP_ACCESS?: string;
 }
@@ -31,13 +32,17 @@ export interface AccessConfig {
 /** The only hostnames `DEV_SKIP_ACCESS` works on. */
 export const DEV_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
 
-/** Logged once per Worker instance when `DEV_SKIP_ACCESS` is set on another hostname. */
+/** Logged once per Worker instance when `DEV_SKIP_ACCESS` is set but can't apply. */
 export const DEV_SKIP_IGNORED =
-  'DEV_SKIP_ACCESS is set but ignored: it works only on localhost. Remove it from this deployment.';
+  'DEV_SKIP_ACCESS is set but ignored: it works only on localhost with no Access settings. Remove it from this deployment.';
 
 let warnedDevSkip = false;
 
-/** Whether this request may skip Access: `DEV_SKIP_ACCESS` is on and it came to localhost. */
+/**
+ * Whether this request may skip Access: `DEV_SKIP_ACCESS` is on, no Access setting
+ * is set, and the request came to localhost. A deployment always sets both Access
+ * settings, so the flag can never open it, whatever the request's `Host` says.
+ */
 export function skipsAccess(
   request: Request,
   env: AccessConfig,
@@ -45,7 +50,8 @@ export function skipsAccess(
   warn: (message: string) => void = console.warn,
 ): boolean {
   if (env.DEV_SKIP_ACCESS !== '1') return false;
-  if (DEV_HOSTS.has(new URL(request.url).hostname)) return true;
+  const accessConfigured = Boolean(env.ACCESS_AUD || env.ACCESS_TEAM_DOMAIN);
+  if (!accessConfigured && DEV_HOSTS.has(new URL(request.url).hostname)) return true;
   if (!warnedDevSkip) {
     warnedDevSkip = true;
     warn(DEV_SKIP_IGNORED);

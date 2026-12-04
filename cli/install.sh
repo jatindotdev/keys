@@ -25,6 +25,9 @@ set -eu
 
 # The GitHub repo the CLI ships from. Keep it equal to REPO in cli/release.ts.
 REPO=jatindotdev/keys
+# What an attestation must show: made by the release workflow in this repo, from
+# main, on a GitHub-hosted runner. Keep it equal to ATTESTATION_FLAGS in cli/release.ts.
+ATTEST_FLAGS="--repo $REPO --signer-workflow $REPO/.github/workflows/cli.yml --source-ref refs/heads/main --deny-self-hosted-runners"
 TAG=cli-latest
 # Where the release's files are. KEYS_RELEASE_URL points elsewhere (tests).
 BASE=${KEYS_RELEASE_URL:-https://github.com/$REPO/releases/download/$TAG}
@@ -87,7 +90,8 @@ verify_provenance() {
     return 0
   fi
   for f in keys.mjs Keys.app.zip; do
-    gh attestation verify "$tmp/$f" --repo "$REPO" >/dev/null 2>&1 ||
+    # shellcheck disable=SC2086 # ATTEST_FLAGS is a list of words
+    gh attestation verify "$tmp/$f" $ATTEST_FLAGS >/dev/null 2>&1 ||
       fail "$f has no valid build attestation from $REPO. Nothing was installed."
   done
 }

@@ -55,6 +55,7 @@ const API_ERRORS: readonly ApiError[] = [
   'exists',
   'not-found',
   'bad-key',
+  'no-previous',
   'too-large',
   'unauthorized',
 ];

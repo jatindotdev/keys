@@ -59,7 +59,7 @@ npx wrangler deploy
   - Policy: your own email only, with a login you trust (GitHub or one-time PIN).
   - Session: 24 hours or less.
   - Any service token in a Service Auth policy on the application gets full access.
-- **`DEV_SKIP_ACCESS` isn't set.** It works only on `localhost` anyway; elsewhere the Worker ignores it and logs a warning.
+- **`DEV_SKIP_ACCESS` isn't set.** It works only on `localhost` with no Access settings anyway; elsewhere the Worker ignores it and logs a warning.
 - **Cost:** a personal vault stays far inside R2's free allowance.
 
 ## Create-only writes

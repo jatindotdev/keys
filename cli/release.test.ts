@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ATTESTATION_FLAGS,
   type BuildInfo,
   checkForUpdate,
   helperPath,
@@ -165,7 +166,31 @@ describe('release files', () => {
   it('name the same repo as install.sh', async () => {
     const script = await readFile(INSTALLER, 'utf8');
     expect(script).toContain(`\nREPO=${REPO}\n`);
+    const flags = /\nATTEST_FLAGS="(.+)"\n/.exec(script)?.[1];
+    expect(flags?.replaceAll('$REPO', REPO).split(' ')).toEqual([...ATTESTATION_FLAGS]);
     expect(releaseUrl('x')).toBe(`https://github.com/${REPO}/releases/download/cli-latest/x`);
+  });
+});
+
+describe('the release workflow', () => {
+  const WORKFLOW = fileURLToPath(new URL('../.github/workflows/cli.yml', import.meta.url));
+
+  it('checks a reused helper with the same flags as the installer', async () => {
+    const yml = await readFile(WORKFLOW, 'utf8');
+    const block = /\n {6}ATTEST_FLAGS: >-\n((?: {8}.+\n)+)/.exec(yml)?.[1];
+    const words = block?.replaceAll('${{ github.repository }}', REPO).trim().split(/\s+/);
+    expect(words).toEqual([...ATTESTATION_FLAGS]);
+    expect(yml).toContain('gh attestation verify old/Keys.app.zip $ATTEST_FLAGS');
+  });
+
+  it('attests the helper only in a run that built it', async () => {
+    const yml = await readFile(WORKFLOW, 'utf8');
+    const attests = yml
+      .split('\n      - name: ')
+      .filter((step) => step.includes('attest-build-provenance@'));
+    const helper = attests.filter((step) => step.includes('Keys.app.zip'));
+    expect(helper).toHaveLength(1);
+    expect(helper[0]).toContain("needs.enclave.result == 'success'");
   });
 });
 
@@ -235,7 +260,8 @@ case "$1 $2" in
   "auth status") [ "$FAKE_GH_AUTH" = yes ]; exit ;;
   "api repos/"*) echo "$FAKE_GH_PRIVATE"; exit 0 ;;
   "attestation verify")
-    echo "$(basename "$3") $4 $5" >>"$FAKE_GH_LOG"
+    f=$(basename "$3"); shift 3
+    echo "$f $*" >>"$FAKE_GH_LOG"
     [ "$FAKE_GH_ATTEST" = pass ]; exit ;;
 esac
 [ "$FAKE_GH" = works ] || exit 1
@@ -392,11 +418,14 @@ describe('install.sh', () => {
     expect(r.ghLog).toBe('');
   });
 
-  it('checks both files’ attestations against the repo when gh is signed in', async () => {
+  it('checks both files’ attestations against the release workflow on main', async () => {
     const r = await install(RELEASE, undefined, undefined, 'curl', { signedIn: true });
     expect(r.code, r.stderr).toBe(0);
     expect(r.stderr).not.toContain('Skipped');
-    expect(r.ghLog).toBe(`keys.mjs --repo ${REPO}\nKeys.app.zip --repo ${REPO}\n`);
+    const flags = ATTESTATION_FLAGS.join(' ');
+    expect(r.ghLog).toBe(`keys.mjs ${flags}\nKeys.app.zip ${flags}\n`);
+    expect(flags).toContain(`--signer-workflow ${REPO}/.github/workflows/cli.yml`);
+    expect(flags).toContain('--source-ref refs/heads/main');
   });
 
   it('installs nothing when an attestation doesn’t verify', async () => {
@@ -432,7 +461,7 @@ const ghAnswers =
   };
 
 describe('keys update’s attestation check', () => {
-  it('verifies install.sh against the repo', async () => {
+  it('verifies install.sh against the release workflow on main', async () => {
     const calls: string[][] = [];
     expect(
       await verifyProvenance(
@@ -441,7 +470,18 @@ describe('keys update’s attestation check', () => {
         ghAnswers({ signedIn: true, verifies: true }, calls),
       ),
     ).toBeUndefined();
-    expect(calls.at(-1)).toEqual(['attestation', 'verify', '/t/install.sh', '--repo', REPO]);
+    expect(calls.at(-1)).toEqual([
+      'attestation',
+      'verify',
+      '/t/install.sh',
+      '--repo',
+      REPO,
+      '--signer-workflow',
+      `${REPO}/.github/workflows/cli.yml`,
+      '--source-ref',
+      'refs/heads/main',
+      '--deny-self-hosted-runners',
+    ]);
   });
 
   it('stops when the attestation doesn’t verify', async () => {

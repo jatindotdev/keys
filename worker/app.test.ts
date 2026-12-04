@@ -6,7 +6,7 @@ import { app, type Bindings } from './app';
 
 const ID = '0123456789abcdefghjkmnpqrs';
 
-/** Just enough of R2 for the API: create-only puts, list, get, delete. */
+/** Just enough of R2 for the API: create-only puts, head, list, get, delete. */
 function fakeBucket() {
   const store = new Map<string, Uint8Array>();
   return {
@@ -16,6 +16,9 @@ function fakeBucket() {
         if (options?.onlyIf?.get('if-none-match') === '*' && store.has(key)) return null;
         store.set(key, new Uint8Array(body));
         return { size: body.byteLength, uploaded: new Date(0) };
+      },
+      async head(key: string) {
+        return store.has(key) ? { key } : null;
       },
       async get(key: string) {
         const bytes = store.get(key);
@@ -60,6 +63,45 @@ describe('storage API', () => {
     expect((await put(vaultKey(1), 'first', bindings)).status).toBe(201);
     expect((await put(vaultKey(1), 'second', bindings)).status).toBe(409);
     expect(new TextDecoder().decode(store.get(vaultKey(1)))).toBe('first');
+  });
+
+  it('creates a vault version only after the one before it', async () => {
+    const { bucket, store } = fakeBucket();
+    const bindings = env(bucket);
+    expect((await put(vaultKey(2), 'early', bindings)).status).toBe(409);
+    expect(await (await put(vaultKey(2), 'early', bindings)).json()).toEqual({
+      error: 'no-previous',
+    });
+    expect((await put(vaultKey(1), 'v1', bindings)).status).toBe(201);
+    expect((await put(vaultKey(2), 'v2', bindings)).status).toBe(201);
+    expect((await put(vaultKey(4), 'gap', bindings)).status).toBe(409);
+    expect([...store.keys()].toSorted((a, b) => a.localeCompare(b))).toEqual([
+      vaultKey(1),
+      vaultKey(2),
+    ]);
+  });
+
+  it('refuses the jump to the last version number that would freeze saving', async () => {
+    const { bucket, store } = fakeBucket();
+    const bindings = env(bucket);
+    await put(vaultKey(1), 'v1', bindings);
+    expect((await put('vault/99999999.age', 'junk', bindings)).status).toBe(409);
+    expect((await put('vault/100000000.age', 'junk', bindings)).status).toBe(400);
+    expect((await put('vault/00000000.age', 'junk', bindings)).status).toBe(400);
+    expect(store.has('vault/99999999.age')).toBe(false);
+    expect((await put(vaultKey(2), 'v2', bindings)).status).toBe(201);
+  });
+
+  it('gives one winner when two writers race for the same version', async () => {
+    const { bucket, store } = fakeBucket();
+    const bindings = env(bucket);
+    await put(vaultKey(1), 'v1', bindings);
+    const results = await Promise.all([
+      put(vaultKey(2), 'a', bindings),
+      put(vaultKey(2), 'b', bindings),
+    ]);
+    expect(results.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([201, 409]);
+    expect(store.has(vaultKey(2))).toBe(true);
   });
 
   it('refuses names outside the layout', async () => {
@@ -139,19 +181,21 @@ describe('storage API', () => {
     expect((await app.request('/', {}, bindings)).status).toBe(401);
   });
 
-  it('ignores DEV_SKIP_ACCESS away from localhost', async () => {
+  it('ignores DEV_SKIP_ACCESS away from localhost, and wherever Access is set', async () => {
     const { bucket } = fakeBucket();
-    const bindings = env(bucket, {
+    const local = env(bucket);
+    const deployed = env(bucket, {
       ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
       ACCESS_AUD: 'aud',
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect((await app.request('https://keys.example.com/api/objects', {}, bindings)).status).toBe(
+      expect((await app.request('https://keys.example.com/api/objects', {}, local)).status).toBe(
         401,
       );
-      expect((await app.request('https://keys.example.com/', {}, bindings)).status).toBe(401);
-      expect((await app.request('http://localhost/api/objects', {}, bindings)).status).toBe(200);
+      expect((await app.request('https://keys.example.com/', {}, deployed)).status).toBe(401);
+      expect((await app.request('http://localhost/api/objects', {}, deployed)).status).toBe(401);
+      expect((await app.request('http://localhost/api/objects', {}, local)).status).toBe(200);
     } finally {
       warn.mockRestore();
     }

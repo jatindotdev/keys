@@ -4,6 +4,7 @@ import { emptyVault, newId, type SlotType, VAULT_FORMAT, type VaultDoc } from '@
 
 import {
   fileKey,
+  FIRST_VAULT_VERSION,
   KEYS_PREFIX,
   MAX_OBJECT_BYTES,
   type ObjectInfo,
@@ -29,7 +30,6 @@ export const REFRESH_INTERVAL_MS = 60_000;
 /** How often the auto-lock deadline is checked. */
 export const IDLE_CHECK_INTERVAL_MS = 15_000;
 const MS_PER_MINUTE = 60_000;
-const FIRST_VERSION = 1;
 const RECOVERY_SLOT_ID = 'recovery';
 const RECOVERY_SLOT_LABEL = 'Recovery key';
 
@@ -420,7 +420,7 @@ export class Session implements VaultSession {
     // last means it's never stranded without a vault, since it can't be deleted.
     await storage.put(slotKey(ref.slotId), wrapped);
     try {
-      await storage.put(vaultKey(FIRST_VERSION), vaultBytes);
+      await storage.put(vaultKey(FIRST_VAULT_VERSION), vaultBytes);
     } catch (error) {
       await storage.delete(slotKey(ref.slotId)).catch(() => undefined);
       if (error instanceof ConflictError)
@@ -430,13 +430,13 @@ export class Session implements VaultSession {
     await storage.put(RECOVERY_KEY, recoveryWrap);
 
     this.slotFiles = { [slotKey(ref.slotId)]: wrapped, [RECOVERY_KEY]: recoveryWrap };
-    this.latest = { version: FIRST_VERSION, bytes: vaultBytes };
+    this.latest = { version: FIRST_VAULT_VERSION, bytes: vaultBytes };
     await Promise.all([
       cache.putSlots(this.slotFiles),
       cache.putVault(this.latest),
       cache.putHint({ rpId, ...ref }),
     ]);
-    this.becomeUnlocked(identity, recipient, vault, FIRST_VERSION);
+    this.becomeUnlocked(identity, recipient, vault, FIRST_VAULT_VERSION);
     return { recoveryKey };
   }
 
