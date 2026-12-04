@@ -134,6 +134,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
   const execs: { command: string[]; env: Record<string, string> }[] = [];
 
   const ctx: Context = {
+    agentMode: false,
     paths: p,
     enclave,
     fetcher,

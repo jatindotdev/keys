@@ -1,4 +1,5 @@
-import { readFile, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -413,6 +414,97 @@ describe('tidying', () => {
     expect(version?.tags).toEqual([vault?.tags[0]?.id]);
     expect(vault?.settings.expiryWarningDays).toBe(14);
     expect((await run(w, 'tag-delete', 'splito')).code).toBe(EXIT.notFound);
+  });
+});
+
+function sha(data: string | Uint8Array) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+describe('agent mode', () => {
+  it('never prints a secret value or file bytes, and says what to use', async () => {
+    const w = await loggedIn();
+    await withAppleKey(w);
+    w.ctx.agentMode = true;
+    w.output.bytes = [];
+    const refusals = [
+      ['get', 'Stripe', 'value'],
+      ['get', 'Stripe', 'Token'],
+      ['get', 'Database', 'url'],
+      ['get', 'Apple Key', '--file', 'AuthKey_ABC.p8'],
+      ['get', 'Apple Key', '--file', 'AuthKey_ABC.p8', '--force'],
+      ['env', '--tag', 'splito'],
+    ];
+    for (const argv of refusals) {
+      const result = await run(w, ...argv);
+      expect(result.code, argv.join(' ')).toBe(EXIT.usage);
+      expect(result.err).toContain('Agents can’t print values.');
+      expect(result.out + result.err).not.toContain(STRIPE);
+      expect(result.out + result.err).not.toContain('postgres://');
+    }
+    expect(w.output.bytes).toEqual([]);
+    // Non-secret fields still print; run still passes values to its command only.
+    expect((await run(w, 'get', 'Apple Key', 'key_id')).out).toBe('ABC123DEF4\n');
+    const ran = await run(w, 'run', '--tag', 'Splito', '--', 'printenv', 'STRIPE');
+    expect(ran.code).toBe(0);
+    expect(ran.out + ran.err).not.toContain(STRIPE);
+  });
+
+  it('allows --sha256, --out and --copy', async () => {
+    const w = await loggedIn();
+    const bytes = await withAppleKey(w);
+    w.ctx.agentMode = true;
+    const hashed = await run(w, 'get', 'Stripe', 'value', '--sha256');
+    expect(hashed.out).toBe(`${sha(STRIPE)}\n`);
+    expect(hashed.out + hashed.err).not.toContain(STRIPE);
+    const fileHash = await run(w, 'get', 'Apple Key', '--file', 'AuthKey_ABC.p8', '--sha256');
+    expect(fileHash.out).toBe(`${sha(bytes)}\n`);
+
+    const out = join(w.paths.home, 'stripe.txt');
+    const wrote = await run(w, 'get', 'Stripe', 'value', '--out', out);
+    expect(wrote.out + wrote.err).not.toContain(STRIPE);
+    expect(await readFile(out, 'utf8')).toBe(STRIPE);
+    expect((await stat(out)).mode & 0o777).toBe(0o600);
+
+    const envOut = join(w.paths.home, '.env');
+    expect((await run(w, 'env', '--tag', 'splito', '--out', envOut)).out).toBe('');
+    expect(await readFile(envOut, 'utf8')).toContain(STRIPE);
+    expect((await stat(envOut)).mode & 0o777).toBe(0o600);
+
+    expect((await run(w, 'get', 'Stripe', 'value', '--copy')).code).toBe(EXIT.ok);
+    expect(w.clipboard.text).toBe(STRIPE);
+    expect((await run(w, 'get', 'Stripe', 'value', '--copy', '--sha256')).code).toBe(EXIT.usage);
+  });
+});
+
+describe('keys verify', () => {
+  it('prints only MATCH or DIFFERENT, trimming text but not files', async () => {
+    const w = await loggedIn();
+    const bytes = await withAppleKey(w);
+    w.ctx.agentMode = true;
+    const same = join(w.paths.home, 'same.txt');
+    const other = join(w.paths.home, 'other.txt');
+    const key = join(w.paths.home, 'key.p8');
+    await writeFile(same, `${STRIPE}\n`);
+    await writeFile(other, 'sk_test_other');
+    await writeFile(key, bytes);
+
+    const match = await run(w, 'verify', 'Stripe', 'value', same);
+    expect(match).toEqual({ code: EXIT.ok, out: 'MATCH\n', err: '' });
+    const differ = await run(w, 'verify', 'Stripe', 'value', other);
+    expect(differ).toEqual({ code: EXIT.failed, out: 'DIFFERENT\n', err: '' });
+    expect((await run(w, 'verify', 'Apple Key', '--file', 'AuthKey_ABC.p8', key)).out).toBe(
+      'MATCH\n',
+    );
+    // A file is compared byte for byte: an extra newline is a difference.
+    await writeFile(key, new Uint8Array([...bytes, 10]));
+    expect((await run(w, 'verify', 'Apple Key', '--file', 'AuthKey_ABC.p8', key)).out).toBe(
+      'DIFFERENT\n',
+    );
+    expect((await run(w, 'verify', 'Stripe', 'value', join(w.paths.home, 'nope'))).code).toBe(
+      EXIT.notFound,
+    );
+    expect((await run(w, 'verify', 'Stripe', same)).code).toBe(EXIT.usage);
   });
 });
 

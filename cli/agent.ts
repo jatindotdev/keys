@@ -132,8 +132,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         return { op: 'show', detail: describe(vault(), request.ref) };
       case 'get': {
         await session.refresh();
-        const { field, value } = getValue(vault(), request.ref, request.field);
-        return { op: 'get', field, value };
+        return { op: 'get', ...getValue(vault(), request.ref, request.field) };
       }
       case 'file': {
         await session.refresh();

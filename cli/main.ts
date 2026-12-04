@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { toDotenv } from '@/core/env';
 import { DEFAULT_PASSWORD_OPTIONS, generatePassword, type PasswordOptions } from '@/core/password';
 
 import { startAgent } from './agent';
+import { AGENT_REFUSAL, isAgentEnv, sha256Hex } from './agent-mode';
 import { AGENT_ARG, ask, type ClientContext, explain, processLauncher, request } from './client';
 import { macClipboard } from './clipboard';
 import { DEFAULT_URL, readAccess, readConfig, requireConfig } from './config';
@@ -40,11 +42,13 @@ import type { CredentialRef, Detail, Edit, Summary, TagInfo } from './vault-ops'
 const USAGE = `Usage: keys <command>
 
   show <name>            Kind, tags, fields set or empty, files. No values (--json)
-  get <name> <field>     Print one value (--copy to copy it instead)
-  get <name> --file <f>  Write an attached file to stdout or --out <path>
+  get <name> <field>     Print one value (--copy, --out <path>, --sha256)
+  get <name> --file <f>  An attached file to stdout (--out <path>, --sha256)
+  verify <name> <field> <path>  MATCH or DIFFERENT against a local file
+                         (--file <f> in place of the field)
   ls                     List credentials, no values (--ids, --json)
   search <words>         Find by name, kind, tag (tag:x) or env, no values
-  env --tag <t>          Print .env lines for a tag (--env to narrow)
+  env --tag <t>          Print .env lines for a tag (--env to narrow, --out)
   run --tag <t> -- <cmd> Run a command with those values as env vars
   set <name> <field>     Save a value read from stdin (--kind for a new one)
   rename <name> <new>    Rename a credential
@@ -64,10 +68,19 @@ const USAGE = `Usage: keys <command>
 
 A <name> matches without case. --env narrows names shared across
 environments; --id <id> (from keys ls --ids) picks one exactly, in place
-of the name.
+of the name. --out writes a new 0600 file (--force replaces one).
+
+Agent mode (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, any CODEX_* or KEYS_AGENT=1
+in the environment): secret values and files never print. get needs --copy,
+--out or --sha256; env needs --out. Non-secret fields still print.
 `;
 
 export interface Context extends LoginContext {
+  /**
+   * A coding agent runs this (`isAgentEnv`): no secret value or file byte may
+   * be printed, only copied, written to a 0600 file, or hashed.
+   */
+  agentMode: boolean;
   out: (text: string) => void;
   /** Raw bytes to stdout: an attached file. */
   outBytes: (bytes: Uint8Array) => void;
@@ -211,12 +224,50 @@ async function show(ctx: Context, args: string[]) {
   ctx.out(values.json ? `${JSON.stringify(result.detail, null, 2)}\n` : detailText(result.detail));
 }
 
+/** Where `get` sends a value: at most one of these, else stdout. */
+interface Destination {
+  copy: boolean;
+  out?: string;
+  sha256: boolean;
+  force: boolean;
+}
+
+function destination(values: Record<string, unknown>): Destination {
+  const d: Destination = {
+    copy: values.copy === true,
+    ...(str(values.out) === undefined ? {} : { out: str(values.out) }),
+    sha256: values.sha256 === true,
+    force: values.force === true,
+  };
+  if ([d.copy, d.out !== undefined, d.sha256].filter(Boolean).length > 1) {
+    throw new CliError('Pick one of --copy, --out and --sha256.', EXIT.usage);
+  }
+  return d;
+}
+
+/** Writes to a new 0600 file; replaces an existing one only with `force`. */
+async function writeOut(path: string, data: string | Uint8Array, force: boolean) {
+  try {
+    await writePrivate(path, data, { createOnly: !force });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new CliError(`${path} exists. Add --force to replace it.`, EXIT.usage);
+    }
+    throw error;
+  }
+}
+
+function refName(ref: CredentialRef): string {
+  return ref.id === undefined ? (ref.name ?? '') : `--id ${ref.id}`;
+}
+
 async function get(ctx: Context, args: string[]) {
   const { values, positionals } = parse(args, {
     ...REF_OPTIONS,
     copy: { type: 'boolean' },
     file: { type: 'string' },
     out: { type: 'string' },
+    sha256: { type: 'boolean' },
     force: { type: 'boolean' },
   });
   const target = credentialRef(values, positionals);
@@ -224,24 +275,22 @@ async function get(ctx: Context, args: string[]) {
   if (!target || extra.length > 0) {
     throw new CliError('Usage: keys get <name> <field>', EXIT.usage);
   }
+  const to = destination(values);
   const file = str(values.file);
   if (file !== undefined) {
-    if (field !== undefined || values.copy) {
+    if (field !== undefined || to.copy) {
       throw new CliError('--file takes no field and no --copy.', EXIT.usage);
     }
-    await getFile(ctx, target.ref, file, str(values.out), values.force === true);
+    await getFile(ctx, target.ref, file, to);
     return;
   }
   if (field === undefined) {
     // Printing a value always takes an explicit field: say which ones there are instead.
     const shown = await request(ctx, { op: 'show', ref: target.ref });
     if (shown.op === 'show') ctx.warn(detailText(shown.detail).trimEnd());
-    throw new CliError(
-      `Say which field: keys get ${target.ref.id === undefined ? (target.ref.name ?? '') : `--id ${target.ref.id}`} <field>.`,
-      EXIT.usage,
-    );
+    throw new CliError(`Say which field: keys get ${refName(target.ref)} <field>.`, EXIT.usage);
   }
-  if (values.copy) {
+  if (to.copy) {
     const result = await request(ctx, { op: 'copy', ref: target.ref, field });
     if (result.op === 'copy') {
       ctx.say(`Copied ${result.field}. Clears in ${result.clearAfterSeconds} s.`);
@@ -249,43 +298,77 @@ async function get(ctx: Context, args: string[]) {
     return;
   }
   const result = await request(ctx, { op: 'get', ref: target.ref, field });
-  if (result.op === 'get') ctx.out(`${result.value}\n`);
+  if (result.op !== 'get') return;
+  if (to.sha256) ctx.out(`${sha256Hex(result.value)}\n`);
+  else if (to.out !== undefined) {
+    await writeOut(to.out, result.value, to.force);
+    ctx.say(`Wrote ${result.field} to ${to.out}.`);
+  } else if (ctx.agentMode && result.secret) throw new CliError(AGENT_REFUSAL, EXIT.usage);
+  else ctx.out(`${result.value}\n`);
 }
 
 /**
- * An attached file's raw bytes, to stdout or to `out` (created 0600, never
- * over an existing file unless `force`). Refuses a terminal stdout unless
- * `force`, before anything is decrypted.
+ * An attached file: its raw bytes to stdout, its hash, or a 0600 file at
+ * `to.out`. Stdout is refused in agent mode, and on a terminal unless `force`,
+ * before anything is decrypted.
  */
-async function getFile(
-  ctx: Context,
-  ref: CredentialRef,
-  file: string,
-  out: string | undefined,
-  force: boolean,
-) {
-  if (out === undefined && ctx.stdoutIsTTY() && !force) {
-    throw new CliError(
-      'Not writing a file to the terminal. Pipe it, use --out <path>, or add --force.',
-      EXIT.usage,
-    );
+async function getFile(ctx: Context, ref: CredentialRef, file: string, to: Destination) {
+  if (!to.sha256 && to.out === undefined) {
+    if (ctx.agentMode) throw new CliError(AGENT_REFUSAL, EXIT.usage);
+    if (ctx.stdoutIsTTY() && !to.force) {
+      throw new CliError(
+        'Not writing a file to the terminal. Pipe it, use --out <path>, or add --force.',
+        EXIT.usage,
+      );
+    }
   }
   const result = await request(ctx, { op: 'file', ref, file });
   if (result.op !== 'file') return;
   const bytes = new Uint8Array(Buffer.from(result.base64, 'base64'));
-  if (out === undefined) {
-    ctx.outBytes(bytes);
-    return;
+  if (to.sha256) ctx.out(`${sha256Hex(bytes)}\n`);
+  else if (to.out === undefined) ctx.outBytes(bytes);
+  else {
+    await writeOut(to.out, bytes, to.force);
+    ctx.say(`Wrote ${result.name} to ${to.out}.`);
   }
+}
+
+/**
+ * Compares a stored value or file with a local file by SHA-256 and prints only
+ * MATCH or DIFFERENT. Text is compared trimmed (`sha256Hex`). Exit 1 when different.
+ */
+async function verify(ctx: Context, args: string[]): Promise<number> {
+  const { values, positionals } = parse(args, { ...REF_OPTIONS, file: { type: 'string' } });
+  const target = credentialRef(values, positionals);
+  const file = str(values.file);
+  const rest = target?.rest ?? [];
+  const [fieldOrPath, maybePath, ...extra] = rest;
+  const field = file === undefined ? fieldOrPath : undefined;
+  const path = file === undefined ? maybePath : fieldOrPath;
+  if (!target || !path || extra.length > 0 || (file !== undefined && maybePath !== undefined)) {
+    throw new CliError(
+      'Usage: keys verify <name> <field> <path>, or keys verify <name> --file <f> <path>',
+      EXIT.usage,
+    );
+  }
+  let local: Uint8Array;
   try {
-    await writePrivate(out, bytes, { createOnly: !force });
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
-      throw new CliError(`${out} exists. Add --force to replace it.`, EXIT.usage);
-    }
-    throw error;
+    local = new Uint8Array(await readFile(path));
+  } catch {
+    throw new CliError(`Can’t read ${path}.`, EXIT.notFound);
   }
-  ctx.say(`Wrote ${result.name} to ${out}.`);
+  let same: boolean;
+  if (file === undefined) {
+    const result = await request(ctx, { op: 'get', ref: target.ref, field });
+    if (result.op !== 'get') return EXIT.failed;
+    same = sha256Hex(result.value) === sha256Hex(new TextDecoder().decode(local));
+  } else {
+    const result = await request(ctx, { op: 'file', ref: target.ref, file });
+    if (result.op !== 'file') return EXIT.failed;
+    same = sha256Hex(Buffer.from(result.base64, 'base64')) === sha256Hex(local);
+  }
+  ctx.out(same ? 'MATCH\n' : 'DIFFERENT\n');
+  return same ? EXIT.ok : EXIT.failed;
 }
 
 async function tags(ctx: Context, args: string[]) {
@@ -355,8 +438,27 @@ async function envFor(ctx: Context, values: Record<string, unknown>) {
 }
 
 async function envCommand(ctx: Context, args: string[]) {
-  const { values } = parse(args, { tag: { type: 'string' }, env: { type: 'string' } }, false);
-  ctx.out(toDotenv(await envFor(ctx, values)));
+  const { values } = parse(
+    args,
+    {
+      tag: { type: 'string' },
+      env: { type: 'string' },
+      out: { type: 'string' },
+      force: { type: 'boolean' },
+    },
+    false,
+  );
+  const out = str(values.out);
+  if (out === undefined && ctx.agentMode) {
+    throw new CliError('Agents can’t print values. Use --out <path>.', EXIT.usage);
+  }
+  const text = toDotenv(await envFor(ctx, values));
+  if (out === undefined) {
+    ctx.out(text);
+    return;
+  }
+  await writeOut(out, text, values.force === true);
+  ctx.say(`Wrote ${out}.`);
 }
 
 async function run(ctx: Context, args: string[]): Promise<number> {
@@ -490,6 +592,8 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
       case 'get':
         await get(ctx, args);
         return EXIT.ok;
+      case 'verify':
+        return await verify(ctx, args);
       case 'tags':
         await tags(ctx, args);
         return EXIT.ok;
@@ -639,6 +743,7 @@ export function nodeContext(script: string): Context {
     prompter: terminalPrompter,
     readStdin: async () => (process.stdin.isTTY ? undefined : readAll(process.stdin)),
     say: (message) => process.stderr.write(`${message}\n`),
+    agentMode: isAgentEnv(process.env),
     out: (text) => process.stdout.write(text),
     outBytes: (bytes) => process.stdout.write(bytes),
     stdoutIsTTY: () => process.stdout.isTTY,

@@ -42,7 +42,8 @@ export type AgentResult =
   | { op: 'status'; status: AgentStatus }
   | { op: 'list'; items: Summary[] }
   | { op: 'show'; detail: Detail }
-  | { op: 'get'; field: string; value: string }
+  /** `secret`: the kind hides this field (unknown fields count as secret). */
+  | { op: 'get'; field: string; value: string; secret: boolean }
   | { op: 'copy'; field: string; clearAfterSeconds: number }
   /** The file's bytes, base64, since the socket speaks JSON lines. */
   | { op: 'file'; name: string; base64: string }

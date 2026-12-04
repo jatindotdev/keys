@@ -198,7 +198,7 @@ export function getValue(
   vault: VaultDoc,
   ref: CredentialRef,
   field: string | undefined,
-): { field: string; value: string } {
+): { field: string; value: string; secret: boolean } {
   const { current } = requireCredential(vault, ref);
   const def = kindDef(current.kind, vault.customKinds);
   const filled = Object.keys(current.fields).filter((key) => current.fields[key]);
@@ -213,7 +213,11 @@ export function getValue(
   if (key === undefined || !current.fields[key]) {
     throw new CliError(`${current.name} has no ${field}. ${fields}`, EXIT.notFound);
   }
-  return { field: key, value: current.fields[key] ?? '' };
+  return {
+    field: key,
+    value: current.fields[key] ?? '',
+    secret: isSecretField(current.kind, key, vault.customKinds),
+  };
 }
 
 /** The object id of an attached file: its exact name, else its name without case. */
