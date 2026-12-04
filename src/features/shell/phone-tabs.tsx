@@ -39,7 +39,7 @@ export function PhoneTabs() {
         <Icon icon={Clock01Icon} size="sidebar" />
         Expiring
         {attention > 0 && (
-          <span className="absolute top-1.5 left-[calc(50%+var(--space-xs))] min-w-4 rounded-pill bg-(--color-role-status-warning) px-1 text-center text-micro text-on-action tabular">
+          <span className="absolute top-1.5 left-[calc(50%+var(--space-xs))] min-w-4 rounded-pill bg-warning-fill px-1 text-center text-micro font-semibold text-warning-text tabular">
             {attention}
           </span>
         )}

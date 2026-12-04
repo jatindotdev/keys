@@ -16,9 +16,16 @@ function ago(iso: string): string {
 }
 
 /** Where saving stands: saved, saving, offline, or a failure. Announced politely. */
-export function SyncStatus({ className }: { className?: string }) {
+export function SyncStatus({
+  className,
+  problemsOnly,
+}: {
+  className?: string;
+  problemsOnly?: boolean;
+}) {
   const { snapshot } = useSession();
   const { sync } = snapshot;
+  if (problemsOnly && sync.kind !== 'offline' && sync.kind !== 'error') return null;
   const text =
     sync.kind === 'saving'
       ? 'Saving…'

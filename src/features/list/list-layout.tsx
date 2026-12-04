@@ -17,6 +17,7 @@ import { Segmented } from '@/ui/segmented';
 import { EnvironmentTag, Tag } from '@/ui/tag';
 
 import { KindGlyph } from '../kind-glyph';
+import { SyncStatus } from '../shell/sync-status';
 import { setUi } from '../ui-state';
 import { useRows, useVault } from '../vault-hooks';
 import { ExpiryTag } from './expiry-tag';
@@ -157,6 +158,7 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
           />
           <Kbd>/</Kbd>
         </label>
+        <SyncStatus problemsOnly className="mt-0 px-0 md:hidden" />
         <Segmented
           label="Environment"
           value={search.env ?? 'all'}

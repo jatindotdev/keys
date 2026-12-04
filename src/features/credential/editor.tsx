@@ -483,6 +483,11 @@ function validate(
       seen.add(key);
     }
   }
+  // A credential needs its secret: the kind's first secret field, unless a file holds it.
+  const main = acceptsAny(def) ? undefined : def?.fields.find((f) => f.secret);
+  if (main && !draft.fields[main.key]?.trim() && Object.keys(draft.files).length === 0) {
+    errors[`field:${main.key}`] = `Add the ${main.label.toLowerCase()}.`;
+  }
   for (const [key, name] of Object.entries(draft.env)) {
     if (name.trim() && !isValidEnvName(name.trim()))
       errors[`env:${key}`] = 'Use letters, digits and underscores.';
@@ -774,7 +779,7 @@ function EditorForm({
           <FieldRows draft={draft} setDraft={setDraft} errors={errors} />
         ) : (
           (def?.fields ?? []).map((field) => (
-            <FormField key={field.key} label={field.label}>
+            <FormField key={field.key} label={field.label} error={errors[`field:${field.key}`]}>
               <SecretInput
                 label={field.label}
                 secret={field.secret}
