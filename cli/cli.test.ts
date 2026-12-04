@@ -63,7 +63,8 @@ async function loggedIn(idleMs?: number): Promise<World & { recoveryKey: string 
   });
   w.pipe(TOKEN);
   w.answer(recoveryKey);
-  expect(await main(['login', '--url', URL_BASE, '--label', 'CLI on test'], w.ctx)).toBe(EXIT.ok);
+  const code = await main(['login', '--url', URL_BASE, '--label', 'CLI on test'], w.ctx);
+  expect(code, w.output.err).toBe(EXIT.ok);
   return { ...w, recoveryKey };
 }
 
