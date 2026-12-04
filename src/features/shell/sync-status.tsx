@@ -51,7 +51,7 @@ export function SyncStatus({
         sync.kind === 'error'
           ? 'text-danger'
           : sync.kind === 'offline'
-            ? 'text-warning'
+            ? 'text-warning-text'
             : 'text-secondary',
         className,
       )}
