@@ -10,7 +10,7 @@ import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type React
 import { toast } from 'sonner';
 
 import { appendVersion, currentVersion } from '@/core/merge';
-import { newId, type CredentialVersion, type FileRef } from '@/core/model';
+import { newId, type CredentialVersion, type FileRef, type Project } from '@/core/model';
 import {
   recognizeFilesReport,
   recognizeText,
@@ -22,10 +22,29 @@ import { Button } from '@/ui/button';
 import { Checkbox } from '@/ui/checkbox';
 import { TextArea } from '@/ui/field';
 import { Icon } from '@/ui/icon';
-import { Select } from '@/ui/select';
+import { Select, type SelectOption } from '@/ui/select';
+import { ProjectDot } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
+import { PROJECT_HUES } from '../projects/new-project';
 import { useVault } from '../vault-hooks';
+import {
+  BY_FOLDER,
+  folderDefaults,
+  folderOf,
+  groupByFolder,
+  groupChoice,
+  newChoice,
+  NO_CHOICES,
+  NO_PROJECT,
+  normalizeName,
+  pendingInUse,
+  pendingKey,
+  rowChoice,
+  type FolderGroup,
+  type PendingProject,
+  type ProjectChoices,
+} from './projects';
 import {
   batchByFolder,
   hasFiles,
@@ -43,15 +62,14 @@ import { ReviewRow, type ReviewItem } from './review-row';
  */
 const BATCH_FILES = 40;
 
-/** The project picker's value for "no project". */
-const NO_PROJECT = 'none';
+const HUES = PROJECT_HUES.map((h) => h.hue);
 
 type Stage =
   | { kind: 'pick' }
   | { kind: 'reading'; done: number; total: number }
   | { kind: 'review' }
   | { kind: 'importing'; done: number; total: number }
-  | { kind: 'done'; imported: number; project?: string };
+  | { kind: 'done'; imported: number; project?: string; created: number };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -82,6 +100,27 @@ function willImport(item: ReviewItem, clash: boolean): boolean {
     item.candidate.name.trim() !== '' &&
     !(clash && item.clashChoice === 'skip')
   );
+}
+
+/** The picker's choices: no project, every project, then the new ones this import would make. */
+function projectOptions(
+  projects: readonly Project[],
+  pending: readonly PendingProject[],
+): SelectOption<string>[] {
+  return [
+    {
+      value: NO_PROJECT,
+      label: 'None',
+      // A hollow dot, so "None" lines up with the projects and reads as no colour.
+      icon: <span aria-hidden className="size-2 shrink-0 rounded-pill border border-boundary" />,
+    },
+    ...projects.map((p) => ({ value: p.id, label: p.name, icon: <ProjectDot hue={p.hue} /> })),
+    ...pending.map((p) => ({
+      value: newChoice(p.key),
+      label: `New project: ${p.name}`,
+      icon: <ProjectDot hue={p.hue} />,
+    })),
+  ];
 }
 
 /** The new credential's first version, from a reviewed candidate and its stored files. */
@@ -122,23 +161,40 @@ export function ImportPage() {
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
-  const [projectId, setProjectId] = useState<string>(NO_PROJECT);
+  const [choices, setChoices] = useState<ProjectChoices>(NO_CHOICES);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const stopReading = useRef(false);
-  const project = projectId === NO_PROJECT ? undefined : projectId;
 
-  /** Names already used in the chosen project (lowercased), for clash flags. */
+  const groups = useMemo(() => groupByFolder(items, (i) => i.candidate.source), [items]);
+  const { defaults, pending } = useMemo(
+    () =>
+      folderDefaults(
+        groups.map((g) => g.folder),
+        vault.projects,
+        HUES,
+      ),
+    [groups, vault.projects],
+  );
+  const choiceOf = (item: ReviewItem) =>
+    rowChoice(item.candidate.id, folderOf(item.candidate.source), choices, defaults);
+
+  /** Names already used in each project (lowercased, keyed by project id or `NO_PROJECT`), for clash flags. */
   const takenNames = useMemo(() => {
-    const names = new Set<string>();
+    const byProject = new Map<string, Set<string>>();
     for (const credential of Object.values(vault.credentials)) {
       const v = currentVersion(credential);
-      if (!v.deleted && v.project === project) names.add(v.name.trim().toLowerCase());
+      if (v.deleted) continue;
+      const key = v.project ?? NO_PROJECT;
+      const names = byProject.get(key) ?? new Set<string>();
+      names.add(v.name.trim().toLowerCase());
+      byProject.set(key, names);
     }
-    return names;
-  }, [vault.credentials, project]);
+    return byProject;
+  }, [vault.credentials]);
 
-  const clashes = (item: ReviewItem) => takenNames.has(item.candidate.name.trim().toLowerCase());
+  const clashes = (item: ReviewItem) =>
+    takenNames.get(choiceOf(item))?.has(item.candidate.name.trim().toLowerCase()) ?? false;
   const needAnswer = items.filter((i) => i.include && i.candidate.questions.length > 0).length;
   const chosen = items.filter((i) => willImport(i, clashes(i)));
   const allIncluded = items.length > 0 && items.every((i) => i.include);
@@ -213,6 +269,13 @@ export function ImportPage() {
   async function runImport() {
     const picked = chosen;
     if (picked.length === 0) return;
+    const pickedChoices = picked.map(choiceOf);
+    const creating = pendingInUse(pending, pickedChoices).map((p) => ({ ...p, id: newId() }));
+    const projectFor = (choice: string) => {
+      const key = pendingKey(choice);
+      if (key) return creating.find((p) => p.key === key)?.id;
+      return choice === NO_PROJECT ? undefined : choice;
+    };
     setStage({ kind: 'importing', done: 0, total: picked.length });
     try {
       const prepared: { candidate: Candidate; files: Record<string, FileRef> }[] = [];
@@ -226,16 +289,35 @@ export function ImportPage() {
         prepared.push({ candidate: item.candidate, files });
         setStage({ kind: 'importing', done: index + 1, total: picked.length });
       }
+      const resolved = pickedChoices.map(projectFor);
+      let created = 0;
+      let saved: (string | undefined)[] = [];
       await session.save((draft) => {
-        for (const { candidate, files } of prepared) {
+        // On a conflict this runs again on the newer vault; a project made there under the
+        // same name in the meantime is reused rather than doubled.
+        const ids = new Map<string, string>();
+        created = 0;
+        for (const p of creating) {
+          const same = draft.projects.find((q) => normalizeName(q.name) === p.key);
+          if (same) ids.set(p.id, same.id);
+          else {
+            draft.projects.push({ id: p.id, name: p.name, hue: p.hue });
+            created += 1;
+          }
+        }
+        saved = resolved.map((id) => id && (ids.get(id) ?? id));
+        for (const [index, { candidate, files }] of prepared.entries()) {
           const credential = { id: newId(), versions: [] };
-          appendVersion(credential, firstVersion(candidate, files, project), []);
+          appendVersion(credential, firstVersion(candidate, files, saved[index]), []);
           draft.credentials[credential.id] = credential;
         }
       });
-      setStage({ kind: 'done', imported: prepared.length, project });
+      const shared = new Set(saved);
+      const project = shared.size === 1 ? [...shared][0] : undefined;
+      setStage({ kind: 'done', imported: prepared.length, project, created });
       setItems([]);
       setSkipped([]);
+      setChoices(NO_CHOICES);
     } catch {
       toast.error('Couldn’t import. Nothing was added. Check your connection and try again.');
       setStage({ kind: 'review' });
@@ -245,6 +327,7 @@ export function ImportPage() {
   function reset() {
     setItems([]);
     setSkipped([]);
+    setChoices(NO_CHOICES);
     setStage({ kind: 'pick' });
   }
 
@@ -333,8 +416,11 @@ export function ImportPage() {
             needAnswer={needAnswer}
             chosenCount={chosen.length}
             allIncluded={allIncluded}
-            projectId={projectId}
-            onProject={setProjectId}
+            groups={groups}
+            pending={pending}
+            choices={choices}
+            defaults={defaults}
+            onChoices={setChoices}
             clashes={clashes}
             onItem={(next) =>
               setItems((current) =>
@@ -363,6 +449,7 @@ export function ImportPage() {
               {stage.project
                 ? `Added to ${vault.projects.find((p) => p.id === stage.project)?.name ?? 'the project'}.`
                 : 'They’re in your vault now.'}
+              {stage.created > 0 && ` ${plural(stage.created, 'new project', 'new projects')}.`}
             </p>
             <div className="flex gap-2">
               <Button
@@ -563,8 +650,11 @@ function ReviewStep({
   needAnswer,
   chosenCount,
   allIncluded,
-  projectId,
-  onProject,
+  groups,
+  pending,
+  choices,
+  defaults,
+  onChoices,
   clashes,
   onItem,
   onAll,
@@ -577,8 +667,11 @@ function ReviewStep({
   needAnswer: number;
   chosenCount: number;
   allIncluded: boolean;
-  projectId: string;
-  onProject: (id: string) => void;
+  groups: FolderGroup<ReviewItem>[];
+  pending: PendingProject[];
+  choices: ProjectChoices;
+  defaults: Record<string, string>;
+  onChoices: (choices: ProjectChoices) => void;
   clashes: (item: ReviewItem) => boolean;
   onItem: (item: ReviewItem) => void;
   onAll: (include: boolean) => void;
@@ -590,9 +683,14 @@ function ReviewStep({
   const moreInput = useRef<HTMLInputElement>(null);
   const allId = useId();
   const [showSkipped, setShowSkipped] = useState(false);
-  const projectOptions = [
-    { value: NO_PROJECT, label: 'None' },
-    ...vault.projects.map((p) => ({ value: p.id, label: p.name })),
+  const options = projectOptions(vault.projects, pending);
+  const topOptions = [
+    {
+      value: BY_FOLDER,
+      label: 'By folder',
+      icon: <span aria-hidden className="size-2 shrink-0" />,
+    },
+    ...options,
   ];
   const summary = [
     `${items.length} found`,
@@ -620,12 +718,12 @@ function ReviewStep({
           )}
         </div>
         <div className="flex items-center gap-2 text-callout text-secondary max-md:w-full max-md:justify-between">
-          <span aria-hidden>Project</span>
+          <span aria-hidden>Set all</span>
           <Select
-            label="Project for all"
-            value={projectId}
-            onChange={onProject}
-            options={projectOptions}
+            label="Set all projects"
+            value={choices.top}
+            onChange={(top) => onChoices({ ...choices, top })}
+            options={topOptions}
           />
         </div>
       </div>
@@ -682,18 +780,92 @@ function ReviewStep({
               }}
             />
           </div>
-          <ul className="flex flex-col divide-y divide-hairline" aria-label="Found credentials">
-            {items.map((item) => (
-              <ReviewRow
-                key={item.candidate.id}
-                item={item}
-                clash={clashes(item)}
-                customKinds={vault.customKinds}
-                warningDays={vault.settings.expiryWarningDays}
-                onChange={onItem}
-              />
-            ))}
-          </ul>
+          {groups.map((group) => {
+            const groupValue = groupChoice(group.folder, choices, defaults);
+            const fallback = groupChoice(group.folder, { ...choices, groups: {} }, defaults);
+            const path = group.folder ? `${group.folder}/` : 'No folder';
+            return (
+              <section
+                key={group.folder}
+                aria-label={group.folder ? `Folder ${path}` : path}
+                className="flex flex-col border-b border-hairline last:border-b-0"
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline bg-raised px-4 py-2">
+                  <span className="flex min-w-0 flex-1 items-baseline gap-2 text-callout">
+                    <span
+                      className={cn(
+                        'min-w-0 truncate font-medium',
+                        group.folder ? 'value text-primary' : 'text-secondary',
+                      )}
+                    >
+                      {path}
+                    </span>
+                    <span className="tabular shrink-0 text-secondary">{group.items.length}</span>
+                  </span>
+                  <ProjectPicker
+                    label={
+                      group.folder
+                        ? `Project for folder ${path}`
+                        : 'Project for files with no folder'
+                    }
+                    value={groupValue}
+                    options={options}
+                    onChange={(value) =>
+                      onChoices({
+                        ...choices,
+                        groups: { ...choices.groups, [group.folder]: value },
+                      })
+                    }
+                    onReset={
+                      choices.groups[group.folder] !== undefined && groupValue !== fallback
+                        ? () => {
+                            const { [group.folder]: _, ...rest } = choices.groups;
+                            onChoices({ ...choices, groups: rest });
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+                <ul className="flex flex-col divide-y divide-hairline">
+                  {group.items.map((item) => {
+                    const rowValue = choices.rows[item.candidate.id] ?? groupValue;
+                    return (
+                      <ReviewRow
+                        key={item.candidate.id}
+                        item={item}
+                        clash={clashes(item)}
+                        clashOutsideProjects={rowValue === NO_PROJECT}
+                        customKinds={vault.customKinds}
+                        warningDays={vault.settings.expiryWarningDays}
+                        onChange={onItem}
+                        project={
+                          <ProjectPicker
+                            label={`Project for ${item.candidate.name}`}
+                            value={rowValue}
+                            options={options}
+                            onChange={(value) =>
+                              onChoices({
+                                ...choices,
+                                rows: { ...choices.rows, [item.candidate.id]: value },
+                              })
+                            }
+                            onReset={
+                              rowValue === groupValue
+                                ? undefined
+                                : () => {
+                                    const { [item.candidate.id]: _, ...rest } = choices.rows;
+                                    onChoices({ ...choices, rows: rest });
+                                  }
+                            }
+                          />
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
         </div>
       )}
 
@@ -713,5 +885,43 @@ function ReviewStep({
         </Button>
       </footer>
     </>
+  );
+}
+
+/** A compact project picker with a quiet Reset when it differs from what it would inherit. */
+function ProjectPicker({
+  label,
+  value,
+  options,
+  onChange,
+  onReset,
+}: {
+  label: string;
+  value: string;
+  options: SelectOption<string>[];
+  onChange: (value: string) => void;
+  onReset?: () => void;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-2 max-md:w-full">
+      <Select
+        compact
+        label={label}
+        value={value}
+        onChange={onChange}
+        options={options}
+        className="max-w-(--size-menu-panel-width) max-md:max-w-none max-md:flex-1"
+      />
+      {onReset && (
+        <button
+          type="button"
+          onClick={onReset}
+          aria-label={`Reset ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
+          className="shrink-0 rounded-sm px-1 text-callout text-secondary hover:text-primary max-md:min-h-(--size-touch-target) max-md:px-2"
+        >
+          Reset
+        </button>
+      )}
+    </span>
   );
 }

@@ -61,16 +61,22 @@ function ExpiresTag({ iso, warningDays }: { iso: string; warningDays: number }) 
 export function ReviewRow({
   item,
   clash,
+  clashOutsideProjects,
   customKinds,
   warningDays,
   onChange,
+  project,
 }: {
   item: ReviewItem;
   /** The name is already used by a credential in the chosen project. */
   clash: boolean;
+  /** The chosen project is "None", so the clash is with a credential outside any project. */
+  clashOutsideProjects?: boolean;
   customKinds: CustomKind[];
   warningDays: number;
   onChange: (item: ReviewItem) => void;
+  /** The row's project picker; on phones it wraps under the name at full width. */
+  project?: ReactNode;
 }) {
   const c = item.candidate;
   const prov = c.provider ? provider(c.provider) : undefined;
@@ -100,25 +106,28 @@ export function ReviewRow({
           muted && 'opacity-50',
         )}
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <KindGlyph kindId={c.kind} customKinds={customKinds} />
-          <input
-            value={c.name}
-            onChange={(e) =>
-              onChange({
-                ...item,
-                nameEdited: true,
-                candidate: { ...c, name: e.currentTarget.value },
-              })
-            }
-            aria-label="Name"
-            spellCheck={false}
-            className={cn(
-              'h-8 min-w-0 flex-1 rounded-sm bg-transparent px-1.5 -ml-1.5 text-body font-medium text-primary outline-none',
-              'hover:bg-raised focus-visible:bg-raised focus-visible:outline-(length:--border-focus-ring) focus-visible:outline-focus',
-              c.name.trim() === '' && 'outline-(length:--border-focus-ring) outline-danger',
-            )}
-          />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="flex min-w-0 flex-1 basis-48 items-center gap-3">
+            <KindGlyph kindId={c.kind} customKinds={customKinds} />
+            <input
+              value={c.name}
+              onChange={(e) =>
+                onChange({
+                  ...item,
+                  nameEdited: true,
+                  candidate: { ...c, name: e.currentTarget.value },
+                })
+              }
+              aria-label="Name"
+              spellCheck={false}
+              className={cn(
+                'h-8 min-w-0 flex-1 rounded-sm bg-transparent px-1.5 -ml-1.5 text-body font-medium text-primary outline-none',
+                'hover:bg-raised focus-visible:bg-raised focus-visible:outline-(length:--border-focus-ring) focus-visible:outline-focus',
+                c.name.trim() === '' && 'outline-(length:--border-focus-ring) outline-danger',
+              )}
+            />
+          </span>
+          {project}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 md:pl-11">
           <Tag tone="accent">{kindLabel(c.kind, customKinds)}</Tag>
@@ -155,7 +164,11 @@ export function ReviewRow({
         {item.include && clash && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm bg-warning-fill px-3 py-2 text-callout text-warning-text md:ml-11">
             <Icon icon={Alert02Icon} size="row" />
-            <span className="min-w-0 flex-1">This project already has one with this name.</span>
+            <span className="min-w-0 flex-1">
+              {clashOutsideProjects
+                ? 'One with no project already has this name.'
+                : 'This project already has one with this name.'}
+            </span>
             {/* On the warning fill the control's own track is too faint; a solid surface keeps it readable. */}
             <span className="rounded-control bg-base">
               <Segmented
