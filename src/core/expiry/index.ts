@@ -57,12 +57,12 @@ export type ExpiryResult =
 
 const MESSAGES = {
   notReadable: (label: string) =>
-    `Keys can't read an expiry date from ${label}. Give a date instead.`,
-  nothingFound: "Keys couldn't find an expiry date in this credential. Give a date instead.",
+    `Keys can’t read an expiry date from ${label}. Give a date instead.`,
+  nothingFound: 'Keys couldn’t find an expiry date in this credential. Give a date instead.',
   needsPassword: (field: string) =>
     `Add the ${field} first. Keys needs it to read the expiry date.`,
   wrongPassword: (field: string) =>
-    `The ${field} doesn't open this file, so Keys can't read the expiry date.`,
+    `The ${field} doesn’t open this file, so Keys can’t read the expiry date.`,
   never: 'This credential says it never expires.',
 } as const;
 

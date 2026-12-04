@@ -93,6 +93,9 @@ interface FieldRow {
 }
 
 /** Everything the form edits, as the inputs hold it (strings, not parsed values). */
+/** `AuthKey_<id>.p8`: Apple's download name carries the key's ten-character id. */
+const APPLE_KEY_FILE = /^AuthKey_([A-Z0-9]{10})\.p8$/;
+
 interface Draft {
   kind: string;
   name: string;
@@ -305,6 +308,25 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const def = draft ? kindOf(draft.kind, custom) : undefined;
+  // ⌘↵ also saves when focus has left the fields (on the sheet itself, or nowhere),
+  // but never from a sheet stacked on top, such as New project.
+  const saveRef = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (!open || !draft) return undefined;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.defaultPrevented)
+        return;
+      const form = document.getElementById(formId);
+      const active = document.activeElement;
+      const onSheet =
+        active === document.body || (form?.closest('[role="dialog"]')?.contains(active) ?? false);
+      if (!onSheet || (active && form?.contains(active))) return;
+      event.preventDefault();
+      saveRef.current?.();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, draft, formId]);
   const dirty = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(initial);
   const errors = draft ? validate(draft, def, read, vault) : {};
   const hasErrors = Object.keys(errors).length > 0;
@@ -333,6 +355,9 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
     });
   }
 
+  useEffect(() => {
+    saveRef.current = () => void save();
+  });
   async function save() {
     setSubmitted(true);
     if (!draft || hasErrors || saving || uploading > 0) return;
@@ -1287,7 +1312,16 @@ function FilesField({
       const ref: FileRef = file.type
         ? { id, size: bytes.byteLength, type: file.type }
         : { id, size: bytes.byteLength };
-      setDraft((d) => ({ ...d, files: { ...d.files, [file.name]: ref } }));
+      const appleKeyId = APPLE_KEY_FILE.exec(file.name)?.[1];
+      setDraft((d) => ({
+        ...d,
+        files: { ...d.files, [file.name]: ref },
+        // Apple names its keys after their id; fill Key ID when it's still empty.
+        fields:
+          appleKeyId && d.kind === 'apple.p8' && !d.fields.key_id
+            ? { ...d.fields, key_id: appleKeyId }
+            : d.fields,
+      }));
     } catch {
       toast.error(`Couldn’t add ${file.name}. Try again.`);
     } finally {

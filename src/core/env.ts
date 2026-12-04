@@ -76,6 +76,19 @@ function present(version: NamingInput, key: string): boolean {
 }
 
 /** Every env name a credential sets, with warnings for entries skipped. See the module docs. */
+/**
+ * The fallback env name from the credential's name. A kind whose secret is its one
+ * `value` (a token) is named after the credential (`SENTRY_AUTH_TOKEN`); any other
+ * field gets its own suffix, so a login's password reads `GITHUB_PASSWORD`, not
+ * `GITHUB`.
+ */
+function nameFromCredential(credentialName: string, fieldKey: string): string | undefined {
+  const base = upperSnake(credentialName);
+  if (fieldKey === 'value' || fieldKey === ENV_FILE_KEY || !base) return base;
+  const suffix = upperSnake(fieldKey);
+  return base.endsWith(`_${suffix}`) || base === suffix ? base : `${base}_${suffix}`;
+}
+
 export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): EnvPlan {
   const warnings: string[] = [];
   if (version.deleted) return { names: [], warnings };
@@ -86,7 +99,7 @@ export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): E
       if (isValidEnvName(key)) names.push({ field: key, name: key });
       else
         warnings.push(
-          `${version.name}: ${key} isn't a valid environment variable name, so it was skipped.`,
+          `${version.name}: ${key} isn’t a valid environment variable name, so it was skipped.`,
         );
     }
     return { names, warnings };
@@ -97,11 +110,11 @@ export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): E
   for (const [key, name] of Object.entries(version.env)) {
     if (!isValidEnvName(name)) {
       warnings.push(
-        `${version.name}: the env name for ${describeKey(key)} isn't valid, so it was skipped.`,
+        `${version.name}: the env name for ${describeKey(key)} isn’t valid, so it was skipped.`,
       );
     } else if (fieldKeys && !key.startsWith(FILE_ENV_PREFIX) && !fieldKeys.has(key)) {
       warnings.push(
-        `${version.name}: ${key} isn't a field of its kind, so its env name was skipped.`,
+        `${version.name}: ${key} isn’t a field of its kind, so its env name was skipped.`,
       );
     } else {
       chosen.set(key, name);
@@ -127,7 +140,7 @@ export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): E
       const name =
         (namesOtherField ? undefined : providerName) ??
         defaults[mainKey] ??
-        upperSnake(version.name);
+        nameFromCredential(version.name, mainKey);
       if (name) chosen.set(main, name);
     }
     for (const [key, name] of Object.entries(defaults)) {
@@ -283,7 +296,7 @@ export function exportDotenv(
     warnings.push(...plan.warnings);
     for (const { field, name } of plan.names) {
       if (field.startsWith(FILE_ENV_PREFIX)) {
-        warnings.push(`${version.name}: ${name} points at a file, so it isn't in the .env export.`);
+        warnings.push(`${version.name}: ${name} points at a file, so it isn’t in the .env export.`);
         continue;
       }
       const first = owner.get(name);

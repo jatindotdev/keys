@@ -119,7 +119,7 @@ async function checkJks(bytes: Uint8Array, password: string): Promise<KeystoreCh
   if (!expected.every((b, i) => b === digest[i])) return { result: 'wrong-password' };
   const entries = jksEntries(body);
   if (!entries)
-    return { result: 'cant-check', reason: "password is right, but the entries couldn't be read" };
+    return { result: 'cant-check', reason: 'password is right, but the entries couldn’t be read' };
   return { result: 'opens', aliases: entries.map((e) => e.alias).toSorted() };
 }
 
@@ -235,7 +235,7 @@ export async function openPkcs12(bytes: Uint8Array, password: string): Promise<P
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (message.includes('Integrity')) return { result: 'wrong-password' };
-    return { result: 'unreadable', reason: "the bundle's integrity check couldn't be run" };
+    return { result: 'unreadable', reason: 'the bundle’s integrity check couldn’t be run' };
   }
   const safe: unknown = pfx.parsedValue?.authenticatedSafe;
   if (!(safe instanceof pkijs.AuthenticatedSafe))

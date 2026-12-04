@@ -96,7 +96,7 @@ describe('files', () => {
     ]);
     expect(report.skipped).toEqual([]);
     const lone = await recognizeFilesReport([file('id_rsa.pub', 'ssh-rsa AAAA')]);
-    expect(lone.skipped[0]?.reason).toContain("Public keys aren't secret");
+    expect(lone.skipped[0]?.reason).toContain('Public keys aren’t secret');
   });
 
   it('checks keystore passwords and fills the alias', async () => {
@@ -111,7 +111,7 @@ describe('files', () => {
     });
     expect(c.fields.format).toBe('JKS');
     await expect(answerQuestion(c, c.questions[0]!, { storePassword: 'bad' })).rejects.toThrow(
-      "That password doesn't open this file.",
+      'That password doesn’t open this file.',
     );
     c = await answerQuestion(c, c.questions[0]!, { storePassword: 'storepw', keyPassword: 'kp' });
     expect(c.fields).toMatchObject({
@@ -121,7 +121,7 @@ describe('files', () => {
     });
     expect(c.questions).toEqual([]);
     const fake = await recognizeFilesReport([file('x.keystore', 'not a keystore')]);
-    expect(fake.skipped[0]?.reason).toBe("named like a keystore but isn't one");
+    expect(fake.skipped[0]?.reason).toBe('named like a keystore but isn’t one');
   });
 
   it('asks for a .p12 password, checks it, then reads the date', async () => {
@@ -130,7 +130,7 @@ describe('files', () => {
     expect(c).toMatchObject({ kind: 'pkcs12', name: 'Certificate bundle dist' });
     expect(c.expiresAt).toBeUndefined();
     await expect(answerQuestion(c, c.questions[0]!, 'nope')).rejects.toThrow(
-      "That password doesn't open this file.",
+      'That password doesn’t open this file.',
     );
     c = await answerQuestion(c, c.questions[0]!, 'pw');
     expect(c).toMatchObject({

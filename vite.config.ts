@@ -8,16 +8,15 @@ import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-/** Libraries every page needs, each in its own long-cached chunk beside the entry. */
+/**
+ * Libraries every page needs, each in its own long-cached chunk beside the entry.
+ * Base UI stays out: each screen pulls in only the components it uses.
+ */
 const VENDOR_CHUNKS = [
   { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
   {
     name: 'tanstack',
     test: /node_modules[\\/](@tanstack[\\/](react-router|router-core|history|react-query|query-core|react-store|store|react-virtual|virtual-core)|seroval|seroval-plugins|tiny-invariant|tiny-warning|cookie-es)[\\/]/,
-  },
-  {
-    name: 'base-ui',
-    test: /node_modules[\\/](@base-ui|@floating-ui|tabbable|reselect|use-sync-external-store)[\\/]/,
   },
   { name: 'age', test: /node_modules[\\/](age-encryption|@noble|@scure)[\\/]/ },
 ];

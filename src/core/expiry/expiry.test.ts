@@ -34,7 +34,7 @@ describe('certificates', () => {
     expect(result).toMatchObject({
       ok: false,
       reason: 'nothing-found',
-      message: "Keys couldn't find an expiry date in this credential. Give a date instead.",
+      message: 'Keys couldn’t find an expiry date in this credential. Give a date instead.',
     });
   });
 });
@@ -59,7 +59,7 @@ describe('pkcs12', () => {
     });
     expect(await readExpiry('pkcs12', { password: 'nope' }, { 'b.p12': p12 })).toMatchObject({
       reason: 'wrong-password',
-      message: "The password doesn't open this file, so Keys can't read the expiry date.",
+      message: 'The password doesn’t open this file, so Keys can’t read the expiry date.',
     });
   });
 
@@ -102,7 +102,7 @@ describe('jks', () => {
       await readExpiry('android.keystore', { store_password: 'bad' }, { 'k.jks': jks }),
     ).toMatchObject({
       reason: 'wrong-password',
-      message: "The store password doesn't open this file, so Keys can't read the expiry date.",
+      message: 'The store password doesn’t open this file, so Keys can’t read the expiry date.',
     });
     expect(await checkKeystore(jks, 'storepw')).toEqual({
       result: 'opens',
@@ -177,7 +177,7 @@ describe('kinds without a read date', () => {
     expect(await readExpiry('login', {}, {})).toEqual({
       ok: false,
       reason: 'not-readable',
-      message: "Keys can't read an expiry date from Login. Give a date instead.",
+      message: 'Keys can’t read an expiry date from Login. Give a date instead.',
     });
     expect(await readExpiry('custom:abc', {}, {})).toMatchObject({ reason: 'not-readable' });
   });

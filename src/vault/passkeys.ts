@@ -84,7 +84,7 @@ export class PasskeyUnsupportedError extends Error {
   override name = 'PasskeyUnsupportedError';
   constructor() {
     super(
-      "This passkey can't unlock Keys. It needs PRF support (macOS 15 or later, Chrome 132 or later).",
+      'This passkey can’t unlock Keys. It needs PRF support (macOS 15 or later, Chrome 132 or later).',
     );
   }
 }
@@ -93,7 +93,7 @@ export class PasskeyUnsupportedError extends Error {
 export class WrongPasskeyError extends Error {
   override name = 'WrongPasskeyError';
   constructor() {
-    super("That passkey doesn't open this vault.");
+    super('That passkey doesn’t open this vault.');
   }
 }
 

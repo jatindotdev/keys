@@ -88,7 +88,7 @@ export function Setup() {
             <h1 className="text-title font-semibold leading-heading text-primary">
               Your developer credentials, understood.
             </h1>
-            <p className="text-reading leading-reading text-secondary">
+            <p className="leading-reading text-secondary">
               Keys knows what each key is, when it expires and where it goes. A passkey unlocks it.
             </p>
           </div>
@@ -206,7 +206,13 @@ function SaveRecovery({ recoveryKey, onNext }: { recoveryKey: string; onNext: ()
         />
         I saved my recovery key
       </label>
-      <Button variant="primary" size="hero" disabled={!saved} onClick={onNext}>
+      <Button
+        variant="primary"
+        size="hero"
+        disabled={!saved}
+        onClick={onNext}
+        className="self-start max-md:self-stretch"
+      >
         Continue
       </Button>
     </GateLayout>

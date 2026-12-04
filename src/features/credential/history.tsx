@@ -365,7 +365,9 @@ function providerLabel(v: CredentialVersion): string {
   const credential = v.providerCredential
     ? providerCredential(v.provider, v.providerCredential)
     : undefined;
-  return credential ? `${providerName(v.provider)} ${credential.label}` : providerName(v.provider);
+  return credential
+    ? `${providerName(v.provider)} ${credential.label.toLowerCase()}`
+    : providerName(v.provider);
 }
 
 function Changes({
@@ -408,6 +410,7 @@ function Compare({
   onClear: () => void;
 }) {
   const secretKeys = useSecretKeys(vault);
+  const [showAll, setShowAll] = useState(false);
   const clear = vault.settings.clipboardClearSeconds;
   const custom = vault.customKinds;
   const projectName = (pid?: string) =>
@@ -538,10 +541,20 @@ function Compare({
         <h3 className="text-(length:--type-group-label-size) font-medium text-secondary">
           Comparing two versions
         </h3>
-        <Button size="small" variant="ghost" onClick={onClear}>
-          Done
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button size="small" variant="ghost" onClick={() => setShowAll((all) => !all)}>
+            {showAll ? 'Only changes' : 'Show everything'}
+          </Button>
+          <Button size="small" variant="ghost" onClick={onClear}>
+            Done
+          </Button>
+        </div>
       </div>
+      {!showAll && !rows.some((row) => row.differs) && (
+        <p className="rounded-card bg-card px-4 py-3 text-secondary">
+          These versions hold the same content.
+        </p>
+      )}
       <div className="grid grid-cols-2 overflow-hidden rounded-card bg-card">
         {[left, right].map((v) => (
           <div
@@ -551,7 +564,7 @@ function Compare({
             {formatDateTime(v.createdAt)}
           </div>
         ))}
-        {rows.map((row) => (
+        {(showAll ? rows : rows.filter((row) => row.differs)).map((row) => (
           <div
             key={row.label}
             className={cn(

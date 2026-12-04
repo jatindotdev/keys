@@ -18,7 +18,7 @@ export class ConflictError extends Error {
 /** The request never reached the Worker: no network, or Access in the way. */
 export class OfflineError extends Error {
   override name = 'OfflineError';
-  constructor(message = "You're offline.") {
+  constructor(message = 'You’re offline.') {
     super(message);
   }
 }

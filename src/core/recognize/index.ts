@@ -118,12 +118,12 @@ const QUESTIONS = {
   keystore: {
     kind: 'keystore',
     field: 'store_password',
-    prompt: "Enter the keystore's passwords. They aren't stored in the file.",
+    prompt: 'Enter the keystore’s passwords. They aren’t stored in the file.',
   },
   password: {
     kind: 'password',
     field: 'password',
-    prompt: "Enter the bundle's password. It isn't stored in the file.",
+    prompt: 'Enter the bundle’s password. It isn’t stored in the file.',
   },
 } as const satisfies Record<string, Question>;
 
@@ -288,7 +288,7 @@ async function recognizeOne(
   if (text && /^(ssh-|ecdsa-sha2-|sk-)/.test(text)) {
     report.skipped.push({
       path: p.path,
-      reason: "Public keys aren't secret, so Keys doesn't keep them on their own",
+      reason: 'Public keys aren’t secret, so Keys doesn’t keep them on their own',
     });
     return;
   }
@@ -317,7 +317,7 @@ async function recognizeOne(
   if (text?.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----')) {
     report.skipped.push({
       path: p.path,
-      reason: "Public keys aren't secret, so Keys doesn't keep them on their own",
+      reason: 'Public keys aren’t secret, so Keys doesn’t keep them on their own',
     });
     return;
   }
@@ -346,7 +346,7 @@ async function recognizeOne(
   if (p.ext === 'p12' || p.ext === 'pfx') {
     c.kind = 'pkcs12';
     c.name = `Certificate bundle ${p.stem}`;
-    c.note = "PKCS12 bundle; its password isn't stored inside it";
+    c.note = 'PKCS12 bundle; its password isn’t stored inside it';
     c.questions.push(QUESTIONS.password);
     return void push();
   }
@@ -378,12 +378,12 @@ async function recognizeOne(
   if (p.ext === 'jks' || p.ext === 'keystore') {
     const format = keystoreFormat(bytes);
     if (!format) {
-      report.skipped.push({ path: p.path, reason: "named like a keystore but isn't one" });
+      report.skipped.push({ path: p.path, reason: 'named like a keystore but isn’t one' });
       return;
     }
     c.kind = 'android.keystore';
     c.fields.format = format;
-    c.note = `${format} keystore; passwords aren't stored inside it`;
+    c.note = `${format} keystore; passwords aren’t stored inside it`;
     c.questions.push(QUESTIONS.keystore);
     await fillExpiry(c);
     return void push();
@@ -394,7 +394,7 @@ async function recognizeOne(
     if (isFirebaseAppConfig(text)) {
       report.skipped.push({
         path: p.path,
-        reason: "Firebase app config. It ships inside the app, so it isn't a secret",
+        reason: 'Firebase app config. It ships inside the app, so it isn’t a secret',
       });
       return;
     }
@@ -757,8 +757,8 @@ export class AnswerError extends Error {
   override name = 'AnswerError';
 }
 
-const WRONG_PASSWORD = "That password doesn't open this file.";
-const WRONG_KEY_PASSWORD = "The key password doesn't open the key.";
+const WRONG_PASSWORD = 'That password doesn’t open this file.';
+const WRONG_KEY_PASSWORD = 'The key password doesn’t open the key.';
 
 /**
  * Answers one of a candidate's questions and returns the updated candidate (a copy). Passwords

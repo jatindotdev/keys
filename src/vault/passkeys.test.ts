@@ -172,7 +172,7 @@ describe('WebAuthnPasskeys', () => {
     expect(auth.requests.at(-1)!.signal).toBeDefined();
   });
 
-  it("matches typage's own fido2prf recipient and identity", async () => {
+  it('matches typage’s own fido2prf recipient and identity', async () => {
     const { passkeys, auth } = setup();
     vi.stubGlobal('navigator', { credentials: auth.container });
     const identity = await webauthn.createCredential({ keyName: 'typage', rpId: 'localhost' });

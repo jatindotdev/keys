@@ -34,6 +34,6 @@ export function parseEnvironment(
   if (environment) return { ok: true, environment };
   return {
     ok: false,
-    message: `${input.trim()} isn't an environment. Use production, staging, development or test.`,
+    message: `${input.trim()} isn’t an environment. Use production, staging, development or test.`,
   };
 }

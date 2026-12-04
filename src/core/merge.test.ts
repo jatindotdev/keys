@@ -148,7 +148,7 @@ describe('appendVersion', () => {
     expect(currentVersion(c)).toBe(v);
   });
 
-  it("doesn't share objects with the content it was given", () => {
+  it('doesn’t share objects with the content it was given', () => {
     const c: Credential = { id: 'c', versions: [] };
     const input = content('first');
     const v = appendVersion(c, input);
@@ -235,7 +235,7 @@ describe('rebase', () => {
     expect(out.versions.map((v) => v.versionId)).toEqual(['a', 'm', 't']);
   });
 
-  it("doesn't mutate its inputs", () => {
+  it('doesn’t mutate its inputs', () => {
     const a = version('a', [], T1);
     const base = vaultWith({ credentials: { c: { id: 'c', versions: [a] } } });
     const mine = vaultWith({

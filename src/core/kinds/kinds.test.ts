@@ -143,7 +143,7 @@ describe('environment', () => {
     expect(recognizeEnvironment('nope')).toBeUndefined();
     expect(parseEnvironment('nope')).toEqual({
       ok: false,
-      message: "nope isn't an environment. Use production, staging, development or test.",
+      message: 'nope isn’t an environment. Use production, staging, development or test.',
     });
   });
 });

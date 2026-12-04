@@ -43,21 +43,21 @@ export class LockedError extends Error {
 export class EditsOfflineError extends OfflineError {
   override name = 'EditsOfflineError';
   constructor() {
-    super("You're offline. Changes can't be saved until you're back online.");
+    super('You’re offline. Changes can’t be saved until you’re back online.');
   }
 }
 
 export class WrongRecoveryKeyError extends Error {
   override name = 'WrongRecoveryKeyError';
   constructor(options?: ErrorOptions) {
-    super("That recovery key doesn't open this vault.", options);
+    super('That recovery key doesn’t open this vault.', options);
   }
 }
 
 export class LastPasskeyError extends Error {
   override name = 'LastPasskeyError';
   constructor() {
-    super("You can't remove your last passkey.");
+    super('You can’t remove your last passkey.');
   }
 }
 
@@ -72,7 +72,7 @@ export class VaultFormatError extends Error {
 export class SaveFailedError extends Error {
   override name = 'SaveFailedError';
   constructor() {
-    super("Couldn't save. Other devices kept saving first. Try again.");
+    super('Couldn’t save. Other devices kept saving first. Try again.');
   }
 }
 
@@ -162,7 +162,7 @@ function decodeVault(bytes: Uint8Array): VaultDoc {
   const format =
     typeof value === 'object' && value !== null && 'format' in value ? value.format : undefined;
   if (typeof format === 'number' && format > VAULT_FORMAT) throw new VaultFormatError();
-  throw new Error("The vault couldn't be read.");
+  throw new Error('The vault couldn’t be read.');
 }
 
 function highestVersion(objects: ObjectInfo[]): number | undefined {
@@ -297,7 +297,7 @@ export class Session implements VaultSession {
         this.update({
           status: {
             kind: 'unavailable',
-            message: "Can't reach your vault. Check your connection.",
+            message: 'Can’t reach your vault. Check your connection.',
           },
         });
         return;

@@ -56,6 +56,17 @@ describe('envNames', () => {
     expect(envNames(own)).toEqual([{ field: 'value', name: 'STRIPE_LIVE' }]);
   });
 
+  it("suffixes a fallback name with the field when the secret isn't a token value", () => {
+    const login = version({
+      kind: 'login',
+      name: 'GitHub',
+      fields: { login: 'me', password: 'x' },
+    });
+    expect(envNames(login).find((n) => n.field === 'password')?.name).toBe('GITHUB_PASSWORD');
+    const named = version({ kind: 'login', name: 'Admin password', fields: { password: 'x' } });
+    expect(envNames(named).find((n) => n.field === 'password')?.name).toBe('ADMIN_PASSWORD');
+  });
+
   it('gives shape defaults, skipping empty fields, and keeps AWS names on access keys', () => {
     const v = version({
       kind: 'access-key',
@@ -82,7 +93,7 @@ describe('envNames', () => {
     );
     expect(plan.names).toEqual([{ field: 'API_URL', name: 'API_URL' }]);
     expect(plan.warnings).toEqual([
-      ".env: bad-name isn't a valid environment variable name, so it was skipped.",
+      '.env: bad-name isn’t a valid environment variable name, so it was skipped.',
     ]);
   });
 
@@ -112,7 +123,7 @@ describe('envNames', () => {
       }),
     );
     expect(plan.warnings).toContain(
-      "Mail: nope isn't a field of its kind, so its env name was skipped.",
+      'Mail: nope isn’t a field of its kind, so its env name was skipped.',
     );
     expect(plan.warnings.some((w) => w.includes('both set SMTP_HOST'))).toBe(true);
   });
@@ -186,7 +197,7 @@ describe('exportDotenv', () => {
     expect(out.text).toBe('DATABASE_URL=postgres://a\n');
     expect(out.warnings).toEqual([
       'Main db and Other db both set DATABASE_URL. Kept Main db.',
-      "Cluster: KUBECONFIG points at a file, so it isn't in the .env export.",
+      'Cluster: KUBECONFIG points at a file, so it isn’t in the .env export.',
     ]);
   });
 });
