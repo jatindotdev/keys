@@ -1,2 +1,0 @@
-# Local development only: skip the Cloudflare Access check (there is no Access on localhost).
-DEV_SKIP_ACCESS=1
