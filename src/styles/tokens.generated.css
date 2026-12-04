@@ -352,7 +352,7 @@
   --color-role-scrim: rgba(0, 0, 0, 0.36);
   --color-role-disabled-fill: #4c4642;
   --color-role-toolbar-icon: #c5bfba;
-  --color-role-surface-pill: #2b2723;
+  --color-role-surface-pill: #3d3834;
   --color-role-toolbar-shade: #f1eeec;
   --color-role-recording: #ff919f;
   --color-role-status-success: #68bb73;
@@ -469,7 +469,7 @@
   --color-role-scrim: rgba(0, 0, 0, 0.36);
   --color-role-disabled-fill: #56504c;
   --color-role-toolbar-icon: #f1eeec;
-  --color-role-surface-pill: #2b2723;
+  --color-role-surface-pill: #56504c;
   --color-role-toolbar-shade: #f1eeec;
   --color-role-recording: #ff9da9;
   --color-role-status-success: #70c37a;
@@ -547,7 +547,7 @@
     --color-role-scrim: rgba(0, 0, 0, 0.36);
     --color-role-disabled-fill: #4c4642;
     --color-role-toolbar-icon: #c5bfba;
-    --color-role-surface-pill: #2b2723;
+    --color-role-surface-pill: #3d3834;
     --color-role-toolbar-shade: #f1eeec;
     --color-role-recording: #ff919f;
     --color-role-status-success: #68bb73;
@@ -666,7 +666,7 @@
     --color-role-scrim: rgba(0, 0, 0, 0.36);
     --color-role-disabled-fill: #56504c;
     --color-role-toolbar-icon: #f1eeec;
-    --color-role-surface-pill: #2b2723;
+    --color-role-surface-pill: #56504c;
     --color-role-toolbar-shade: #f1eeec;
     --color-role-recording: #ff9da9;
     --color-role-status-success: #70c37a;
