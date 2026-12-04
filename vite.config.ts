@@ -48,14 +48,37 @@ export default defineConfig({
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: '/icon-maskable.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },
-          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          {
+            src: '/icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
         ],
       },
       workbox: {
         // The app shell only. Vault files are cached by the app itself (IndexedDB),
         // and the API is never cached by the service worker.
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        // Pages come from the network, and the precached shell only when that fails
+        // (offline). Serving the shell straight from the cache meant a normal reload
+        // never reached the server: an expired Cloudflare Access session was never
+        // renewed, so every update check (a fetch of sw.js) was redirected to the
+        // Access login and failed, and only a hard reload brought the new version.
+        // No timeout: Workbox allows one only with NetworkFirst, which would keep a
+        // second copy of the page that can point at files the precache lacks.
+        navigateFallback: null,
+        // Without this the precache answers `/` with its `index.html` before the
+        // route below sees the request.
+        directoryIndex: null,
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, url }) =>
+              request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly',
+            options: { precacheFallback: { fallbackURL: 'index.html' } },
+          },
+        ],
       },
     }),
     cloudflare(),

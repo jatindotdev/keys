@@ -119,9 +119,35 @@ const SECURITY_HEADERS: Record<string, string> = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
 };
 
+/** A year: the longest `max-age` browsers honour, for files named by their content hash. */
+const IMMUTABLE_MAX_AGE = 365 * 24 * 60 * 60;
+
+/**
+ * How long a browser may keep each kind of file. Cloudflare's asset handling sends
+ * `public, max-age=0, must-revalidate` for everything; that is right for most files
+ * but too strict for hashed builds and leaves the service worker to browser defaults.
+ * - `sw.js` is never stored, so every update check sees the latest deploy.
+ * - Pages revalidate on every load, so a reload always gets the current `index.html`.
+ * - Hashed build files (`/assets/`, `workbox-<hash>.js`) never change under a name.
+ * `private` because every file sits behind Cloudflare Access.
+ */
+export function cacheControlFor(pathname: string, contentType: string | null) {
+  if (pathname === '/sw.js') return 'no-store';
+  if (contentType?.startsWith('text/html')) return 'private, no-cache';
+  if (pathname.startsWith('/assets/') || /^\/workbox-[\w-]+\.js$/.test(pathname)) {
+    return `private, max-age=${IMMUTABLE_MAX_AGE}, immutable`;
+  }
+  return null;
+}
+
 app.all('*', async (c) => {
   const response = await c.env.ASSETS.fetch(c.req.raw);
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  const cacheControl =
+    response.ok || response.status === 304
+      ? cacheControlFor(new URL(c.req.url).pathname, headers.get('content-type'))
+      : null;
+  if (cacheControl) headers.set('cache-control', cacheControl);
   return new Response(response.body, { status: response.status, headers });
 });

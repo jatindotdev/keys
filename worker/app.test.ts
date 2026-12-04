@@ -116,3 +116,47 @@ describe('storage API', () => {
     expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
   });
 });
+
+/** Assets the way Cloudflare's asset handling answers: revalidate everything. */
+function assets(contentType: string, status = 200) {
+  return {
+    fetch: async () =>
+      new Response(status === 304 ? null : 'x', {
+        status,
+        headers: {
+          'content-type': contentType,
+          'cache-control': 'public, max-age=0, must-revalidate',
+        },
+      }),
+  } as unknown as Fetcher;
+}
+const getAsset = (path: string, contentType: string, status?: number) =>
+  app.request(path, {}, env(fakeBucket().bucket, { ASSETS: assets(contentType, status) }));
+
+describe('cache rules', () => {
+  it('never stores the service worker, so update checks see the latest deploy', async () => {
+    const response = await getAsset('/sw.js', 'text/javascript');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('revalidates pages on every load', async () => {
+    for (const path of ['/', '/settings']) {
+      const response = await getAsset(path, 'text/html; charset=utf-8');
+      expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    }
+  });
+
+  it('keeps hashed build files for a year', async () => {
+    for (const path of ['/assets/index-uEdhBS0R.js', '/workbox-2fbc6a65.js']) {
+      const response = await getAsset(path, 'text/javascript');
+      expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    }
+    const revalidated = await getAsset('/assets/index-uEdhBS0R.js', 'text/javascript', 304);
+    expect(revalidated.headers.get('cache-control')).toContain('immutable');
+  });
+
+  it("leaves other files on the asset handling's revalidate rule", async () => {
+    const response = await getAsset('/manifest.webmanifest', 'application/manifest+json');
+    expect(response.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+  });
+});
