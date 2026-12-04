@@ -6,7 +6,7 @@
  * generic credentials with every field hidden. Only creating a credential, or changing its kind,
  * should refuse an unknown kind.
  */
-import type { CustomKind, ExpiresSource } from '../model';
+import type { CustomKind, ExpiresSource, TagColour } from '../model';
 
 export { ENVIRONMENT_LABELS, parseEnvironment, recognizeEnvironment } from './environment';
 
@@ -45,7 +45,10 @@ export const CUSTOM_CAPABILITIES: readonly Capability[] = [
   'totp',
 ];
 
-/** The colour family a kind's glyph is drawn in. */
+/** The colour a custom kind's glyph is drawn in unless it picks one. */
+export const CUSTOM_KIND_COLOUR: TagColour = 'purple';
+
+/** A broad grouping of kinds (secrets, accounts, certificates, infrastructure, files). */
 export type Family = 'secret' | 'account' | 'certificate' | 'infrastructure' | 'file';
 
 /** A date Keys can read from the credential itself (every source except `manual`). */
@@ -72,6 +75,8 @@ export interface KindDef {
   id: string;
   label: string;
   family: Family;
+  /** The colour its glyph is drawn in, one of the 12 tag colours (`TAG_COLOURS`). */
+  colour: TagColour;
   fields: KindField[];
   /** Whether it keeps attached files. */
   files: boolean;
@@ -106,6 +111,7 @@ export interface CustomKindExtras {
   env?: Record<string, string>;
   rotateUrl?: string;
   family?: Family;
+  colour?: TagColour;
 }
 
 const f = (key: string, label: string, secret: boolean, multiline?: boolean): KindField =>
@@ -120,6 +126,7 @@ interface ShapeSpec {
   capabilities: Capability[];
   expiry?: ExpiryRule;
   family: Family;
+  colour: TagColour;
   mainSecret?: string;
   searchTerms: string[];
   defaultEnv?: Record<string, string>;
@@ -133,6 +140,7 @@ function shape(spec: ShapeSpec): KindDef {
     id: spec.id,
     label: spec.label,
     family: spec.family,
+    colour: spec.colour,
     fields: spec.fields,
     files: own.has('files'),
     capabilities: CAPABILITIES.filter((c) => own.has(c)),
@@ -150,7 +158,7 @@ function shape(spec: ShapeSpec): KindDef {
 const MANUAL: ExpiryRule = { type: 'manual' };
 const READ_CERTIFICATE: ExpiryRule = { type: 'read', source: 'certificate' };
 
-/** The 22 built-in shapes, in the order a picker shows them. Ids are permanent. */
+/** The 23 built-in shapes, in the order a picker shows them. Ids are permanent. */
 export const KINDS: readonly KindDef[] = [
   shape({
     id: 'token',
@@ -160,6 +168,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['env', 'push', 'rotation'],
     expiry: { type: 'manual-or-read', source: 'jwt' },
     family: 'secret',
+    colour: 'indigo',
     mainSecret: 'value',
     searchTerms: [
       'api key',
@@ -185,8 +194,24 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['totp', 'env', 'rotation'],
     expiry: MANUAL,
     family: 'account',
+    colour: 'blue',
     mainSecret: 'password',
-    searchTerms: ['password', 'username', 'account', 'credentials', 'sign in'],
+    searchTerms: ['username', 'account', 'credentials', 'sign in', 'website login'],
+  }),
+  shape({
+    id: 'password',
+    label: 'Password',
+    fields: [
+      f('password', 'Password', true),
+      f('username', 'Username', false),
+      f('notes', 'Notes', false, true),
+    ],
+    filesHint: '',
+    capabilities: ['env', 'rotation'],
+    family: 'account',
+    colour: 'sky',
+    mainSecret: 'password',
+    searchTerms: ['passphrase', 'pin', 'secret phrase'],
   }),
   shape({
     id: 'access-key',
@@ -202,6 +227,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['env', 'push', 'rotation'],
     expiry: MANUAL,
     family: 'secret',
+    colour: 'violet',
     mainSecret: 'secret_access_key',
     searchTerms: ['access key id', 'iam key', 'aws key', 'r2 key', 'hmac key', 's3 key'],
     defaultEnv: {
@@ -226,6 +252,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: 'client JSON or plist',
     capabilities: ['env', 'push', 'rotation'],
     family: 'account',
+    colour: 'cyan',
     mainSecret: 'client_secret',
     searchTerms: ['client id', 'client secret', 'oauth app', 'app credentials'],
   }),
@@ -236,6 +263,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: ['env', 'push', 'rotation'],
     family: 'secret',
+    colour: 'magenta',
     mainSecret: 'value',
     searchTerms: ['webhook', 'signing secret', 'endpoint secret'],
   }),
@@ -251,6 +279,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['env', 'push', 'rotation', 'files'],
     expiry: MANUAL,
     family: 'secret',
+    colour: 'purple',
     mainSecret: 'value',
     searchTerms: ['jwt secret', 'hmac secret', 'private key', 'jwk'],
   }),
@@ -266,6 +295,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: 'AuthKey_<id>.p8',
     capabilities: ['files', 'env', 'push'],
     family: 'secret',
+    colour: 'slate',
     searchTerms: ['p8', 'app store connect key', 'apns key'],
     impliedProvider: 'apple',
   }),
@@ -281,6 +311,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['files', 'ssh-agent'],
     expiry: { type: 'read', source: 'ssh-cert' },
     family: 'secret',
+    colour: 'cyan',
     searchTerms: ['id_rsa', 'id_ed25519', 'deploy key', 'ssh'],
   }),
   shape({
@@ -295,6 +326,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['files'],
     expiry: { type: 'read', source: 'gpg' },
     family: 'secret',
+    colour: 'violet',
     searchTerms: ['pgp key', 'openpgp'],
   }),
   shape({
@@ -311,6 +343,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: ['totp'],
     family: 'secret',
+    colour: 'lime',
     mainSecret: 'seed',
     searchTerms: ['2fa', 'otp', 'authenticator', 'mfa seed'],
   }),
@@ -325,6 +358,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: [],
     family: 'secret',
+    colour: 'magenta',
     mainSecret: 'codes',
     searchTerms: ['backup codes'],
   }),
@@ -336,6 +370,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['files'],
     expiry: READ_CERTIFICATE,
     family: 'certificate',
+    colour: 'emerald',
     searchTerms: ['ssl', 'certificate', 'cert'],
   }),
   shape({
@@ -346,6 +381,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['files'],
     expiry: READ_CERTIFICATE,
     family: 'certificate',
+    colour: 'lime',
     mainSecret: 'password',
     searchTerms: ['p12', 'pfx'],
   }),
@@ -362,6 +398,7 @@ export const KINDS: readonly KindDef[] = [
     capabilities: ['files', 'push'],
     expiry: READ_CERTIFICATE,
     family: 'certificate',
+    colour: 'green',
     mainSecret: 'store_password',
     searchTerms: ['jks', 'keystore', 'upload key'],
     impliedProvider: 'google-cloud',
@@ -377,6 +414,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: 'the key JSON',
     capabilities: ['files', 'env', 'push', 'rotation'],
     family: 'account',
+    colour: 'teal',
     searchTerms: ['service account', 'service account key'],
     defaultEnv: { [ENV_FILE_KEY]: 'GOOGLE_APPLICATION_CREDENTIALS' },
     impliedProvider: 'google-cloud',
@@ -392,6 +430,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: ['env', 'push', 'rotation'],
     family: 'infrastructure',
+    colour: 'sky',
     mainSecret: 'value',
     searchTerms: ['docker login', 'registry'],
   }),
@@ -402,6 +441,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: ['env', 'push', 'rotation'],
     family: 'infrastructure',
+    colour: 'green',
     mainSecret: 'url',
     searchTerms: ['connection string', 'dsn', 'postgres', 'mysql', 'mongodb', 'redis url'],
     defaultEnv: { url: 'DATABASE_URL' },
@@ -420,6 +460,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: ['env', 'push', 'rotation'],
     family: 'infrastructure',
+    colour: 'blue',
     mainSecret: 'password',
     searchTerms: ['mail server', 'email server'],
     defaultEnv: {
@@ -436,6 +477,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: 'the config',
     capabilities: ['files', 'env'],
     family: 'infrastructure',
+    colour: 'indigo',
     searchTerms: ['kubernetes', 'k8s'],
     defaultEnv: { [ENV_FILE_KEY]: 'KUBECONFIG' },
   }),
@@ -446,6 +488,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: ['env'],
     family: 'file',
+    colour: 'emerald',
     searchTerms: ['dotenv', 'env file', 'environment file'],
   }),
   shape({
@@ -455,6 +498,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: '',
     capabilities: [],
     family: 'file',
+    colour: 'slate',
     mainSecret: 'text',
     searchTerms: ['secure note', 'text', 'memo'],
   }),
@@ -465,6 +509,7 @@ export const KINDS: readonly KindDef[] = [
     filesHint: 'any',
     capabilities: ['files'],
     family: 'file',
+    colour: 'slate',
     searchTerms: ['attachment'],
   }),
 ];
@@ -494,6 +539,7 @@ export function customKindDef(custom: CustomKind & CustomKindExtras): KindDef {
     id: `${CUSTOM_PREFIX}${custom.id}`,
     label: custom.name,
     family: custom.family ?? 'secret',
+    colour: custom.colour ?? CUSTOM_KIND_COLOUR,
     fields: custom.fields.map((x) => ({ ...x })),
     files: picked.has('files'),
     capabilities: CAPABILITIES.filter((c) => picked.has(c)),
@@ -668,4 +714,21 @@ export function changeKindFields(
     }
   }
   return moved ? { fields: out, moved, dropped } : { fields: out, dropped };
+}
+
+/**
+ * The secret fields that open a kind's attached file: a keystore's passwords, a `.p12`'s
+ * password, an SSH or GPG key's passphrase. The detail view shows them with the file, as
+ * one group, so the file is never without what unlocks it.
+ */
+export const FILE_PASSWORD_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  'android.keystore': ['store_password', 'key_alias', 'key_password', 'format'],
+  pkcs12: ['password'],
+  'ssh.key': ['passphrase'],
+  'gpg.key': ['passphrase'],
+};
+
+/** The fields that belong with this kind's files (see `FILE_PASSWORD_FIELDS`). */
+export function filePasswordFields(kindId: string): readonly string[] {
+  return FILE_PASSWORD_FIELDS[kindId] ?? [];
 }

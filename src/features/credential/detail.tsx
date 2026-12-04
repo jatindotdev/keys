@@ -16,11 +16,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { envNames, toDotenv } from '@/core/env';
-import { kind, kindLabel } from '@/core/kinds';
+import { filePasswordFields, kind, kindLabel } from '@/core/kinds';
 import { appendVersion, currentVersion, hasConflict } from '@/core/merge';
 import type { CredentialVersion } from '@/core/model';
 import { lowerFirst, provider, providerCredential } from '@/core/providers';
-import { calendarDaysFrom, lastChanged } from '@/core/select';
+import { calendarDaysFrom, lastChanged, tagsOf } from '@/core/select';
 import { copyPlain, copySecret } from '@/lib/clipboard';
 import { useNow } from '@/lib/now';
 import { Button, IconButton } from '@/ui/button';
@@ -31,11 +31,12 @@ import { Kbd } from '@/ui/kbd';
 import { Menu } from '@/ui/menu';
 import { MiddleTruncate } from '@/ui/middle-truncate';
 import { SecretValue } from '@/ui/secret-value';
-import { EnvironmentTag, ProjectDot, Tag } from '@/ui/tag';
+import { EnvironmentTag, Tag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
 import { KindGlyph } from '../kind-glyph';
 import { ExpiryTag } from '../list/expiry-tag';
+import { TagChip } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
 import { useSecretKeys, useVault } from '../vault-hooks';
 import { everyDays, formatBytes, formatDate, relativeDays } from './format';
@@ -112,12 +113,17 @@ export function CredentialDetail({ id }: { id: string }) {
     v.provider && v.providerCredential
       ? providerCredential(v.provider, v.providerCredential)
       : undefined;
-  const project = vault.projects.find((p) => p.id === v.project);
+  const tags = tagsOf(v, vault.tags);
   const clear = vault.settings.clipboardClearSeconds;
   const env = envNames(v);
   const conflict = hasConflict(credential);
-  const knownFields =
+  const filled =
     def?.fields.filter((f) => v.fields[f.key] !== undefined && v.fields[f.key] !== '') ?? [];
+  // A keystore's passwords, a .p12's password, a key's passphrase: shown with the file.
+  const hasFiles = Object.keys(v.files).length > 0;
+  const withFile = hasFiles ? filePasswordFields(v.kind) : [];
+  const fileFields = filled.filter((f) => withFile.includes(f.key));
+  const knownFields = filled.filter((f) => !withFile.includes(f.key));
   const extraKeys = Object.keys(v.fields).filter(
     (key) => !def?.fields.some((f) => f.key === key) && v.fields[key] !== '',
   );
@@ -236,22 +242,17 @@ export function CredentialDetail({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-1.5">
             {v.deleted && <Tag tone="danger">Deleted</Tag>}
             {v.environment && <EnvironmentTag environment={v.environment} />}
-            {project && (
-              <Link
-                to="/"
-                search={{ project: project.id }}
-                className="max-w-full"
-                title={project.name}
-              >
-                <Tag>
-                  <ProjectDot hue={project.hue} />
-                  <span className="truncate">{project.name}</span>
-                </Tag>
-              </Link>
-            )}
             <ExpiryTag days={expiresInDays} warningDays={vault.settings.expiryWarningDays} />
-            {v.labels.map((label) => (
-              <Tag key={label}>{label}</Tag>
+            {tags.map((tag) => (
+              <Link
+                key={tag.id}
+                to="/"
+                search={{ tags: [tag.id] }}
+                className="pressable max-w-full rounded-xs"
+                aria-label={`Show ${tag.name}`}
+              >
+                <TagChip tag={tag} className="hover:brightness-95" />
+              </Link>
             ))}
           </div>
         </div>
@@ -303,8 +304,8 @@ export function CredentialDetail({ id }: { id: string }) {
         </Section>
       )}
 
-      {Object.keys(v.files).length > 0 && (
-        <Section title="Files">
+      {hasFiles && (
+        <Section title={fileFields.length > 0 ? 'Files and passwords' : 'Files'}>
           {Object.entries(v.files).map(([name, file]) => (
             <div key={name} className="flex items-center gap-3 px-4 py-2.5">
               <Icon icon={File01Icon} size="large" className="text-secondary" />
@@ -320,6 +321,20 @@ export function CredentialDetail({ id }: { id: string }) {
                 onClick={() => void downloadFile(name, file.id, file.type)}
               />
             </div>
+          ))}
+          {fileFields.map((field) => (
+            <Row
+              key={field.key}
+              label={field.label}
+              aside={<EnvName version={v} field={field.key} names={env} />}
+            >
+              <SecretValue
+                value={v.fields[field.key] ?? ''}
+                label={field.label}
+                secret={field.secret}
+                clearAfterSeconds={clear}
+              />
+            </Row>
           ))}
         </Section>
       )}

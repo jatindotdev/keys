@@ -1,7 +1,7 @@
-import { Alert02Icon, File01Icon } from '@hugeicons/core-free-icons';
+import { Alert02Icon, CheckmarkCircle02Icon, File01Icon } from '@hugeicons/core-free-icons';
 import { useState, type ReactNode } from 'react';
 
-import { kindLabel } from '@/core/kinds';
+import { filePasswordFields, kind, kindLabel } from '@/core/kinds';
 import type { CustomKind } from '@/core/model';
 import { lowerFirst, provider, providerCredential } from '@/core/providers';
 import {
@@ -35,7 +35,7 @@ export interface ReviewItem {
   include: boolean;
   /** Once the name is typed over, answering a question no longer renames it. */
   nameEdited: boolean;
-  /** What to do when the name is already taken in the chosen project. */
+  /** What to do when the name is already taken by one with the same tags. */
   clashChoice: 'skip' | 'new';
 }
 
@@ -61,22 +61,22 @@ function ExpiresTag({ iso, warningDays }: { iso: string; warningDays: number }) 
 export function ReviewRow({
   item,
   clash,
-  clashOutsideProjects,
+  clashUntagged,
   customKinds,
   warningDays,
   onChange,
-  project,
+  tags,
 }: {
   item: ReviewItem;
-  /** The name is already used by a credential in the chosen project. */
+  /** The name is already used by a credential with the same tags. */
   clash: boolean;
-  /** The chosen project is "None", so the clash is with a credential outside any project. */
-  clashOutsideProjects?: boolean;
+  /** No tags are chosen, so the clash is with an untagged credential. */
+  clashUntagged?: boolean;
   customKinds: CustomKind[];
   warningDays: number;
   onChange: (item: ReviewItem) => void;
-  /** The row's project picker; on phones it wraps under the name at full width. */
-  project?: ReactNode;
+  /** The row's tag picker; on phones it wraps under the name at full width. */
+  tags?: ReactNode;
 }) {
   const c = item.candidate;
   const prov = c.provider ? provider(c.provider) : undefined;
@@ -86,6 +86,7 @@ export function ReviewRow({
       : undefined;
   const fileNames = Object.keys(c.files);
   const muted = !item.include;
+  const kept = keptPassword(c);
 
   function answered(next: Candidate) {
     onChange({ ...item, candidate: item.nameEdited ? { ...next, name: c.name } : next });
@@ -127,7 +128,7 @@ export function ReviewRow({
               )}
             />
           </span>
-          {project}
+          {tags}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 md:pl-11">
           <Tag tone="accent">{kindLabel(c.kind, customKinds)}</Tag>
@@ -150,6 +151,12 @@ export function ReviewRow({
           )}
           {c.note && <span className="first-letter:uppercase">{c.note}</span>}
         </p>
+        {kept && (
+          <p className="flex items-center gap-1 text-caption text-success md:pl-11">
+            <Icon icon={CheckmarkCircle02Icon} size="row" />
+            {kept}
+          </p>
+        )}
 
         {item.include &&
           c.questions.map((question) => (
@@ -165,9 +172,9 @@ export function ReviewRow({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm bg-warning-fill px-3 py-2 text-callout text-warning-text md:ml-11">
             <Icon icon={Alert02Icon} size="row" />
             <span className="min-w-0 flex-1">
-              {clashOutsideProjects
-                ? 'One with no project already has this name.'
-                : 'This project already has one with this name.'}
+              {clashUntagged
+                ? 'One with no tags already has this name.'
+                : 'One with these tags already has this name.'}
             </span>
             {/* On the warning fill the control's own track is too faint; a solid surface keeps it readable. */}
             <span className="rounded-control bg-base">
@@ -183,6 +190,29 @@ export function ReviewRow({
       </div>
     </li>
   );
+}
+
+/**
+ * Says so when a file's password (checked against it) goes in with the file, so the
+ * review shows the keystore won't arrive without what opens it.
+ */
+function keptPassword(c: Candidate): string | undefined {
+  if (c.questions.length > 0 || Object.keys(c.files).length === 0) return undefined;
+  const filled = filePasswordFields(c.kind).filter((key) => {
+    const field = kind(c.kind)?.fields.find((f) => f.key === key);
+    return field?.secret && c.fields[key];
+  });
+  if (filled.length === 0) return undefined;
+  switch (c.kind) {
+    case 'android.keystore':
+      return filled.length > 1
+        ? 'Passwords saved with the keystore.'
+        : 'Password saved with the keystore.';
+    case 'pkcs12':
+      return 'Password saved with the certificate.';
+    default:
+      return 'Passphrase saved with the key.';
+  }
 }
 
 /** Where a question is answered: the panel all three question kinds share. */

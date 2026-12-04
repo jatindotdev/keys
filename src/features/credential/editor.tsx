@@ -10,6 +10,7 @@ import {
   Upload01Icon,
   ViewIcon,
   ViewOffIcon,
+  MagicWand01Icon,
 } from '@hugeicons/core-free-icons';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -38,9 +39,12 @@ import {
   type Environment,
   type FileRef,
   newId,
+  type Tag as TagModel,
   type VaultDoc,
 } from '@/core/model';
+import { estimateStrength, type PasswordOptions, type StrengthLabel } from '@/core/password';
 import { credentialsWithShape, provider, providerCredential, lowerFirst } from '@/core/providers';
+import { addPendingTags } from '@/core/tags';
 import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
 import { Button, IconButton } from '@/ui/button';
@@ -49,16 +53,16 @@ import { FIELD_CLASSES, FormField, TextArea, TextInput } from '@/ui/field';
 import { Icon } from '@/ui/icon';
 import { Kbd } from '@/ui/kbd';
 import { Segmented } from '@/ui/segmented';
-import { Select, type SelectOption } from '@/ui/select';
+import { Select } from '@/ui/select';
 import { Switch } from '@/ui/switch';
-import { ProjectDot, Tag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
 import { KindGlyph } from '../kind-glyph';
-import { NewProjectSheet } from '../projects/new-project';
+import { TagPicker } from '../tags/tag-picker';
 import { setUi, useUi, type UiState } from '../ui-state';
 import { useVault } from '../vault-hooks';
 import { formatBytes, formatDate } from './format';
+import { PasswordGenerator } from './password-generator';
 
 /** The rotation reminder intervals offered, in days. */
 const ROTATION_DAYS = [30, 60, 90, 180, 365] as const;
@@ -66,10 +70,6 @@ const DEFAULT_ROTATION_DAYS = 90;
 
 /** How long typing rests before Keys reads the expiry date again, so it doesn't parse on every key. */
 const EXPIRY_READ_DELAY_MS = 400;
-
-/** Select values that aren't project ids. */
-const NO_PROJECT = 'none';
-const NEW_PROJECT = 'new';
 
 /** The kind picker's groups, in order, with their headings. */
 const FAMILIES: readonly { family: Family; label: string }[] = [
@@ -101,7 +101,10 @@ interface Draft {
   name: string;
   provider?: string;
   providerCredential?: string;
-  project: string;
+  /** Tag ids, including pending ones from `newTags`. */
+  tags: string[];
+  /** Tags made in this form by typing a new name, added to the vault on save. */
+  newTags: TagModel[];
   environment: EnvironmentChoice;
   fields: Record<string, string>;
   rows: FieldRow[];
@@ -112,7 +115,6 @@ interface Draft {
   rotate: boolean;
   rotateDays: string;
   env: Record<string, string>;
-  labels: string;
   notes: string;
 }
 
@@ -134,7 +136,8 @@ function emptyDraft(kindId: string, def: KindDef | undefined): Draft {
   return {
     kind: kindId,
     name: '',
-    project: NO_PROJECT,
+    tags: [],
+    newTags: [],
     environment: 'none',
     fields: {},
     rows: acceptsAny(def) ? [{ id: newId(), key: '', value: '' }] : [],
@@ -144,7 +147,6 @@ function emptyDraft(kindId: string, def: KindDef | undefined): Draft {
     rotate: false,
     rotateDays: String(DEFAULT_ROTATION_DAYS),
     env: {},
-    labels: '',
     notes: '',
   };
 }
@@ -156,7 +158,8 @@ function draftFrom(v: CredentialVersion, def: KindDef | undefined): Draft {
     name: v.name,
     provider: v.provider,
     providerCredential: v.providerCredential,
-    project: v.project ?? NO_PROJECT,
+    tags: [...v.tags],
+    newTags: [],
     environment: v.environment ?? 'none',
     fields: any ? {} : { ...v.fields },
     rows: any ? Object.entries(v.fields).map(([key, value]) => ({ id: newId(), key, value })) : [],
@@ -170,20 +173,8 @@ function draftFrom(v: CredentialVersion, def: KindDef | undefined): Draft {
     rotate: v.rotateEveryDays !== undefined,
     rotateDays: String(v.rotateEveryDays ?? DEFAULT_ROTATION_DAYS),
     env: { ...v.env },
-    labels: v.labels.join(', '),
     notes: v.notes,
   };
-}
-
-function parseLabels(text: string): string[] {
-  return [
-    ...new Set(
-      text
-        .split(',')
-        .map((label) => label.trim())
-        .filter(Boolean),
-    ),
-  ];
 }
 
 /** The fields as they'll be saved: single-line values trimmed (pasted tokens carry stray spaces), empty ones dropped. */
@@ -230,7 +221,7 @@ function buildVersion(
   const out: VersionContent = {
     kind: draft.kind,
     name: draft.name.trim(),
-    labels: parseLabels(draft.labels),
+    tags: [...draft.tags],
     notes: draft.notes,
     fields: savedFields(draft, def, base),
     files: { ...draft.files },
@@ -240,7 +231,6 @@ function buildVersion(
     out.provider = draft.provider;
     out.providerCredential = draft.providerCredential;
   }
-  if (draft.project !== NO_PROJECT) out.project = draft.project;
   if (draft.environment !== 'none') out.environment = draft.environment;
   if (draft.expiry === 'date' && draft.expiryDate) {
     out.expiresAt = new Date(draft.expiryDate).toISOString();
@@ -306,7 +296,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
 
   const def = draft ? kindOf(draft.kind, custom) : undefined;
   // ⌘↵ also saves when focus has left the fields (on the sheet itself, or nowhere),
-  // but never from a sheet stacked on top, such as New project.
+  // but never from a sheet stacked on top, such as a popover or confirm.
   const saveRef = useRef<() => void>(undefined);
   useEffect(() => {
     if (!open || !draft) return undefined;
@@ -325,7 +315,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
     return () => window.removeEventListener('keydown', onKey);
   }, [open, draft, formId]);
   const dirty = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(initial);
-  const errors = draft ? validate(draft, def, read, vault) : {};
+  const errors = draft ? validate(draft, def, read) : {};
   const hasErrors = Object.keys(errors).length > 0;
 
   function requestClose() {
@@ -373,7 +363,17 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
           credential = { id, versions: [] };
           doc.credentials[id] = credential;
         }
-        appendVersion(credential, content);
+        // New tags typed in the picker join the vault now; one another device just made
+        // with the same name is used instead. A tag deleted meanwhile drops off.
+        const ids = addPendingTags(
+          doc,
+          draft.newTags.filter((t) => draft.tags.includes(t.id)),
+        );
+        const known = new Set(doc.tags.map((t) => t.id));
+        const tags = [...new Set(content.tags.map((t) => ids.get(t) ?? t))].filter((t) =>
+          known.has(t),
+        );
+        appendVersion(credential, { ...content, tags });
       });
       closeEditor();
       if (request.mode === 'new') {
@@ -436,7 +436,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
             onSubmit={(event) => {
               event.preventDefault();
               // React bubbles events through portals: a sheet opened from this form
-              // (New project) submits its own form, which must not save this one.
+              // (a confirm, say) submits its own form, which must not save this one.
               if (event.target !== event.currentTarget) return;
               void save();
             }}
@@ -485,21 +485,13 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
 type Errors = Partial<Record<string, string>>;
 
 /** Inline errors by key: `name`, `expiry`, `row:<id>`, `env:<field>`. */
-function validate(
-  draft: Draft,
-  def: KindDef | undefined,
-  read: ReadState,
-  vault: VaultDoc,
-): Errors {
+function validate(draft: Draft, def: KindDef | undefined, read: ReadState): Errors {
   const errors: Errors = {};
   if (!draft.name.trim()) errors.name = 'Give it a name.';
   if (draft.expiry === 'date' && !draft.expiryDate) errors.expiry = 'Pick a date, or choose None.';
   if (draft.expiry === 'read') {
     if (read.status !== 'done') errors.expiry = 'Wait for Keys to read the date.';
     else if (!read.result.ok && read.result.reason !== 'never') errors.expiry = read.result.message;
-  }
-  if (draft.project !== NO_PROJECT && !vault.projects.some((p) => p.id === draft.project)) {
-    errors.project = 'This project was deleted. Pick another.';
   }
   if (acceptsAny(def)) {
     const seen = new Set<string>();
@@ -762,7 +754,6 @@ function EditorForm({
   const showExpiry = !def || hasCapability(def, 'expiry');
   const showRotation = !def || hasCapability(def, 'rotation');
   const showEnv = Boolean(def && !def.acceptsAnyField && hasCapability(def, 'env'));
-  const labels = parseLabels(draft.labels);
 
   return (
     <div className="flex flex-col gap-5">
@@ -787,7 +778,16 @@ function EditorForm({
           />
         </FormField>
         <ProviderField draft={draft} setDraft={setDraft} def={def} />
-        <ProjectField draft={draft} update={update} vault={vault} error={errors.project} />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-callout font-medium text-secondary">Tags</span>
+          <TagPicker
+            label="Tags"
+            value={draft.tags}
+            tags={[...vault.tags, ...draft.newTags]}
+            onChange={(tags) => update({ tags })}
+            onCreate={(tag) => setDraft((d) => ({ ...d, newTags: [...d.newTags, tag] }))}
+          />
+        </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-callout font-medium text-secondary">Environment</span>
           <Segmented<EnvironmentChoice>
@@ -807,19 +807,30 @@ function EditorForm({
         {any ? (
           <FieldRows draft={draft} setDraft={setDraft} errors={errors} />
         ) : (
-          (def?.fields ?? []).map((field) => (
-            <FormField key={field.key} label={field.label} error={errors[`field:${field.key}`]}>
-              <SecretInput
+          (def?.fields ?? []).map((field) => {
+            const set = (value: string) =>
+              setDraft((d) => ({ ...d, fields: { ...d.fields, [field.key]: value } }));
+            const value = draft.fields[field.key] ?? '';
+            return GENERATED_FIELDS[draft.kind] === field.key ? (
+              <PasswordField
+                key={field.key}
                 label={field.label}
-                secret={field.secret}
-                multiline={field.multiline}
-                value={draft.fields[field.key] ?? ''}
-                onChange={(value) =>
-                  setDraft((d) => ({ ...d, fields: { ...d.fields, [field.key]: value } }))
-                }
+                value={value}
+                onChange={set}
+                error={errors[`field:${field.key}`]}
               />
-            </FormField>
-          ))
+            ) : (
+              <FormField key={field.key} label={field.label} error={errors[`field:${field.key}`]}>
+                <SecretInput
+                  label={field.label}
+                  secret={field.secret}
+                  multiline={field.multiline}
+                  value={value}
+                  onChange={set}
+                />
+              </FormField>
+            );
+          })
         )}
         {!any && def?.fields.length === 0 && (
           <p className="text-secondary">This kind keeps its secret in files.</p>
@@ -874,25 +885,7 @@ function EditorForm({
         <EnvField draft={draft} update={update} def={def} custom={custom} errors={errors} />
       )}
 
-      <Group title="Labels and notes">
-        <FormField
-          label="Labels"
-          hint={labels.length === 0 ? 'Separate them with commas.' : undefined}
-        >
-          <TextInput
-            value={draft.labels}
-            onChange={(event) => update({ labels: event.currentTarget.value })}
-            placeholder="billing, ci"
-            autoComplete="off"
-          />
-        </FormField>
-        {labels.length > 0 && (
-          <div className="-mt-1.5 flex flex-wrap gap-1.5" aria-label="Labels">
-            {labels.map((label) => (
-              <Tag key={label}>{label}</Tag>
-            ))}
-          </div>
-        )}
+      <Group title="Notes">
         <FormField label="Notes">
           <TextArea
             aria-label="Notes"
@@ -963,6 +956,77 @@ function SecretInput({
           aria-pressed={shown}
           onClick={() => setShown((s) => !s)}
           className="mt-px shrink-0"
+        />
+      )}
+    </div>
+  );
+}
+
+/** The field a kind's password generator fills: the Password kind's, and a login's. */
+const GENERATED_FIELDS: Readonly<Record<string, string>> = {
+  password: 'password',
+  login: 'password',
+};
+
+const STRENGTH_TONES: Record<StrengthLabel, string> = {
+  Weak: 'text-danger',
+  Fair: 'text-warning-text',
+  Strong: 'text-good',
+  'Very strong': 'text-good',
+};
+
+/**
+ * A password field with the generator under a Generate button, and a strength line for
+ * whatever it holds. Using a generated password fills the field and closes the generator.
+ */
+function PasswordField({
+  label,
+  value,
+  onChange,
+  error,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) {
+  const [generating, setGenerating] = useState(false);
+  // A generated password is rated by how it was made (a passphrase's words, not its letters).
+  const [generated, setGenerated] = useState<{ value: string; options: PasswordOptions }>();
+  const strength = value
+    ? estimateStrength(value, generated?.value === value ? generated.options : undefined)
+    : undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      <FormField label={label} error={error}>
+        <SecretInput label={label} secret value={value} onChange={onChange} />
+      </FormField>
+      <div className="-mt-1 flex min-h-(--size-button-small-height) items-center justify-between gap-2">
+        <p className="tabular text-caption text-secondary" aria-live="polite">
+          {strength && (
+            <>
+              <span className={STRENGTH_TONES[strength.label]}>{strength.label}</span>
+              {` · about ${Math.round(strength.bits)} bits`}
+            </>
+          )}
+        </p>
+        <Button
+          size="small"
+          variant="ghost"
+          icon={MagicWand01Icon}
+          aria-expanded={generating}
+          onClick={() => setGenerating((g) => !g)}
+        >
+          {generating ? 'Close generator' : 'Generate'}
+        </Button>
+      </div>
+      {generating && (
+        <PasswordGenerator
+          onUse={(password, options) => {
+            onChange(password);
+            setGenerated({ value: password, options });
+            setGenerating(false);
+          }}
         />
       )}
     </div>
@@ -1225,61 +1289,6 @@ function ProviderField({
           </Combobox.Positioner>
         </Combobox.Portal>
       </Combobox.Root>
-    </div>
-  );
-}
-
-/**
- * The project, with "New project…" opening the project sheet nested inside this
- * one; the new project is picked as soon as it's created.
- */
-function ProjectField({
-  draft,
-  update,
-  vault,
-  error,
-}: {
-  draft: Draft;
-  update: (patch: Partial<Draft>) => void;
-  vault: VaultDoc;
-  error?: string;
-}) {
-  const [creating, setCreating] = useState(false);
-  const options: SelectOption<string>[] = [
-    { value: NO_PROJECT, label: 'None' },
-    ...vault.projects.map((p) => ({
-      value: p.id,
-      label: p.name,
-      icon: <ProjectDot hue={p.hue} />,
-    })),
-    {
-      value: NEW_PROJECT,
-      label: 'New project…',
-      icon: <Icon icon={Add01Icon} size="row" className="text-secondary" />,
-    },
-  ];
-  const project = vault.projects.find((p) => p.id === draft.project);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-callout font-medium text-secondary">Project</span>
-      <div className="flex items-center gap-2">
-        {project && <ProjectDot hue={project.hue} />}
-        <Select
-          label="Project"
-          value={draft.project}
-          onChange={(value) =>
-            value === NEW_PROJECT ? setCreating(true) : update({ project: value })
-          }
-          options={options}
-          className="self-start"
-        />
-      </div>
-      {error && <p className="text-caption text-danger">{error}</p>}
-      <NewProjectSheet
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(id) => update({ project: id })}
-      />
     </div>
   );
 }
@@ -1579,7 +1588,7 @@ function EnvField({
       name: draft.name,
       provider: draft.provider,
       providerCredential: draft.providerCredential,
-      labels: [],
+      tags: [],
       notes: '',
       fields: filled,
       files: draft.files,
