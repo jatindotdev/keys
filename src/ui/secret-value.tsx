@@ -6,18 +6,13 @@ import { cn } from '@/lib/cn';
 
 import { IconButton } from './button';
 import { CopyButton } from './copy-button';
+import { MiddleTruncate } from './middle-truncate';
 
 /** Hidden values always show this many dots, so the length gives nothing away. */
 const HIDDEN_DOTS = 12;
 
-/** Values longer than this are cut in the middle on one line. */
-const ONE_LINE_MAX = 64;
-const ONE_LINE_KEEP = 28;
-
-function middleCut(value: string): string {
-  if (value.length <= ONE_LINE_MAX) return value;
-  return `${value.slice(0, ONE_LINE_KEEP)}…${value.slice(-ONE_LINE_KEEP)}`;
-}
+/** How much of a one-line value's end always shows when it's cut in the middle. */
+const ONE_LINE_TAIL = 8;
 
 /**
  * A secret field's value: dots until revealed, copyable without revealing. Press
@@ -55,11 +50,14 @@ export function SecretValue({
         aria-label={visible ? undefined : `${label}, hidden`}
       >
         {/* Keyed on visibility so showing or hiding cross-fades the new text in. */}
-        <span
-          key={visible ? 'shown' : 'hidden'}
-          className={cn('swap', multiline && visible && 'block')}
-        >
-          {visible ? (multiline ? value : middleCut(value)) : '•'.repeat(HIDDEN_DOTS)}
+        <span key={visible ? 'shown' : 'hidden'} className={cn('swap', visible && 'block')}>
+          {!visible ? (
+            '•'.repeat(HIDDEN_DOTS)
+          ) : multiline ? (
+            value
+          ) : (
+            <MiddleTruncate text={value} tail={ONE_LINE_TAIL} />
+          )}
         </span>
       </div>
       {secret && (

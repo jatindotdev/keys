@@ -29,6 +29,7 @@ import { EmptyState } from '@/ui/empty-state';
 import { Icon } from '@/ui/icon';
 import { Kbd } from '@/ui/kbd';
 import { Menu } from '@/ui/menu';
+import { MiddleTruncate } from '@/ui/middle-truncate';
 import { SecretValue } from '@/ui/secret-value';
 import { EnvironmentTag, ProjectDot, Tag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
@@ -37,8 +38,11 @@ import { KindGlyph } from '../kind-glyph';
 import { ExpiryTag } from '../list/expiry-tag';
 import { setUi } from '../ui-state';
 import { useSecretKeys, useVault } from '../vault-hooks';
-import { formatBytes, formatDate, relativeDays } from './format';
+import { everyDays, formatBytes, formatDate, relativeDays } from './format';
 import { TotpCode } from './totp-code';
+
+/** A file name's end always shows: the extension and a version or date suffix. */
+const FILE_NAME_TAIL = 12;
 
 function Section({
   title,
@@ -233,10 +237,15 @@ export function CredentialDetail({ id }: { id: string }) {
             {v.deleted && <Tag tone="danger">Deleted</Tag>}
             {v.environment && <EnvironmentTag environment={v.environment} />}
             {project && (
-              <Link to="/" search={{ project: project.id }}>
+              <Link
+                to="/"
+                search={{ project: project.id }}
+                className="max-w-full"
+                title={project.name}
+              >
                 <Tag>
                   <ProjectDot hue={project.hue} />
-                  {project.name}
+                  <span className="truncate">{project.name}</span>
                 </Tag>
               </Link>
             )}
@@ -297,7 +306,11 @@ export function CredentialDetail({ id }: { id: string }) {
           {Object.entries(v.files).map(([name, file]) => (
             <div key={name} className="flex items-center gap-3 px-4 py-2.5">
               <Icon icon={File01Icon} size="large" className="text-secondary" />
-              <span className="value min-w-0 flex-1 truncate text-primary">{name}</span>
+              <MiddleTruncate
+                text={name}
+                tail={FILE_NAME_TAIL}
+                className="value flex-1 text-primary"
+              />
               <span className="tabular text-caption text-secondary">{formatBytes(file.size)}</span>
               <IconButton
                 icon={Download01Icon}
@@ -341,7 +354,7 @@ export function CredentialDetail({ id }: { id: string }) {
             </span>
             {v.rotateEveryDays && (
               <span className="text-caption text-secondary">
-                Reminder every {v.rotateEveryDays} days.
+                Reminder {everyDays(v.rotateEveryDays)}.
               </span>
             )}
           </Row>
@@ -389,7 +402,9 @@ export function CredentialDetail({ id }: { id: string }) {
 
       {v.notes && (
         <Section title="Notes">
-          <p className="px-4 py-3 whitespace-pre-wrap leading-reading text-primary">{v.notes}</p>
+          <p className="px-4 py-3 whitespace-pre-wrap leading-reading text-primary [overflow-wrap:anywhere]">
+            {v.notes}
+          </p>
         </Section>
       )}
 

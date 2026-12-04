@@ -13,7 +13,10 @@ const TONES: Record<Tone, string> = {
   accent: 'bg-highlight text-primary',
 };
 
-/** A small label: provider, kind, expiry, a status. Never wraps. */
+/**
+ * A small label: provider, kind, expiry, a status. Never wraps; a label longer than its
+ * row (a project or user label) is cut with an ellipsis and keeps its full text as a tooltip.
+ */
 export function Tag({
   children,
   tone = 'neutral',
@@ -25,13 +28,14 @@ export function Tag({
 }) {
   return (
     <span
+      title={typeof children === 'string' ? children : undefined}
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium',
+        'inline-flex h-5 max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium',
         TONES[tone],
         className,
       )}
     >
-      {children}
+      {typeof children === 'string' ? <span className="truncate">{children}</span> : children}
     </span>
   );
 }

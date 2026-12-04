@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 import { kind } from '@/core/kinds';
 import type { VaultDoc } from '@/core/model';
 import { attention, rows, type Filter } from '@/core/select';
+import { fixtureVault, getFixtureMode, subscribeFixtureMode } from '@/dev/fixtures';
 import { useNow } from '@/lib/now';
 import { useSession } from '@/vault/react';
 
@@ -10,8 +11,16 @@ import { useSession } from '@/vault/react';
 export function useVault(): VaultDoc {
   const { snapshot } = useSession();
   if (!snapshot.vault) throw new Error('The vault is locked.');
-  return snapshot.vault;
+  return useFixture(snapshot.vault);
 }
+
+function useDevFixture(real: VaultDoc): VaultDoc {
+  const mode = useSyncExternalStore(subscribeFixtureMode, getFixtureMode);
+  return fixtureVault(real, mode);
+}
+
+/** Dev builds can swap in a worst-case vault (`src/dev/fixtures.ts`); production drops it. */
+const useFixture = import.meta.env.DEV ? useDevFixture : (real: VaultDoc) => real;
 
 /** Whether a kind's field is secret, including custom kinds. Unknown fields count as secret. */
 export function useSecretKeys(vault: VaultDoc) {

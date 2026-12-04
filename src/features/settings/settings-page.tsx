@@ -141,26 +141,33 @@ function useArrived(keys: string[]): (key: string) => boolean {
   return (key) => !initial.has(key);
 }
 
+/**
+ * A settings row. On a phone the control drops under the text, except `inline` rows whose
+ * control is one icon button: stacked, it sat alone on its own line under the label.
+ */
 function Row({
   label,
   caption,
   children,
   className,
+  inline,
 }: {
   label: ReactNode;
   caption?: ReactNode;
   children?: ReactNode;
   className?: string;
+  inline?: boolean;
 }) {
   return (
     <div
       className={cn(
-        'flex min-h-(--size-settings-row-select-height) items-center gap-4 px-4 py-2.5 max-md:flex-col max-md:items-stretch max-md:gap-2',
+        'flex min-h-(--size-settings-row-select-height) items-center gap-4 px-4 py-2.5',
+        !inline && 'max-md:flex-col max-md:items-stretch max-md:gap-2',
         className,
       )}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-body text-primary">{label}</span>
+        <span className="text-body text-primary [overflow-wrap:anywhere]">{label}</span>
         {caption && <span className="text-caption leading-reading text-secondary">{caption}</span>}
       </div>
       {children && (
@@ -275,6 +282,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
       {passkeys.map((slot) => (
         <Row
           key={slot.slotId}
+          inline
           className={cn(arrived(slot.slotId) && 'enter')}
           label={slot.label}
           caption={

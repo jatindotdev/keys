@@ -242,7 +242,7 @@ function CredentialRow({
       }}
       className={cn(
         'flex h-full cursor-default items-center gap-3 rounded-menu px-2.5',
-        selected ? 'bg-highlight' : 'hover:bg-card',
+        selected ? 'bg-highlight' : 'hover:bg-card active:bg-card',
         // The list keeps focus while arrows move the selection, so the current row carries the ring.
         selected &&
           'group-focus-visible/list:outline-(length:--border-focus-ring) group-focus-visible/list:outline-focus group-focus-visible/list:-outline-offset-(length:--border-focus-ring)',
@@ -250,7 +250,9 @@ function CredentialRow({
     >
       <KindGlyph kindId={current.kind} customKinds={vault.customKinds} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-body font-medium text-primary">{current.name}</span>
+        <span className="truncate text-body font-medium text-primary" title={current.name}>
+          {current.name}
+        </span>
         <span className="truncate text-caption text-secondary">
           {[providerName, kindLabel(current.kind, vault.customKinds)].filter(Boolean).join(' · ')}
         </span>

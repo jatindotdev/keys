@@ -1,5 +1,5 @@
 import { Clock01Icon, GitCompareIcon } from '@hugeicons/core-free-icons';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { kind, kindLabel, ENVIRONMENT_LABELS } from '@/core/kinds';
@@ -18,7 +18,7 @@ import { useSession } from '@/vault/react';
 
 import { setUi, useUi } from '../ui-state';
 import { useSecretKeys, useVault } from '../vault-hooks';
-import { formatBytes, formatDate, formatDateTime } from './format';
+import { everyDays, formatBytes, formatDate, formatDateTime } from './format';
 
 /** How many versions can be compared at once: side by side. */
 const COMPARE_COUNT = 2;
@@ -190,66 +190,70 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
           </section>
         )}
 
-        {compared[0] && compared[1] && (
+        {/*
+          The comparison takes the timeline's place rather than landing above it, which pushed
+          the timeline (and the box just ticked) down with a jump. Done brings the timeline back.
+        */}
+        {compared[0] && compared[1] ? (
           <Compare
             left={compared[0]}
             right={compared[1]}
             vault={vault}
             onClear={() => setSelected([])}
           />
-        )}
-
-        <ol className="flex flex-col" aria-label="Versions, newest first">
-          {versions.map((v, i) => {
-            const isCurrent = v.versionId === current.versionId;
-            const isTip = conflict && tips.some((t) => t.versionId === v.versionId);
-            const checked = selected.includes(v.versionId);
-            return (
-              <li key={v.versionId} className="flex gap-3">
-                <div className="flex w-4 flex-col items-center pt-1.5" aria-hidden>
-                  <span
-                    className={cn(
-                      'size-2 shrink-0 rounded-pill',
-                      isCurrent ? 'bg-action' : 'bg-boundary',
-                    )}
-                  />
-                  {i < versions.length - 1 && <span className="mt-1 w-px flex-1 bg-hairline" />}
-                </div>
-                <div
-                  className={cn(
-                    'flex min-w-0 flex-1 flex-col gap-1.5 rounded-card px-3 py-2 mb-2',
-                    checked && 'bg-card',
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      checked={checked}
-                      onChange={(on) => toggle(v.versionId, on)}
-                      label={`Compare version ${credential.versions.length - credential.versions.indexOf(v)} from ${formatDateTime(v.createdAt)}`}
+        ) : (
+          <ol className="flex flex-col" aria-label="Versions, newest first">
+            {versions.map((v, i) => {
+              const isCurrent = v.versionId === current.versionId;
+              const isTip = conflict && tips.some((t) => t.versionId === v.versionId);
+              const checked = selected.includes(v.versionId);
+              return (
+                <li key={v.versionId} className="flex gap-3">
+                  <div className="flex w-4 flex-col items-center pt-1.5" aria-hidden>
+                    <span
+                      className={cn(
+                        'size-2 shrink-0 rounded-pill',
+                        isCurrent ? 'bg-action' : 'bg-boundary',
+                      )}
                     />
-                    <span className="font-medium text-primary">{title(v, byId)}</span>
-                    {isCurrent && <Tag tone="accent">Current</Tag>}
-                    {isTip && !isCurrent && <Tag tone="warning">Other edit</Tag>}
-                    <span className="tabular ml-auto text-caption text-secondary">
-                      {formatDateTime(v.createdAt)}
-                    </span>
+                    {i < versions.length - 1 && <span className="mt-1 w-px flex-1 bg-hairline" />}
                   </div>
-                  <Changes version={v} byId={byId} vault={vault} />
-                  {!isCurrent && !v.deleted && !sameContent(v, current) && (
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      className="-ml-2 self-start"
-                      onClick={() => setRestoring(v)}
-                    >
-                      Restore this version
-                    </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+                  <div
+                    className={cn(
+                      'flex min-w-0 flex-1 flex-col gap-1.5 rounded-card px-3 py-2 mb-2',
+                      checked && 'bg-card',
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        checked={checked}
+                        onChange={(on) => toggle(v.versionId, on)}
+                        label={`Compare version ${credential.versions.length - credential.versions.indexOf(v)} from ${formatDateTime(v.createdAt)}`}
+                      />
+                      <span className="font-medium text-primary">{title(v, byId)}</span>
+                      {isCurrent && <Tag tone="accent">Current</Tag>}
+                      {isTip && !isCurrent && <Tag tone="warning">Other edit</Tag>}
+                      <span className="tabular ml-auto text-caption text-secondary">
+                        {formatDateTime(v.createdAt)}
+                      </span>
+                    </div>
+                    <Changes version={v} byId={byId} vault={vault} />
+                    {!isCurrent && !v.deleted && !sameContent(v, current) && (
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        className="-ml-2 self-start"
+                        onClick={() => setRestoring(v)}
+                      >
+                        Restore this version
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
       </div>
 
       <Confirm
@@ -343,7 +347,7 @@ function describe(
   if (prev.rotateEveryDays !== v.rotateEveryDays) {
     out.push(
       v.rotateEveryDays
-        ? `Rotation reminder every ${v.rotateEveryDays} days.`
+        ? `Rotation reminder ${everyDays(v.rotateEveryDays)}.`
         : 'Rotation reminder off.',
     );
   }
@@ -411,6 +415,9 @@ function Compare({
 }) {
   const secretKeys = useSecretKeys(vault);
   const [showAll, setShowAll] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  // Ticked from far down a long timeline, the sheet would open the comparison scrolled past it.
+  useEffect(() => root.current?.scrollIntoView({ block: 'nearest' }), []);
   const clear = vault.settings.clipboardClearSeconds;
   const custom = vault.customKinds;
   const projectName = (pid?: string) =>
@@ -499,7 +506,7 @@ function Compare({
     {
       label: 'Rotation reminder',
       differs: left.rotateEveryDays !== right.rotateEveryDays,
-      render: (v) => textValue(v.rotateEveryDays ? `Every ${v.rotateEveryDays} days` : undefined),
+      render: (v) => textValue(v.rotateEveryDays ? everyDays(v.rotateEveryDays, true) : undefined),
     },
     {
       label: 'Env names',
@@ -536,7 +543,7 @@ function Compare({
   ];
 
   return (
-    <section className="enter flex flex-col gap-2" aria-label="Comparison">
+    <section ref={root} className="enter flex flex-col gap-2" aria-label="Comparison">
       <div className="flex items-center justify-between">
         <h3 className="text-(length:--type-group-label-size) font-medium text-secondary">
           Comparing two versions

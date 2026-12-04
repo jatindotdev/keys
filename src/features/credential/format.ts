@@ -23,6 +23,12 @@ export function relativeDays(days: number): string {
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
 
+/** "every day", "every 90 days": a rotation interval. `start` capitalises it to open a line. */
+export function everyDays(days: number, start = false): string {
+  const every = start ? 'Every' : 'every';
+  return days === 1 ? `${every} day` : `${every} ${days} days`;
+}
+
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     day: 'numeric',
