@@ -117,7 +117,11 @@ describe('daily update check', () => {
  * Runs `install.sh` against a fake `gh` that "downloads" from a local folder,
  * the release's files as given.
  */
-async function install(release: Record<string, string>, sums?: string) {
+async function install(
+  release: Record<string, string>,
+  sums?: string,
+  installed?: Record<string, string>,
+) {
   const root = await tempDir();
   const assets = join(root, 'release');
   const fakeBin = join(root, 'fake-bin');
@@ -148,6 +152,11 @@ done
   await chmod(join(fakeBin, 'gh'), 0o755);
   const installDir = join(root, 'share', 'keys-cli');
   const binDir = join(root, 'bin');
+  if (installed) {
+    await mkdir(installDir, { recursive: true });
+    for (const [name, body] of Object.entries(installed))
+      await writeFile(join(installDir, name), body);
+  }
   const result = await new Promise<{ code: number; stderr: string; stdout: string }>((resolve) => {
     execFile(
       'sh',
@@ -184,6 +193,23 @@ describe('install.sh', () => {
     expect(await readFile(join(r.binDir, 'keys'), 'utf8')).toContain(
       `exec node "${join(r.installDir, 'keys.mjs')}"`,
     );
+  });
+
+  it('runs the new build’s __after-update only when the build changed', async () => {
+    // A keys.mjs that prints what it was run with, as the real one prints its line.
+    const release = {
+      ...RELEASE,
+      'keys.mjs': 'console.log(`ran ${process.argv.slice(2).join(" ")}`);\n',
+    };
+    const updated = await install(release, undefined, {
+      'version.json': '{"commit":"1234567aaa","builtAt":"2026-12-01T10:00:00Z"}\n',
+    });
+    expect(updated.code, updated.stderr).toBe(0);
+    expect(updated.stdout).toContain('Updated keys 1234567 → abcdef0.\nran __after-update\n');
+    const same = await install(release, undefined, { 'version.json': RELEASE['version.json'] });
+    expect(same.stdout).toContain('already the newest');
+    expect(same.stdout).not.toContain('ran ');
+    expect((await install(release)).stdout).not.toContain('ran ');
   });
 
   it('installs nothing when SHA256SUMS leaves a file out', async () => {

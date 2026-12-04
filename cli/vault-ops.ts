@@ -1,5 +1,6 @@
 import {
   type DotenvEntry,
+  ENV_OFF,
   envPlan,
   exportDotenvFor,
   FILE_ENV_PREFIX,
@@ -159,12 +160,14 @@ export interface FieldInfo {
  * The env var a field or file goes in. `source` is `own` when the credential's
  * own `env` entry names it, else `default` (its kind, provider or name).
  * `exported` is false for an own entry `envPlan` skips: an empty field, an
- * invalid name, or a name another field already took.
+ * invalid name, a name another field already took, or an entry that turns the
+ * export off (`off`, with an empty `name`).
  */
 export interface EnvInfo {
   name: string;
   source: 'own' | 'default';
   exported: boolean;
+  off?: true;
 }
 
 /** A credential described for `keys show`: everything but values and notes' text. */
@@ -197,7 +200,13 @@ function envInfo(vault: VaultDoc, current: CredentialVersion) {
     });
   }
   for (const [key, name] of Object.entries(current.env)) {
-    if (!info.has(key)) info.set(key, { name, source: 'own', exported: false });
+    if (info.has(key)) continue;
+    info.set(key, {
+      name,
+      source: 'own',
+      exported: false,
+      ...(name === ENV_OFF ? { off: true } : {}),
+    });
   }
   return { info, warnings: plan.warnings };
 }
@@ -411,6 +420,7 @@ export type Edit =
   | { type: 'untag'; ref: CredentialRef; tags: string[] }
   | { type: 'rename'; ref: CredentialRef; to: string }
   | { type: 'kind'; ref: CredentialRef; kind: string }
+  /** `name` undefined clears the credential's own entry; `ENV_OFF` turns the export off. */
   | { type: 'env-name'; ref: CredentialRef; target: EnvTarget; name?: string }
   | { type: 'tag-rename'; tag: string; to: string }
   | { type: 'tag-delete'; tag: string };
@@ -528,8 +538,8 @@ function changeKind(draft: VaultDoc, ref: CredentialRef, typed: string): EditRes
 }
 
 /**
- * Sets the credential's own env var name for a field or file, or clears it
- * (`name` undefined) so the default applies. The field must be one of its
+ * Sets the credential's own env var name for a field or file, turns its export
+ * off (`ENV_OFF`), or clears it (`name` undefined) so the default applies. The field must be one of its
  * kind's, as `envPlan` requires.
  */
 function setEnvName(
@@ -569,6 +579,14 @@ function setEnvName(
     );
     const now = fallback ? `It now uses the default, ${fallback.name}.` : 'It has no env name now.';
     return { changed: true, message: `Cleared ${current.name}’s own env name for ${what}. ${now}` };
+  }
+  if (typed === ENV_OFF) {
+    if (env[key] === ENV_OFF) {
+      return { changed: false, message: `${current.name}’s ${what} already isn’t exported.` };
+    }
+    env[key] = ENV_OFF;
+    newVersion(found, { env });
+    return { changed: true, message: `${current.name}’s ${what} isn’t exported now.` };
   }
   const name = typed.trim();
   if (!isValidEnvName(name)) {

@@ -30,6 +30,9 @@ export const FILE_ENV_PREFIX = `${ENV_FILE_KEY}:`;
 
 const VALID_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/** A credential's own `env` entry that turns a field's or file's export off, even its default. */
+export const ENV_OFF = '';
+
 export function isValidEnvName(name: string): boolean {
   return VALID_NAME.test(name);
 }
@@ -108,8 +111,12 @@ export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): E
 
   const fieldKeys = def ? new Set(def.fields.map((x) => x.key)) : undefined;
   const chosen = new Map<string, string>();
+  /** Keys turned off: no rule may name them. */
+  const off = new Set<string>();
   for (const [key, name] of Object.entries(version.env)) {
-    if (!isValidEnvName(name)) {
+    if (name === ENV_OFF) {
+      off.add(key);
+    } else if (!isValidEnvName(name)) {
       warnings.push(
         `${version.name}: the env name for ${describeKey(key)} isn’t valid, so it was skipped.`,
       );
@@ -153,7 +160,7 @@ export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): E
   const names: EnvName[] = [];
   const seen = new Map<string, string>();
   for (const [field, name] of chosen) {
-    if (!present(version, field)) continue;
+    if (off.has(field) || !present(version, field)) continue;
     const other = seen.get(name);
     if (other !== undefined) {
       warnings.push(

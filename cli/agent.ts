@@ -12,6 +12,7 @@ import {
   type AgentResponse,
   type AgentResult,
   isAgentRequest,
+  type StampedRequest,
 } from './protocol';
 import type { NodeHost } from './session';
 import {
@@ -42,6 +43,8 @@ const MAX_REQUEST_BYTES = 1024 * 1024;
 
 export interface AgentOptions {
   socketPath: string;
+  /** This agent's build (`runningBuild`); a request stamped with another is refused. */
+  build: string;
   session: Session;
   host: NodeHost;
   clipboard: Clipboard;
@@ -77,6 +80,13 @@ export function isListening(socketPath: string): Promise<boolean> {
     socket.once('error', () => resolve(false));
   });
 }
+
+const staleResponse: AgentResponse = {
+  ok: false,
+  message: 'The Keys agent is from another build.',
+  code: EXIT.failed,
+  stale: true,
+};
 
 export async function startAgent(options: AgentOptions): Promise<Agent> {
   const { socketPath, session, host, clipboard } = options;
@@ -191,10 +201,14 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
 
   async function respond(socket: Socket, line: string) {
     let response: AgentResponse;
-    let request: AgentRequest | undefined;
+    let request: StampedRequest | undefined;
     try {
       const parsed: unknown = JSON.parse(line);
       if (!isAgentRequest(parsed)) throw new CliError('Unknown request.', EXIT.usage);
+      if (parsed.build !== undefined && parsed.build !== options.build) {
+        socket.end(`${JSON.stringify(staleResponse)}\n`);
+        return;
+      }
       request = parsed;
       host.touch();
       deadline = Math.max(deadline, host.now() + idleMs);

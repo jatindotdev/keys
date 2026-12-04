@@ -24,6 +24,7 @@ import { SoftwareEnclave } from './software-enclave';
  */
 
 export const URL_BASE = 'https://keys.test';
+export const TEST_BUILD = 'test-build';
 
 /** Just enough of R2 for the API: create-only puts, list, get, delete. */
 export function memoryBucket() {
@@ -135,6 +136,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
 
   const ctx: Context = {
     agentMode: false,
+    build: TEST_BUILD,
     paths: p,
     enclave,
     fetcher,
@@ -147,7 +149,16 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
         host,
       );
       await session.unlockWithSlot(() => Promise.resolve(identity));
-      agents.push(await startAgent({ socketPath: p.socket, session, host, clipboard, idleMs }));
+      agents.push(
+        await startAgent({
+          socketPath: p.socket,
+          build: ctx.build,
+          session,
+          host,
+          clipboard,
+          idleMs,
+        }),
+      );
     },
     warn: (m) => (output.err += `${m}\n`),
     say: (m) => (output.err += `${m}\n`),

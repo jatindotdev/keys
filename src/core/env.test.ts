@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ENV_OFF,
   envNames,
   envPlan,
   exportDotenv,
@@ -129,6 +130,36 @@ describe('envNames', () => {
     expect(plan.warnings.some((w) => w.includes('both set SMTP_HOST'))).toBe(true);
   });
 
+  it('never exports a field or file whose own entry is off, even by default, and warns nothing', () => {
+    const oauth = version({
+      kind: 'oauth-client',
+      name: 'Google sign in',
+      fields: { client_id: 'id', client_secret: 's' },
+      env: { client_secret: ENV_OFF, client_id: 'GOOGLE_CLIENT_ID' },
+    });
+    expect(envPlan(oauth)).toEqual({
+      names: [{ field: 'client_id', name: 'GOOGLE_CLIENT_ID' }],
+      warnings: [],
+    });
+    const aws = version({
+      kind: 'access-key',
+      name: 'R2',
+      fields: { access_key_id: 'a', secret_access_key: 's', region: 'auto' },
+      env: { region: ENV_OFF },
+    });
+    expect(envNames(aws).map((n) => n.name)).toEqual([
+      'AWS_SECRET_ACCESS_KEY',
+      'AWS_ACCESS_KEY_ID',
+    ]);
+    const k = version({
+      kind: 'kubeconfig',
+      name: 'Cluster',
+      files: { config: file },
+      env: { '@file:config': ENV_OFF },
+    });
+    expect(envPlan(k)).toEqual({ names: [], warnings: [] });
+  });
+
   it('upper-snakes names', () => {
     expect(upperSnake('Stripe live')).toBe('STRIPE_LIVE');
     expect(upperSnake('9 lives')).toBe('_9_LIVES');
@@ -200,6 +231,20 @@ describe('exportDotenv', () => {
       'Main db and Other db both set DATABASE_URL. Kept Main db.',
       'Cluster: KUBECONFIG points at a file, so it isn’t in the .env export.',
     ]);
+  });
+
+  it('leaves out a field whose export is off', () => {
+    const v = version({
+      kind: 'oauth-client',
+      name: 'App',
+      fields: { client_id: 'id', client_secret: 's' },
+      env: { client_id: 'APP_CLIENT_ID', client_secret: ENV_OFF },
+    });
+    expect(exportDotenv([v])).toEqual({
+      text: 'APP_CLIENT_ID=id\n',
+      entries: [{ key: 'APP_CLIENT_ID', value: 'id' }],
+      warnings: [],
+    });
   });
 });
 

@@ -2,6 +2,7 @@ import { Clock01Icon, GitCompareIcon } from '@hugeicons/core-free-icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
+import { ENV_OFF, FILE_ENV_PREFIX } from '@/core/env';
 import { kind, kindLabel, ENVIRONMENT_LABELS } from '@/core/kinds';
 import { appendVersion, currentVersion, heads } from '@/core/merge';
 import type { Credential, CredentialVersion, VaultDoc } from '@/core/model';
@@ -511,7 +512,11 @@ function Compare({
       render: (v) =>
         Object.keys(v.env).length ? (
           <span className="value text-callout text-primary [overflow-wrap:anywhere]">
-            {Object.values(v.env).join(', ')}
+            {Object.entries(v.env)
+              .map(([key, name]) =>
+                name === ENV_OFF ? `${key.replace(FILE_ENV_PREFIX, '')} not exported` : name,
+              )
+              .join(', ')}
           </span>
         ) : (
           <None />

@@ -29,6 +29,13 @@ export type AgentRequest =
   | { op: 'edit'; edit: Edit }
   | { op: 'lock' };
 
+/**
+ * A request as the client sends it: stamped with the client's build (`runningBuild`). An
+ * agent from another build refuses it with `stale` before doing anything, since the two
+ * may not agree on what a request means.
+ */
+export type StampedRequest = AgentRequest & { build?: string };
+
 export interface AgentStatus {
   version?: number;
   savedAt?: string;
@@ -55,7 +62,7 @@ export type AgentResult =
 
 export type AgentResponse =
   | { ok: true; result: AgentResult; syncError?: string }
-  | { ok: false; message: string; code: ExitCode };
+  | { ok: false; message: string; code: ExitCode; stale?: true };
 
 const OPS: ReadonlySet<string> = new Set([
   'status',
@@ -72,7 +79,7 @@ const OPS: ReadonlySet<string> = new Set([
 ]);
 
 /** A shape check: requests come only from the CLI itself, through the private socket. */
-export function isAgentRequest(value: unknown): value is AgentRequest {
+export function isAgentRequest(value: unknown): value is StampedRequest {
   return (
     typeof value === 'object' &&
     value !== null &&

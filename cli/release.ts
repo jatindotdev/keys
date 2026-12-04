@@ -68,6 +68,14 @@ export async function installedBuild(dir: string): Promise<BuildInfo | undefined
   }
 }
 
+/** The build a repo copy (no `version.json`) stamps on agent requests. */
+export const REPO_BUILD = 'repo';
+
+/** The running bundle's build: its commit, or `REPO_BUILD`. Agent and client compare it. */
+export async function runningBuild(dir: string): Promise<string> {
+  return (await installedBuild(dir))?.commit ?? REPO_BUILD;
+}
+
 export function shortSha(commit: string): string {
   return commit.slice(0, SHORT_SHA);
 }

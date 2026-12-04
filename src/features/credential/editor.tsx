@@ -16,7 +16,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { envNames, FILE_ENV_PREFIX, isValidEnvName, parseDotenv } from '@/core/env';
+import { ENV_OFF, envNames, FILE_ENV_PREFIX, isValidEnvName, parseDotenv } from '@/core/env';
 import type { ExpiryResult } from '@/core/expiry';
 import {
   changeKindFields,
@@ -216,8 +216,12 @@ function buildVersion(
 ): VersionContent {
   const keys = new Set(envKeys(draft, def).map((k) => k.key));
   const env: Record<string, string> = {};
-  for (const [key, name] of Object.entries(draft.env))
-    if (name.trim() && keys.has(key)) env[key] = name.trim();
+  for (const [key, name] of Object.entries(draft.env)) {
+    if (!keys.has(key)) continue;
+    // An off entry (set by the CLI) is kept until its input is edited.
+    if (name === ENV_OFF) env[key] = ENV_OFF;
+    else if (name.trim()) env[key] = name.trim();
+  }
   const out: VersionContent = {
     kind: draft.kind,
     name: draft.name.trim(),
@@ -1615,10 +1619,16 @@ function EnvField({
               <div className="flex flex-col gap-1">
                 <TextInput
                   value={draft.env[key] ?? ''}
-                  onChange={(event) =>
-                    update({ env: { ...draft.env, [key]: event.currentTarget.value } })
+                  onChange={(event) => {
+                    const { [key]: _old, ...rest } = draft.env;
+                    const typed = event.currentTarget.value;
+                    update({ env: typed ? { ...rest, [key]: typed } : rest });
+                  }}
+                  placeholder={
+                    draft.env[key] === ENV_OFF
+                      ? 'Not exported'
+                      : (defaults.get(key) ?? 'Not exported')
                   }
-                  placeholder={defaults.get(key) ?? 'Not exported'}
                   aria-label={`Env name for ${label}`}
                   aria-invalid={error ? true : undefined}
                   autoComplete="off"

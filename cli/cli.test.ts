@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,7 +14,7 @@ import { isCliSlotFile } from '@/vault/slots';
 import { slotKey } from '../shared/objects';
 import { EXIT } from './errors';
 import { main } from './main';
-import { URL_BASE, world } from './test/harness';
+import { TEST_BUILD, URL_BASE, world } from './test/harness';
 
 const TOKEN = 'client-id.access\nclient-secret-value\n';
 const STRIPE = 'sk_test_51NcCLIexample000000000000';
@@ -448,6 +449,47 @@ describe('tidying', () => {
     expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(3);
   });
 
+  it('turns a field’s or file’s export off with --off; show and env leave it out', async () => {
+    const w = await loggedIn();
+    const off = await run(w, 'env-name', 'Stripe', 'value', '--off');
+    expect(off.code, off.err).toBe(EXIT.ok);
+    expect(off.err).toContain('Stripe’s Token isn’t exported now.');
+    expect((await webCredential(w, 'Stripe')).version?.env).toEqual({ value: '' });
+    expect((await run(w, 'env-name', 'Stripe', 'value', '--off')).err).toContain(
+      'already isn’t exported',
+    );
+    expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(2);
+
+    const text = await run(w, 'show', 'Stripe');
+    expect(text.out).toMatch(/value\s+Token\s+set\s+secret\s+off \(own\)/);
+    const json: unknown = JSON.parse((await run(w, 'show', 'Stripe', '--json')).out);
+    expect(json).toMatchObject({
+      fields: expect.arrayContaining([
+        expect.objectContaining({
+          key: 'value',
+          env: { name: '', source: 'own', exported: false, off: true },
+        }),
+      ]),
+      envWarnings: [],
+    });
+    const env = await run(w, 'env', '--tag', 'Splito');
+    expect(env.out).not.toContain('STRIPE');
+    expect(env.out).toContain('DATABASE_URL=');
+
+    const cleared = await run(w, 'env-name', 'Stripe', 'value', '--clear');
+    expect(cleared.err).toContain('It now uses the default, STRIPE.');
+    expect((await run(w, 'env-name', 'Stripe', 'value', '--off', '--clear')).code).toBe(EXIT.usage);
+    expect((await run(w, 'env-name', 'Stripe', 'value', 'X', '--off')).code).toBe(EXIT.usage);
+    expect((await run(w, 'env-name', 'Stripe', 'value', '')).code).toBe(EXIT.usage);
+
+    await withAppleKey(w);
+    const file = await run(w, 'env-name', 'Apple Key', '--file', 'authkey_abc.p8', '--off');
+    expect(file.code, file.err).toBe(EXIT.ok);
+    expect((await webCredential(w, 'Apple Key')).version?.env).toEqual({
+      '@file:AuthKey_ABC.p8': '',
+    });
+  });
+
   it('sets a file’s env name with --file, and works in agent mode', async () => {
     const w = await loggedIn();
     await withAppleKey(w);
@@ -582,6 +624,52 @@ describe('the session agent', () => {
     expect(w.enclave.prompts).toBe(2);
     await run(w, 'get', 'Database', 'url');
     expect(w.enclave.prompts).toBe(2);
+  });
+
+  it('locks an agent from another build before it acts, then retries once after a new unlock', async () => {
+    const w = await loggedIn();
+    await run(w, 'lock');
+    // An agent started by the old build, then the CLI is updated under it.
+    w.ctx.build = 'old-build';
+    expect((await run(w, 'tags')).code).toBe(EXIT.ok);
+    expect(w.enclave.prompts).toBe(2);
+    w.ctx.build = TEST_BUILD;
+    const off = await run(w, 'env-name', 'Stripe', 'value', '--off');
+    expect(off.code, off.err).toBe(EXIT.ok);
+    expect(off.err).toContain('Keys was running an older build. Locked it');
+    expect(w.enclave.prompts).toBe(3);
+    // The stale agent saved nothing: one new version, from the new agent.
+    expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(2);
+    expect((await run(w, 'tags')).err).not.toContain('older build');
+    expect(w.enclave.prompts).toBe(3);
+  });
+
+  it('treats an older agent’s Unknown request. as stale', async () => {
+    const w = await loggedIn();
+    await run(w, 'lock');
+    const old = createServer((socket) => {
+      socket.once('data', (chunk) => {
+        const isLock = String(chunk).includes('"op":"lock"');
+        const reply = isLock
+          ? { ok: true, result: { op: 'lock' } }
+          : { ok: false, message: 'Unknown request.', code: EXIT.usage };
+        socket.end(`${JSON.stringify(reply)}\n`);
+        if (isLock) old.close();
+      });
+    });
+    await new Promise<void>((resolve) => old.listen(w.paths.socket, resolve));
+    const show = await run(w, 'show', 'Stripe');
+    expect(show.code, show.err).toBe(EXIT.ok);
+    expect(show.err).toContain('older build');
+    expect(show.out).toContain('Stripe');
+  });
+
+  it('after an update, locks a running agent and says so; silent when none runs', async () => {
+    const w = await loggedIn();
+    const first = await run(w, '__after-update');
+    expect(first.err).toBe('Locked, so the new build unlocks next time.\n');
+    expect((await run(w, 'status')).err).toContain('Locked.');
+    expect((await run(w, '__after-update')).err).toBe('');
   });
 
   it('stops by itself once idle', async () => {

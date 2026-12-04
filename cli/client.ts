@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { stat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { ApiRequestError, OfflineError } from '@/vault/storage';
 
@@ -15,6 +17,7 @@ import {
   type AgentResponse,
   type AgentResult,
   isAgentResponse,
+  type StampedRequest,
 } from './protocol';
 import { remoteStorage } from './remote';
 
@@ -22,9 +25,16 @@ import { remoteStorage } from './remote';
 const AGENT_START_TIMEOUT_MS = 30_000;
 /** argv[2] that makes the bundle run as the agent (`main.ts`). */
 export const AGENT_ARG = '__agent';
+/** argv[2] `install.sh` runs on the new build after an update (`main.ts`). */
+export const AFTER_UPDATE_ARG = '__after-update';
+/** How long `lockAgent` waits for a locked agent to remove its socket. */
+const LOCK_WAIT_MS = 2000;
+const LOCK_POLL_MS = 20;
+/** What an agent from before build stamps answers for an op it doesn't know. */
+const UNKNOWN_REQUEST = 'Unknown request.';
 
 /** Sends one request to a running agent; undefined when none is running. */
-export function ask(socketPath: string, req: AgentRequest): Promise<AgentResponse | undefined> {
+export function ask(socketPath: string, req: StampedRequest): Promise<AgentResponse | undefined> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketPath);
     let buffer = '';
@@ -94,6 +104,8 @@ export function processLauncher(script: string): AgentLauncher {
 
 export interface ClientContext {
   paths: Paths;
+  /** This CLI's build (`runningBuild`), stamped on every request. */
+  build: string;
   enclave: Enclave;
   launch: AgentLauncher;
   /** Replaces `fetch` (tests reach the Worker in process). */
@@ -152,12 +164,45 @@ export async function unlock(ctx: ClientContext): Promise<void> {
   await ctx.launch(identity);
 }
 
-/** Sends a request, unlocking first when no agent is running. */
+/**
+ * Locks a running agent, as `keys lock` does, and waits until its socket is
+ * gone so a new agent can take the path. False when none was running.
+ */
+export async function lockAgent(socketPath: string): Promise<boolean> {
+  if (!(await ask(socketPath, { op: 'lock' }))) return false;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  while (Date.now() < deadline) {
+    try {
+      await stat(socketPath);
+    } catch {
+      return true;
+    }
+    await sleep(LOCK_POLL_MS);
+  }
+  return true;
+}
+
+/** An agent from another build: it refused the request, or doesn't know the op (an older one). */
+function isStale(response: AgentResponse): boolean {
+  return !response.ok && (response.stale === true || response.message === UNKNOWN_REQUEST);
+}
+
+/**
+ * Sends a request, unlocking first when no agent is running. An agent from
+ * another build (left running by `keys update`) does nothing with it: it is
+ * locked, and the request is sent once more after a new unlock.
+ */
 export async function request(ctx: ClientContext, req: AgentRequest): Promise<AgentResult> {
-  let response = await ask(ctx.paths.socket, req);
+  const stamped: StampedRequest = { ...req, build: ctx.build };
+  let response = await ask(ctx.paths.socket, stamped);
+  if (response && isStale(response)) {
+    await lockAgent(ctx.paths.socket);
+    ctx.warn('Keys was running an older build. Locked it, so this unlocks the new one.');
+    response = undefined;
+  }
   if (!response) {
     await unlock(ctx);
-    response = await ask(ctx.paths.socket, req);
+    response = await ask(ctx.paths.socket, stamped);
   }
   if (!response) throw new CliError('The Keys agent didn’t answer. Run the command again.');
   if (!response.ok) throw new CliError(response.message, response.code);

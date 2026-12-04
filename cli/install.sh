@@ -86,6 +86,8 @@ elif [ "$old" = "$new" ]; then
   echo "keys $new is already the newest."
 else
   echo "Updated keys $old → $new."
+  # An unlock agent still running is the old build: lock it (as keys lock does).
+  node "$DIR/keys.mjs" __after-update || true
 fi
 
 case ":$PATH:" in

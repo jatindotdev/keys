@@ -2,12 +2,21 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
-import { toDotenv } from '@/core/env';
+import { ENV_OFF, toDotenv } from '@/core/env';
 import { DEFAULT_PASSWORD_OPTIONS, generatePassword, type PasswordOptions } from '@/core/password';
 
 import { startAgent } from './agent';
 import { AGENT_REFUSAL, isAgentEnv, sha256Hex } from './agent-mode';
-import { AGENT_ARG, ask, type ClientContext, explain, processLauncher, request } from './client';
+import {
+  AFTER_UPDATE_ARG,
+  AGENT_ARG,
+  ask,
+  type ClientContext,
+  explain,
+  lockAgent,
+  processLauncher,
+  request,
+} from './client';
 import { macClipboard } from './clipboard';
 import { DEFAULT_URL, readAccess, readConfig, requireConfig } from './config';
 import { HelperEnclave } from './enclave';
@@ -21,6 +30,7 @@ import {
   helperPath,
   installedBuild,
   latestBuild,
+  runningBuild,
   shortSha,
   update,
   UPDATE_CHECK_TIMEOUT_MS,
@@ -54,8 +64,9 @@ const USAGE = `Usage: keys <command>
   set <name> <field>     Save a value read from stdin (--kind for a new one)
   rename <name> <new>    Rename a credential
   kind <name> <kind>     Change the kind, only if no field or file is lost
-  env-name <name> <field> <VAR>  Set the env var a field goes in (--clear
-                         for the default; --file <f> in place of the field)
+  env-name <name> <field> <VAR>  Set the env var a field goes in (--off
+                         to never export it, --clear for the default;
+                         --file <f> in place of the field)
   tag <name> <tag>...    Add tags (makes missing ones)
   untag <name> <tag>...  Remove tags
   tags                   List tags with their counts (--json)
@@ -190,9 +201,13 @@ function size(bytes: number): string {
   return `${(bytes / KIB / KIB).toFixed(1)} MB`;
 }
 
-/** An env var as `show` prints it: `NAME (own)`, `NAME (default)`, or `NAME (own, not exported)`. */
+/**
+ * An env var as `show` prints it: `NAME (own)`, `NAME (default)`,
+ * `NAME (own, not exported)`, or `off (own)` for an export turned off.
+ */
 function envText(env: EnvInfo | undefined): string {
   if (!env) return '';
+  if (env.off) return `off (${env.source})`;
   return `${env.name} (${env.source}${env.exported ? '' : ', not exported'})`;
 }
 
@@ -423,29 +438,36 @@ async function editCredential(ctx: Context, command: string, args: string[]) {
   else await edit(ctx, { type: 'kind', ref, kind: first });
 }
 
-/** `keys env-name <name> <field> <VAR>`, `--clear`, or `--file <f>` in place of the field. */
+/**
+ * `keys env-name <name> <field> <VAR>`, `--off` or `--clear` in place of the
+ * var, and `--file <f>` in place of the field.
+ */
 async function envName(ctx: Context, args: string[]) {
   const { values, positionals } = parse(args, {
     ...REF_OPTIONS,
     clear: { type: 'boolean' },
+    off: { type: 'boolean' },
     file: { type: 'string' },
   });
   const target = credentialRef(values, positionals);
   const file = str(values.file);
   const rest = target?.rest ?? [];
-  const words = (file === undefined ? 1 : 0) + (values.clear ? 0 : 1);
-  if (!target || rest.length !== words) {
+  const noVar = Boolean(values.clear) || Boolean(values.off);
+  const words = (file === undefined ? 1 : 0) + (noVar ? 0 : 1);
+  const typed = noVar ? undefined : rest.at(-1);
+  if (!target || rest.length !== words || (values.clear && values.off) || typed === '') {
     throw new CliError(
-      'Usage: keys env-name <name> <field> <VAR>, --clear in place of <VAR>, --file <f> in place of <field>',
+      'Usage: keys env-name <name> <field> <VAR>, --off or --clear in place of <VAR>, --file <f> in place of <field>',
       EXIT.usage,
     );
   }
-  const [first = '', second] = rest;
+  const [first = ''] = rest;
+  const name = values.off ? ENV_OFF : typed;
   await edit(ctx, {
     type: 'env-name',
     ref: target.ref,
     target: file === undefined ? { field: first } : { file },
-    ...(values.clear ? {} : { name: file === undefined ? (second ?? '') : first }),
+    ...(name === undefined ? {} : { name }),
   });
 }
 
@@ -589,6 +611,11 @@ async function lock(ctx: Context) {
   ctx.say(response ? 'Locked.' : 'Already locked.');
 }
 
+/** Run by `install.sh` after it replaced the build: an agent still running is the old one. */
+async function afterUpdate(ctx: Context) {
+  if (await lockAgent(ctx.paths.socket)) ctx.say('Locked, so the new build unlocks next time.');
+}
+
 async function loginCommand(ctx: Context, args: string[]) {
   const { values } = parse(args, { url: { type: 'string' }, label: { type: 'string' } }, false);
   const url = str(values.url) ?? DEFAULT_URL;
@@ -675,6 +702,9 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
       case 'logout':
         await logoutCommand(ctx);
         return EXIT.ok;
+      case AFTER_UPDATE_ARG:
+        await afterUpdate(ctx);
+        return EXIT.ok;
       case 'update':
         parse(args, {}, false);
         return await update(ctx.bundleDir, await installedBuild(ctx.bundleDir));
@@ -736,6 +766,7 @@ async function agentProcess(): Promise<void> {
     await session.unlockWithSlot(() => Promise.resolve(identity));
     await startAgent({
       socketPath: p.socket,
+      build: await runningBuild(bundleDir(import.meta.url)),
       session,
       host,
       clipboard: macClipboard,
@@ -771,9 +802,10 @@ function execCommand(command: string[], vars: Record<string, string>): Promise<n
 }
 
 /** The real context: this terminal, the Swift helper next to the bundle, the agent as a child. */
-export function nodeContext(script: string): Context {
+export function nodeContext(script: string, build: string): Context {
   const base: ClientContext = {
     paths: paths(),
+    build,
     enclave: new HelperEnclave(helperPath(process.env, import.meta.url)),
     launch: processLauncher(script),
     warn: (message) => process.stderr.write(`${message}\n`),
@@ -793,7 +825,7 @@ export function nodeContext(script: string): Context {
 }
 
 /** Commands the daily update check skips: they're about the install itself. */
-const NO_UPDATE_CHECK = new Set(['update', 'version', '--version', '-v']);
+const NO_UPDATE_CHECK = new Set(['update', AFTER_UPDATE_ARG, 'version', '--version', '-v']);
 
 /**
  * Starts the daily update check beside the command, for an installed copy
@@ -836,7 +868,7 @@ export async function cli(): Promise<void> {
     return;
   }
   const script = process.argv[1] ?? '';
-  const ctx = nodeContext(script);
+  const ctx = nodeContext(script, await runningBuild(bundleDir(import.meta.url)));
   const notice = startUpdateCheck(argv[0], ctx);
   process.exitCode = await main(argv, ctx);
   const line = await settleWithin(notice, UPDATE_CHECK_TIMEOUT_MS);
