@@ -36,7 +36,9 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 | Login           | `cli/login.ts`                            | Service token (stdin or prompts), recovery key (hidden, `/dev/tty`), Enclave key, `Session.addSlot` type `cli`, then one prompt to check the slot opens                                                                                                                                                                                 |
 | Files           | `cli/paths.ts`                            | `~/Library/Application Support/Keys/` 0700: `config.json`, `access.json`, `enclave.key`, `cache/`, `agent.sock`, all 0600. `KEYS_HOME` moves it                                                                                                                                                                                         |
 
-- **Build:** `pnpm build:cli` → `cli/dist/keys.mjs` (Vite SSR bundle, everything inlined) and `cli/dist/keys-enclave` (`xcrun swiftc`, ad-hoc signed). Install: `pnpm add -g link:$HOME/Work/personal/keys` (pnpm 11's `pnpm link` only links into a project).
+- **Install:** `gh release download cli-latest -R jatindotdev/keys -p install.sh -O - | sh` (or `sh cli/install.sh`). It downloads the rolling release `cli-latest`, checks every file against `SHA256SUMS`, installs `keys.mjs`, `keys-enclave` and `version.json` into `~/.local/share/keys-cli/` and a `keys` launcher into `~/.local/bin` (`KEYS_CLI_DIR`, `KEYS_BIN_DIR` move them). Needs `gh`, `node` and `shasum`; no build tools. `keys update` runs the release's `install.sh`.
+- **Release:** `.github/workflows/cli.yml` on pushes to main that touch the CLI's code: CLI tests and `keys.mjs` on Ubuntu; `keys-enclave` on macOS only when `cli/enclave/` changed (or by hand with "enclave"), else the published helper is kept. `cli/release.ts` holds the layout: the helper and `version.json` sit next to `keys.mjs`, and `version.json` marks an installed copy (`keys --version`). Once a day an installed `keys` asks the release for its commit (`update-check.json` in the CLI's folder) and prints "Update available: run keys update" to stderr; silent offline or without gh; `KEYS_NO_UPDATE_CHECK=1` turns it off.
+- **Repo build:** `pnpm build:cli` → `cli/dist/keys.mjs` (Vite SSR bundle, everything inlined) and `cli/dist/keys-enclave` (`xcrun swiftc`, ad-hoc signed). Run it as `node cli/dist/keys.mjs`.
 - **Tests:** `cli/*.test.ts` run the Worker app in process with a software Enclave key (`cli/test/software-enclave.ts`). `cli/test/fake-helper.ts` speaks the helper's protocol with that software key: `KEYS_ENCLAVE_HELPER=cli/test/fake-helper.ts` for an end-to-end run on a local Worker (`wrangler dev -c dist/keys/wrangler.json --var DEV_SKIP_ACCESS:1 --persist-to <dir>`; seed script in `.claude/cli-e2e/`). Never point a real setup at the fake helper.
 - **Dev Access:** with `DEV_SKIP_ACCESS=1`, a request with `cf-access-client-id` counts as a service caller.
 - **Never** run `keys login` against production or Jatin's vault from an agent. Real Touch ID can't be tested by an agent.
@@ -51,6 +53,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 | `keys set <name> <field> [--kind k] [--env e]`     | Value from stdin (or a hidden prompt)                       |
 | `keys gen [--length n] [--words n] [--no-symbols]` | `src/core/password.ts`                                      |
 | `keys lock`, `keys status`, `keys logout`          | Logout removes local files; the slot is removed in Settings |
+| `keys update`, `keys --version`                    | Installs the newest `cli-latest`; prints the build's commit |
 
 ## Rules
 
