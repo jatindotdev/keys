@@ -40,8 +40,9 @@ function passkeyFailure(cause: unknown): string {
  * The lock screen, Arca's `LockedView` on the web. One centred column: the app icon with the
  * passkey badge, "Keys is locked", one line of context, then fixed slots (the passkey button
  * or the recovery key field, one status line, one quiet action), so nothing moves between
- * states. WebAuthn needs a user gesture, so nothing starts on its own; Enter on the page
- * counts as one.
+ * states. The passkey prompt opens by itself once per lock, as Arca's Touch ID listened
+ * straight away (see `useAutoPrompt`); the button, and Enter on the page, stay as the way to
+ * ask again.
  *
  * `leaving` plays the opening once the vault is unlocked (`Gate` keeps this screen over the
  * vault for it): the icon settles, the column fades, and the screen lets every click and key
@@ -66,7 +67,7 @@ export function Unlock({
   const recoveryInput = useRef<HTMLInputElement>(null);
   const passkeyButton = useRef<HTMLButtonElement>(null);
 
-  async function run(action: () => Promise<void>, failure: (cause: unknown) => string) {
+  async function run(action: () => Promise<void>, failure: (cause: unknown) => string | undefined) {
     setBusy(true);
     setError(undefined);
     try {
@@ -82,6 +83,40 @@ export function Unlock({
     if (busy || leaving) return;
     void run(() => session.unlockWithPasskey(), passkeyFailure);
   }
+
+  /**
+   * The automatic prompt. A closed or refused prompt says nothing: the person may have
+   * dismissed it on purpose, or the browser (Safari) may not allow a prompt without a click.
+   * Either way the button is there. Any other failure shows, as for a click.
+   */
+  function autoUnlockWithPasskey() {
+    if (busy || leaving) return;
+    void run(
+      () => session.unlockWithPasskey(),
+      (cause) => (cause instanceof PasskeyCancelledError ? undefined : passkeyFailure(cause)),
+    );
+  }
+
+  // Once per lock: on a fresh open, or when a tab that locked while away comes back into
+  // view. Only when the page is visible and focused, so a background or restored tab never
+  // prompts; never again after a dismissal until the person asks with the button.
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (passkeys === 0 || mode !== 'passkey' || leaving) return undefined;
+    function attempt() {
+      if (autoTried.current) return;
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+      autoTried.current = true;
+      autoUnlockWithPasskey();
+    }
+    attempt();
+    window.addEventListener('focus', attempt);
+    document.addEventListener('visibilitychange', attempt);
+    return () => {
+      window.removeEventListener('focus', attempt);
+      document.removeEventListener('visibilitychange', attempt);
+    };
+  });
 
   function unlockWithRecovery() {
     const key = completeKey(recoveryKey);
