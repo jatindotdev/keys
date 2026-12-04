@@ -104,7 +104,7 @@ Recorded as `studio/design/language.md` "Staying inside the language" asks: the 
 
 ## Live setup
 
-- **GitHub:** `jatindotdev/keys` (private), studio repo defaults applied. Push only when Jatin says.
+- **GitHub:** `jatindotdev/keys` (public since 2026-12-05; no license file), studio repo defaults applied. Push only when Jatin says.
 - **Cloudflare (2026-12-04):** Worker `keys` on `keys.jatinkumar.dev`, R2 bucket `keys-vault`, Access team `niduslabs.cloudflareaccess.com`. `ACCESS_AUD` is the studio's shared Access application (with the dashboard and artifacts), which lists `keys.jatinkumar.dev` among its hostnames.
 - **Create-only writes** are proven on real R2: 15 rounds of 10 racing clients, exactly one winner each (`.claude/race/`).
 - **Still Jatin's:** Access changes (wrangler's login can't manage Access), making real passkeys, and importing real credentials. Steps: `docs/deploy.md`.
