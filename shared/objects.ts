@@ -5,12 +5,13 @@
  * - `vault/<n>.age`: the whole vault document, version n (8 digits, zero padded so
  *   names sort by number). The highest n is current. Older ones are kept forever.
  * - `files/<id>.age`: one attached file.
- * - `keys/<slotId>.age`: the vault key, wrapped for one passkey.
+ * - `keys/<slotId>.age`: the vault key, wrapped for one unlock slot: a
+ *   passkey, or the CLI's Secure Enclave key on one Mac.
  * - `keys/recovery.age`: the vault key, wrapped with the recovery key (age's
  *   scrypt passphrase mode), so the `age` tool alone can open it.
  *
  * The Worker creates objects and never overwrites them. The one exception is
- * deleting a passkey slot, so a removed passkey stops working; the recovery slot
+ * deleting an unlock slot, so a removed passkey or CLI stops working; the recovery slot
  * and everything else can't be deleted through the API.
  */
 
@@ -52,7 +53,7 @@ export function isWritableKey(key: string): boolean {
   return VAULT_RE.test(key) || FILE_RE.test(key) || SLOT_RE.test(key) || key === RECOVERY_KEY;
 }
 
-/** Whether the API may delete this object: passkey slots only. */
+/** Whether the API may delete this object: unlock slots (passkeys and CLIs) only. */
 export function isDeletableKey(key: string): boolean {
   return SLOT_RE.test(key);
 }

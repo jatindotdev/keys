@@ -7,7 +7,7 @@ import {
   MAX_OBJECT_BYTES,
   type ObjectInfo,
 } from '../shared/objects';
-import { type AccessConfig, hasAccess } from './access';
+import { type AccessConfig, accessCaller, type Caller } from './access';
 
 export interface Bindings extends AccessConfig {
   VAULT: R2Bucket;
@@ -23,13 +23,19 @@ function fail(error: ApiError) {
 
 /**
  * The storage API. It only ever sees ciphertext. It lists, reads and creates
- * objects, never overwrites one, and deletes only passkey slots
+ * objects, never overwrites one, and deletes only unlock slots
  * (`shared/objects.ts`).
  */
-export const app = new Hono<{ Bindings: Bindings }>();
+export const app = new Hono<{ Bindings: Bindings; Variables: { caller: Caller } }>();
 
+/**
+ * Every route needs a caller Access let in: a signed-in person or a service token
+ * (the CLI). Both may do everything, deletes included.
+ */
 app.use('*', async (c, next) => {
-  if (!(await hasAccess(c.req.raw, c.env))) return c.json(fail('unauthorized'), 401);
+  const caller = await accessCaller(c.req.raw, c.env);
+  if (!caller) return c.json(fail('unauthorized'), 401);
+  c.set('caller', caller);
   return next();
 });
 

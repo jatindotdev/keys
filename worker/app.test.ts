@@ -98,6 +98,35 @@ describe('storage API', () => {
     expect(objects.map((o) => o.key)).toEqual([vaultKey(1), vaultKey(2)]);
   });
 
+  it('lets a person and a service token do everything, deletes included', async () => {
+    const callers: Record<string, string>[] = [{}, { 'cf-access-client-id': 'cli.access' }];
+    for (const headers of callers) {
+      const { bucket, store } = fakeBucket();
+      const bindings = env(bucket);
+      const body = 'slot';
+      const created = await app.request(
+        `/api/objects/${slotKey(ID)}`,
+        { method: 'PUT', body, headers: { ...headers, 'content-length': String(body.length) } },
+        bindings,
+      );
+      expect(created.status).toBe(201);
+      expect((await app.request('/api/objects?prefix=keys/', { headers }, bindings)).status).toBe(
+        200,
+      );
+      expect((await app.request(`/api/objects/${slotKey(ID)}`, { headers }, bindings)).status).toBe(
+        200,
+      );
+      expect((await app.request('/', { headers }, bindings)).status).toBe(200);
+      const deleted = await app.request(
+        `/api/objects/${slotKey(ID)}`,
+        { method: 'DELETE', headers },
+        bindings,
+      );
+      expect(deleted.status).toBe(204);
+      expect(store.has(slotKey(ID))).toBe(false);
+    }
+  });
+
   it('refuses everything without Access, pages included', async () => {
     const { bucket } = fakeBucket();
     const bindings = env(bucket, {
