@@ -299,6 +299,8 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
   );
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** A failed save is shown in the sheet, beside Save, where the person is looking. */
+  const [saveError, setSaveError] = useState<string>();
   const [uploading, setUploading] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
@@ -363,6 +365,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
     const content = buildVersion(draft, def, read, base);
     const id = request.mode === 'edit' ? request.id : newId();
     setSaving(true);
+    setSaveError(undefined);
     try {
       await session.save((doc) => {
         let credential = doc.credentials[id];
@@ -378,7 +381,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
         toast.success(`${content.name} added`);
       }
     } catch {
-      toast.error('Couldn’t save. Check your connection and try again.');
+      setSaveError('Couldn’t save. Check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -397,6 +400,11 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
       footer={
         draft ? (
           <>
+            {saveError && (
+              <p role="alert" className="text-callout text-danger md:mr-auto md:self-center">
+                {saveError}
+              </p>
+            )}
             <Button onClick={requestClose}>Cancel</Button>
             <Button
               variant="primary"
@@ -1291,6 +1299,8 @@ function FilesField({
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState<string[]>([]);
+  /** Files that couldn't be stored, named in the group rather than in a toast over the sheet. */
+  const [failed, setFailed] = useState<string[]>([]);
   const files = Object.entries(draft.files);
 
   async function add(list: FileList | null) {
@@ -1299,6 +1309,7 @@ function FilesField({
 
   async function addOne(file: File) {
     onUpload(1);
+    setFailed((f) => f.filter((name) => name !== file.name));
     setBusy((b) => [...b, file.name]);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1318,7 +1329,7 @@ function FilesField({
             : d.fields,
       }));
     } catch {
-      toast.error(`Couldn’t add ${file.name}. Try again.`);
+      setFailed((f) => [...f, file.name]);
     } finally {
       onUpload(-1);
       setBusy((b) => b.filter((name) => name !== file.name));
@@ -1327,6 +1338,11 @@ function FilesField({
 
   return (
     <Group title="Files">
+      {failed.length > 0 && (
+        <p role="alert" className="text-callout text-danger">
+          Couldn’t add {failed.join(', ')}. Try again.
+        </p>
+      )}
       {files.length > 0 && (
         <ul className="flex flex-col divide-y divide-hairline rounded-card bg-card">
           {files.map(([name, file]) => (
