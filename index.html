@@ -13,8 +13,10 @@
     <meta name="apple-mobile-web-app-title" content="Keys" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="referrer" content="no-referrer" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/icon-maskable.svg" />
+    <!-- The tab gets the simplified drawing: the full seal turns to mush at 16 px. -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- iOS ignores SVG here and applies its own mask, so a full-bleed PNG. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!--
       The first paint, before the stylesheet arrives, is already the page ground
       (surfaceBaseSolid, as in the theme-color tags above), so a cold load never
@@ -45,6 +47,7 @@
       crossorigin
     />
     <link rel="preload" href="/icon.svg" as="image" type="image/svg+xml" />
+    <link rel="preload" href="/favicon.svg" as="image" type="image/svg+xml" />
     <title>Keys</title>
   </head>
   <body>

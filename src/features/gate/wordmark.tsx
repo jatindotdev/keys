@@ -9,7 +9,8 @@ export function Wordmark({ className }: { className?: string }) {
         className,
       )}
     >
-      <img src="/icon.svg" alt="" className="size-7 rounded-sm" />
+      {/* The simplified drawing: the full seal loses its keyhole this small. */}
+      <img src="/favicon.svg" alt="" className="size-7" />
       Keys
     </span>
   );
