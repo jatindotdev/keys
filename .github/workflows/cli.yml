@@ -36,7 +36,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: 24
+  # The Node the Mac runs the CLI with.
+  NODE_VERSION: 26
   TAG: cli-latest
 
 jobs:
