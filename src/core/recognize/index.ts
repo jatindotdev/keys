@@ -10,8 +10,11 @@ import { envPlan, parseDotenv } from '../env';
  * keystores, Google service account and OAuth client JSON, the Google sign-in plist for iOS, and
  * single-line values (`otpauth://` seeds, database URLs, else tokens with the provider found by
  * prefix, Gitleaks rule or name). Anything else is a plain file. After that, `X_ACCESS_KEY_ID` and
- * `X_SECRET_ACCESS_KEY` token files join into one access key pair, and a lone PEM key joins the
- * certificate with the same name beside it.
+ * `X_SECRET_ACCESS_KEY` token files join into one access key pair; certificate files in one folder
+ * that share a certificate, or are named `cert`, `chain` and `fullchain`, join into one; and a PEM
+ * private key joins the certificate whose public key it matches (`key-match.ts`). A key that can't
+ * be read (encrypted) joins only by name: `site.key` with `site.crt`, `privkey.pem` with
+ * `cert.pem`. A key left alone is a plain file, or a `signing-key` when its name says JWT or sign.
  *
  * Questions are what a file can't say about itself. Answer them with `answerQuestion`:
  *
@@ -26,6 +29,7 @@ import {
   bytesToHex,
   contains,
   parseJsonObject,
+  pemBlocks,
   pemBodyEndingWith,
   stringProp,
   utf8,
@@ -41,6 +45,7 @@ import {
   type Suggestion,
 } from '../providers';
 import { certificateDomains, humanize, parseOtpauth, plistString, shortClient } from './formats';
+import { certificatePublicIds, privateKeyPublicId } from './key-match';
 
 export interface DroppedFile {
   /** The file's name, or its path relative to a dropped folder (`certs/site.pem`). */
@@ -140,7 +145,13 @@ const P256_OID = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 /** Apple key ids, read from `AuthKey_<id>.p8`, are ten characters. */
 const APPLE_KEY_ID_LENGTH = 10;
 const APPLE_KEY_PREFIX = 'AuthKey_';
-const PEM_KEY_NOTE = 'PEM private key';
+/** Let's Encrypt's certificate file stems: in one folder, they hold one certificate. */
+const CERT_BUNDLE_STEMS = new Set(['cert', 'chain', 'fullchain']);
+/** Let's Encrypt's key file stem, which goes with those. */
+const KEY_BUNDLE_STEM = 'privkey';
+/** A lone PEM key named like this is kept as a signing key. */
+const SIGNING_KEY_NAME = /jwt|sign/i;
+const LONE_KEY_NAME = 'Private key';
 const DATABASE_SCHEMES = [
   'postgres://',
   'postgresql://',
@@ -240,6 +251,8 @@ interface Context {
   consumed: Set<string>;
   /** Attached files per candidate id, kept out of the fingerprint. */
   attached: Map<string, Set<string>>;
+  /** Lone PEM private key candidates and their text, for pairing with certificates. */
+  pemKeys: Map<Candidate, string>;
 }
 
 function attach(ctx: Context, c: Candidate, path: string): void {
@@ -369,8 +382,8 @@ async function recognizeOne(
       }
       c.questions.push(QUESTIONS.applePurpose);
     } else {
-      c.kind = 'signing-key';
-      c.note = PEM_KEY_NOTE;
+      loneKey(c, p);
+      if (text) ctx.pemKeys.set(c, text);
     }
     return void push();
   }
@@ -546,26 +559,148 @@ function pairAccessKeys(report: RecognizeReport): void {
   report.candidates = report.candidates.filter((c) => !remove.has(c));
 }
 
-/** Joins `name.key` (a lone PEM private key) into the certificate `name.crt` or `name.pem` beside it. */
-function pairCertificatesWithKeys(report: RecognizeReport): void {
-  const where = (c: Candidate) => {
+const loneKeyName = (p: PathParts) => `${LONE_KEY_NAME} ${p.fileName}`;
+
+/** A PEM private key with no certificate: a plain file, or a signing key when its name says so. */
+function loneKey(c: Candidate, p: PathParts): void {
+  c.name = loneKeyName(p);
+  if (SIGNING_KEY_NAME.test(p.stem)) {
+    c.kind = 'signing-key';
+    c.note = 'PEM private key, named like a signing key';
+  } else {
+    c.kind = 'generic.file';
+    c.note = 'PEM private key with no matching certificate';
+  }
+}
+
+const textAt = (ctx: Context, path: string) => utf8(ctx.byPath.get(path) ?? new Uint8Array()) ?? '';
+const stemOf = (path: string) => parts(path).stem.toLowerCase();
+
+interface CertFile {
+  c: Candidate;
+  folder: string;
+  stem: string;
+  /** Each certificate in the file, as hex DER, in order. */
+  ders: string[];
+}
+
+/** The file to name a joined certificate after: not one whose first certificate is another's chain. */
+function primaryOf(group: CertFile[]): CertFile {
+  const rank = (f: CertFile) =>
+    Number(group.some((o) => o !== f && o.ders.indexOf(f.ders[0] ?? '') > 0)) +
+    Number(f.stem === 'chain');
+  return group.reduce((best, f) => (rank(f) < rank(best) ? f : best));
+}
+
+/**
+ * Joins certificate files in one folder that hold one certificate: they share a certificate
+ * (`cert.pem` is the start of `fullchain.pem`), or they're Let's Encrypt's `cert`, `chain` and
+ * `fullchain`. The date is read again across all of them.
+ */
+async function joinCertificateFiles(report: RecognizeReport, ctx: Context): Promise<void> {
+  let groups: CertFile[][] = [];
+  for (const c of report.candidates) {
+    if (c.kind !== 'tls.certificate') continue;
     const p = parts(c.source);
-    return `${p.folder}/${p.stem}`;
-  };
+    const f: CertFile = {
+      c,
+      folder: p.folder,
+      stem: p.stem.toLowerCase(),
+      ders: pemBlocks(textAt(ctx, c.source), 'CERTIFICATE').map(bytesToHex),
+    };
+    const belongs = (o: CertFile) =>
+      o.folder === f.folder &&
+      ((CERT_BUNDLE_STEMS.has(o.stem) && CERT_BUNDLE_STEMS.has(f.stem)) ||
+        o.ders.some((d) => f.ders.includes(d)));
+    const joined = groups.filter((g) => g.some(belongs));
+    groups = [...groups.filter((g) => !joined.includes(g)), [...joined.flat(), f]];
+  }
   const remove = new Set<Candidate>();
-  for (const cert of report.candidates) {
-    if (cert.kind !== 'tls.certificate' || cert.note.includes('private key')) continue;
-    const key = report.candidates.find(
-      (k) =>
-        k.kind === 'signing-key' &&
-        k.note === PEM_KEY_NOTE &&
-        !remove.has(k) &&
-        where(k) === where(cert),
-    );
-    if (!key) continue;
+  await Promise.all(
+    groups
+      .filter((g) => g.length > 1)
+      .map(async (group) => {
+        const { c } = primaryOf(group);
+        for (const { c: other } of group) {
+          if (other === c) continue;
+          Object.assign(c.files, other.files);
+          c.sources.push(...other.sources);
+          remove.add(other);
+        }
+        c.note = group.some((f) => f.c.note.includes('private key'))
+          ? 'certificate, chain and private key'
+          : `certificate and chain, from ${group.length} files`;
+        await fillExpiry(c);
+      }),
+  );
+  report.candidates = report.candidates.filter((c) => !remove.has(c));
+}
+
+/** The key's name says it goes with the certificate: `site.key` and `site.crt`, `privkey.pem` and `cert.pem`. */
+function namedForCertificate(cert: Candidate, keyPath: string): boolean {
+  const key = parts(keyPath);
+  const stem = key.stem.toLowerCase();
+  return cert.sources.some(
+    (s) =>
+      parts(s).folder === key.folder &&
+      (stemOf(s) === stem || (stem === KEY_BUNDLE_STEM && CERT_BUNDLE_STEMS.has(stemOf(s)))),
+  );
+}
+
+/**
+ * Joins each lone PEM private key into the certificate whose public key it matches, preferring
+ * one in the same folder and with a matching name. A key that can't be read joins only by name;
+ * a key that reads but matches nothing is never joined.
+ */
+async function pairCertificatesWithKeys(report: RecognizeReport, ctx: Context): Promise<void> {
+  const certs = report.candidates.filter(
+    (c) => c.kind === 'tls.certificate' && !c.note.includes('private key'),
+  );
+  if (!certs.length || !ctx.pemKeys.size) return;
+  const certIds = new Map(
+    await Promise.all(
+      certs.map(
+        async (c) =>
+          [
+            c,
+            new Set(
+              (
+                await Promise.all(c.sources.map((s) => certificatePublicIds(textAt(ctx, s))))
+              ).flat(),
+            ),
+          ] as const,
+      ),
+    ),
+  );
+  const keys = await Promise.all(
+    [...ctx.pemKeys].map(async ([key, text]) => ({ key, id: await privateKeyPublicId(text) })),
+  );
+  const taken = new Set<Candidate>();
+  const remove = new Set<Candidate>();
+  for (const { key, id } of keys) {
+    const keyPath = key.source;
+    const fileName = parts(keyPath).fileName;
+    const score = (c: Candidate) =>
+      Number(c.sources.some((s) => parts(s).folder === parts(keyPath).folder)) +
+      Number(namedForCertificate(c, keyPath));
+    const cert = certs
+      .filter(
+        (c) =>
+          !taken.has(c) &&
+          !(fileName in c.files) &&
+          (id ? certIds.get(c)?.has(id) : namedForCertificate(c, keyPath)),
+      )
+      .toSorted((a, b) => score(b) - score(a))[0];
+    if (!cert) continue;
+    const chain = cert.sources.length > 1;
     Object.assign(cert.files, key.files);
     cert.sources.push(...key.sources);
-    cert.note = 'certificate and its private key, from two files';
+    cert.note = !id
+      ? 'certificate and its private key, joined by name; the key couldn’t be checked'
+      : chain
+        ? 'certificate, chain and private key, checked to match'
+        : 'certificate and its private key, checked to match';
+    taken.add(cert);
     remove.add(key);
   }
   report.candidates = report.candidates.filter((c) => !remove.has(c));
@@ -605,7 +740,12 @@ export async function recognizeFilesReport(
   files: readonly DroppedFile[],
 ): Promise<RecognizeReport> {
   const report: RecognizeReport = { candidates: [], skipped: [] };
-  const ctx: Context = { byPath: new Map(), consumed: new Set(), attached: new Map() };
+  const ctx: Context = {
+    byPath: new Map(),
+    consumed: new Set(),
+    attached: new Map(),
+    pemKeys: new Map(),
+  };
   for (const file of files) {
     if (ctx.byPath.has(file.name)) continue;
     if (file.bytes.length > MAX_FILE_BYTES) {
@@ -629,7 +769,8 @@ export async function recognizeFilesReport(
     await recognizeOne(ctx, parts(path), bytes, report);
   }
   pairAccessKeys(report);
-  pairCertificatesWithKeys(report);
+  await joinCertificateFiles(report, ctx);
+  await pairCertificatesWithKeys(report, ctx);
   report.candidates.forEach(implyProvider);
   dedupeNames(report.candidates);
   await Promise.all(
@@ -691,6 +832,7 @@ export async function recognizeText(text: string): Promise<Candidate[]> {
   for (const c of report.candidates) {
     c.source = PASTED;
     c.sources = [PASTED];
+    if (c.name === loneKeyName(parts(name))) c.name = LONE_KEY_NAME;
     if (
       c.kind === 'token' ||
       c.kind === 'database.url' ||

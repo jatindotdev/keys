@@ -9,12 +9,14 @@ import {
   type Candidate,
 } from '.';
 import {
+  ecPrivateKeyPem,
   makeCertificate,
   makeJks,
   makeJwt,
   makePkcs12,
   makeSshCertificateLine,
   privateKeyPem,
+  rsaPrivateKeyPem,
 } from '../expiry/test-fixtures';
 import { providerCredential } from '../providers';
 
@@ -28,6 +30,8 @@ const SOON = new Date('2027-03-01T12:00:00Z');
 /** A made-up OpenSSH private key block: only the header matters to recognition. */
 const SSH_KEY =
   '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n-----END OPENSSH PRIVATE KEY-----\n';
+
+const fileNames = (c: Candidate) => Object.keys(c.files).toSorted();
 
 function only(candidates: Candidate[]): Candidate {
   expect(candidates).toHaveLength(1);
@@ -75,6 +79,147 @@ describe('files', () => {
     });
     expect(c.fields.domains).toBe('site.example, www.site.example');
     expect(Object.keys(c.files).toSorted()).toEqual(['site.crt', 'site.key']);
+  });
+
+  describe('certificate and private key', () => {
+    const LATER = new Date('2027-09-01T12:00:00Z');
+
+    it('joins privkey.pem to the cert.pem it matches', async () => {
+      const cert = await makeCertificate('api.harbor.example.com', SOON);
+      const c = only(
+        await recognizeFiles([
+          file('Harbor/cert.pem', cert.pem),
+          file('Harbor/privkey.pem', await privateKeyPem(cert.keys)),
+        ]),
+      );
+      expect(c).toMatchObject({
+        kind: 'tls.certificate',
+        name: 'Certificate api.harbor.example.com',
+        expiresAt: SOON.toISOString(),
+      });
+      expect(c.fields.domains).toBe('api.harbor.example.com');
+      expect(fileNames(c)).toEqual(['cert.pem', 'privkey.pem']);
+      expect(c.note).toContain('checked');
+    });
+
+    it('never joins a key that belongs to another certificate', async () => {
+      const cert = await makeCertificate('site.example', SOON);
+      const other = await makeCertificate('other.example', SOON);
+      const { candidates } = await recognizeFilesReport([
+        file('tls/site.crt', cert.pem),
+        file('tls/site.key', await privateKeyPem(other.keys)),
+      ]);
+      expect(candidates).toHaveLength(2);
+      const crt = candidates.find((c) => c.kind === 'tls.certificate');
+      expect(crt && fileNames(crt)).toEqual(['site.crt']);
+      const key = candidates.find((c) => c.source === 'tls/site.key');
+      expect(key?.kind).toBe('generic.file');
+    });
+
+    it('keeps a lone private key as a file, not a signing key', async () => {
+      const cert = await makeCertificate('x', SOON);
+      for (const pem of [
+        await privateKeyPem(cert.keys),
+        await ecPrivateKeyPem(cert.keys),
+        await rsaPrivateKeyPem((await makeCertificate('r', SOON, ['r'], 'RSA')).keys),
+      ]) {
+        const c = only(await recognizeFiles([file('privkey.pem', pem)]));
+        expect(c).toMatchObject({ kind: 'generic.file', name: 'Private key privkey.pem' });
+        expect(c.note).toContain('private key');
+        expect(fileNames(c)).toEqual(['privkey.pem']);
+      }
+    });
+
+    it('keeps a lone key named for JWT signing as a signing key', async () => {
+      const cert = await makeCertificate('x', SOON);
+      const c = only(
+        await recognizeFiles([file('jwt-private.pem', await privateKeyPem(cert.keys))]),
+      );
+      expect(c.kind).toBe('signing-key');
+    });
+
+    it('joins cert, chain, fullchain and privkey into one certificate', async () => {
+      const leaf = await makeCertificate('harbor.example.com', LATER);
+      const ca = await makeCertificate('Demo CA', SOON);
+      const { candidates, skipped } = await recognizeFilesReport([
+        file('live/harbor/cert.pem', leaf.pem),
+        file('live/harbor/chain.pem', ca.pem),
+        file('live/harbor/fullchain.pem', leaf.pem + ca.pem),
+        file('live/harbor/privkey.pem', await privateKeyPem(leaf.keys)),
+      ]);
+      expect(skipped).toEqual([]);
+      const c = only(candidates);
+      expect(c).toMatchObject({
+        kind: 'tls.certificate',
+        name: 'Certificate harbor.example.com',
+        expiresAt: SOON.toISOString(),
+      });
+      expect(c.fields.domains).toBe('harbor.example.com');
+      expect(fileNames(c)).toEqual(['cert.pem', 'chain.pem', 'fullchain.pem', 'privkey.pem']);
+    });
+
+    it('joins fullchain.pem and privkey.pem', async () => {
+      const leaf = await makeCertificate('harbor.example.com', SOON);
+      const ca = await makeCertificate('Demo CA', LATER);
+      const c = only(
+        await recognizeFiles([
+          file('privkey.pem', await privateKeyPem(leaf.keys)),
+          file('fullchain.pem', leaf.pem + ca.pem),
+        ]),
+      );
+      expect(c).toMatchObject({
+        kind: 'tls.certificate',
+        name: 'Certificate harbor.example.com',
+        expiresAt: SOON.toISOString(),
+      });
+      expect(fileNames(c)).toEqual(['fullchain.pem', 'privkey.pem']);
+    });
+
+    it('matches RSA (PKCS1) and EC (SEC1) keys', async () => {
+      const rsa = await makeCertificate('rsa.example', SOON, ['rsa.example'], 'RSA');
+      const ec = await makeCertificate('ec.example', SOON);
+      const candidates = await recognizeFiles([
+        file('a/server.crt', rsa.pem),
+        file('a/server.key', await rsaPrivateKeyPem(rsa.keys)),
+        file('b/site.crt', ec.pem),
+        file('b/site.key', await ecPrivateKeyPem(ec.keys)),
+      ]);
+      expect(candidates.map((c) => [c.kind, fileNames(c)])).toEqual([
+        ['tls.certificate', ['server.crt', 'server.key']],
+        ['tls.certificate', ['site.crt', 'site.key']],
+      ]);
+    });
+
+    it('finds the matching key among several, whatever their names', async () => {
+      const one = await makeCertificate('one.example', SOON);
+      const two = await makeCertificate('two.example', SOON);
+      const candidates = await recognizeFiles([
+        file('one.crt', one.pem),
+        file('two.crt', two.pem),
+        file('one.key', await privateKeyPem(two.keys)),
+        file('two.key', await privateKeyPem(one.keys)),
+      ]);
+      expect(candidates.map(fileNames)).toEqual([
+        ['one.crt', 'two.key'],
+        ['one.key', 'two.crt'],
+      ]);
+    });
+
+    it('joins an encrypted key by name only, since it can’t be checked', async () => {
+      const cert = await makeCertificate('site.example', SOON);
+      const encrypted =
+        '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIBvTBXBgkqhkiG9w0BBQ0wSjApBgkqhkiG9w0BBQwwHAQI\n-----END ENCRYPTED PRIVATE KEY-----\n';
+      const paired = only(
+        await recognizeFiles([file('tls/site.crt', cert.pem), file('tls/site.key', encrypted)]),
+      );
+      expect(fileNames(paired)).toEqual(['site.crt', 'site.key']);
+      expect(paired.note).toContain('couldn’t be checked');
+      const apart = await recognizeFiles([
+        file('tls/site.crt', cert.pem),
+        file('tls/other.key', encrypted),
+      ]);
+      expect(apart.map((c) => c.kind)).toEqual(['tls.certificate', 'generic.file']);
+    });
   });
 
   it('attaches an SSH key its .pub and certificate, reading valid before', async () => {

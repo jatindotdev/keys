@@ -9,6 +9,13 @@ import { toArrayBuffer } from './bytes';
 import { JKS_MAGIC, jksDigest } from './keystore';
 
 const EC_KEY = { name: 'ECDSA', namedCurve: 'P-256' } as const;
+const RSA_KEY = {
+  name: 'RSASSA-PKCS1-v1_5',
+  modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]),
+  hash: 'SHA-256',
+} as const;
+const OID_P256 = '1.2.840.10045.3.1.7';
 const OID_COMMON_NAME = '2.5.4.3';
 const OID_SUBJECT_ALT_NAME = '2.5.29.17';
 const GENERAL_NAME_DNS = 2;
@@ -23,13 +30,17 @@ export interface TestCertificate {
   notAfter: Date;
 }
 
-/** A self-signed P-256 certificate for `cn`, valid until `notAfter` (to the second). */
+/** A self-signed P-256 (or RSA) certificate for `cn`, valid until `notAfter` (to the second). */
 export async function makeCertificate(
   cn: string,
   notAfter: Date,
   dnsNames: string[] = [cn],
+  algorithm: 'P-256' | 'RSA' = 'P-256',
 ): Promise<TestCertificate> {
-  const keys = await crypto.subtle.generateKey(EC_KEY, true, ['sign', 'verify']);
+  const keys = await crypto.subtle.generateKey(algorithm === 'RSA' ? RSA_KEY : EC_KEY, true, [
+    'sign',
+    'verify',
+  ]);
   const cert = new pkijs.Certificate();
   cert.version = X509_V3;
   cert.serialNumber = new asn1js.Integer({ value: 1 });
@@ -72,6 +83,24 @@ export async function privateKeyPem(keys: CryptoKeyPair): Promise<string> {
     'PRIVATE KEY',
     new Uint8Array(await crypto.subtle.exportKey('pkcs8', keys.privateKey)),
   );
+}
+
+async function pkcs8Info(keys: CryptoKeyPair): Promise<pkijs.PrivateKeyInfo> {
+  return pkijs.PrivateKeyInfo.fromBER(await crypto.subtle.exportKey('pkcs8', keys.privateKey));
+}
+
+/** A PKCS1 `RSA PRIVATE KEY` PEM, as older OpenSSL writes. */
+export async function rsaPrivateKeyPem(keys: CryptoKeyPair): Promise<string> {
+  const info = await pkcs8Info(keys);
+  return pem('RSA PRIVATE KEY', new Uint8Array(info.privateKey.valueBlock.valueHexView));
+}
+
+/** A SEC1 `EC PRIVATE KEY` PEM for a P-256 key, with its curve named, as OpenSSL writes. */
+export async function ecPrivateKeyPem(keys: CryptoKeyPair): Promise<string> {
+  const ec = (await pkcs8Info(keys)).parsedKey;
+  if (!(ec instanceof pkijs.ECPrivateKey)) throw new Error('not an EC key');
+  ec.namedCurve = OID_P256;
+  return pem('EC PRIVATE KEY', new Uint8Array(ec.toSchema().toBER(false)));
 }
 
 function u16(n: number): number[] {
