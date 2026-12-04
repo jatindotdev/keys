@@ -290,11 +290,10 @@ function describe(
   vault: VaultDoc,
 ): string[] {
   const custom = vault.customKinds;
-  const projectName = (pid?: string) =>
-    pid ? (vault.projects.find((p) => p.id === pid)?.name ?? 'a deleted project') : undefined;
+  const tagName = (id: string) => vault.tags.find((t) => t.id === id)?.name ?? 'a deleted tag';
+  const list = (ids: string[]) => ids.map(tagName).join(', ');
   if (!prev) {
-    const project = projectName(v.project);
-    return [`${kindLabel(v.kind, custom)}${project ? ` in ${project}` : ''}.`];
+    return [`${kindLabel(v.kind, custom)}${v.tags.length ? ` in ${list(v.tags)}` : ''}.`];
   }
   const out: string[] = [];
   if (prev.name !== v.name) out.push(`Renamed from “${prev.name}” to “${v.name}”.`);
@@ -302,13 +301,10 @@ function describe(
   if (prev.provider !== v.provider || prev.providerCredential !== v.providerCredential) {
     out.push(v.provider ? `Provider set to ${providerLabel(v)}.` : 'Provider removed.');
   }
-  if (prev.project !== v.project) {
-    out.push(
-      v.project
-        ? `Moved to ${projectName(v.project)}.`
-        : `Removed from ${projectName(prev.project)}.`,
-    );
-  }
+  const tagged = v.tags.filter((id) => !prev.tags.includes(id));
+  const untagged = prev.tags.filter((id) => !v.tags.includes(id));
+  if (tagged.length > 0) out.push(`Added to ${list(tagged)}.`);
+  if (untagged.length > 0) out.push(`Removed from ${list(untagged)}.`);
   if (prev.environment !== v.environment) {
     out.push(
       v.environment
@@ -355,8 +351,6 @@ function describe(
     );
   }
   if (!same(prev.env, v.env)) out.push('Env names changed.');
-  if (!same(prev.labels, v.labels))
-    out.push(v.labels.length ? `Labels: ${v.labels.join(', ')}.` : 'Labels removed.');
   if (prev.notes !== v.notes) out.push(v.notes ? 'Notes changed.' : 'Notes removed.');
   return out;
 }
@@ -423,8 +417,8 @@ function Compare({
   useEffect(() => root.current?.scrollIntoView({ block: 'nearest' }), []);
   const clear = vault.settings.clipboardClearSeconds;
   const custom = vault.customKinds;
-  const projectName = (pid?: string) =>
-    pid ? (vault.projects.find((p) => p.id === pid)?.name ?? 'Deleted project') : undefined;
+  const tagNames = (v: CredentialVersion) =>
+    v.tags.map((id) => vault.tags.find((t) => t.id === id)?.name ?? 'Deleted tag').join(', ');
   const def = kind(right.kind, custom) ?? kind(left.kind, custom);
   const fieldKeys = [
     ...new Set([
@@ -448,9 +442,9 @@ function Compare({
       render: (v) => textValue(providerLabel(v)),
     },
     {
-      label: 'Project',
-      differs: left.project !== right.project,
-      render: (v) => textValue(projectName(v.project)),
+      label: 'Tags',
+      differs: !same(left.tags, right.tags),
+      render: (v) => textValue(tagNames(v)),
     },
     {
       label: 'Environment',
@@ -522,11 +516,6 @@ function Compare({
         ) : (
           <None />
         ),
-    },
-    {
-      label: 'Labels',
-      differs: !same(left.labels, right.labels),
-      render: (v) => textValue(v.labels.join(', ')),
     },
     {
       label: 'Notes',

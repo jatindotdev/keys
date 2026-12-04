@@ -2,6 +2,7 @@ import {
   Add01Icon,
   Clock01Icon,
   Delete02Icon,
+  FileExportIcon,
   GitCompareIcon,
   Key01Icon,
   RefreshIcon,
@@ -11,10 +12,14 @@ import {
 import { Outlet, useMatchRoute, useNavigate, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
+import { exportDotenvFor } from '@/core/env';
 import { kindLabel } from '@/core/kinds';
+import type { Tag as TagModel } from '@/core/model';
 import { provider } from '@/core/providers';
 import type { Row } from '@/core/select';
+import { copySecret } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
 import { useIsPhone } from '@/lib/media';
 import { Button, IconButton } from '@/ui/button';
@@ -23,10 +28,11 @@ import { Icon } from '@/ui/icon';
 import { Kbd } from '@/ui/kbd';
 import { Menu } from '@/ui/menu';
 import { Segmented } from '@/ui/segmented';
-import { EnvironmentTag, Tag } from '@/ui/tag';
+import { ENVIRONMENT_LABELS, EnvironmentTag, Tag } from '@/ui/tag';
 
 import { KindGlyph } from '../kind-glyph';
 import { SyncStatus } from '../shell/sync-status';
+import { TagChip } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
 import { useRows, useVault } from '../vault-hooks';
 import { ExpiryTag } from './expiry-tag';
@@ -81,16 +87,27 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
   const filter = useMemo(
     () => ({
       view,
-      project: search.project,
+      tags: search.tags,
       environment: search.env,
       query: search.q,
       warningDays: vault.settings.expiryWarningDays,
     }),
-    [view, search.project, search.env, search.q, vault.settings.expiryWarningDays],
+    [view, search.tags, search.env, search.q, vault.settings.expiryWarningDays],
   );
   const rows = useRows(filter);
-  const project = vault.projects.find((p) => p.id === search.project);
-  const title = project?.name ?? VIEW_TITLES[view];
+  const tags = (search.tags ?? []).flatMap((id) => vault.tags.filter((t) => t.id === id));
+  const title = tags.length > 0 ? tags.map((t) => t.name).join(' + ') : VIEW_TITLES[view];
+
+  /** The `.env` for the tag filter (and environment), copied like any secret. */
+  function copyEnv() {
+    const out = exportDotenvFor(vault, { tags: search.tags ?? [], environment: search.env });
+    if (!out.text) {
+      toast.error('Nothing here goes in a .env file.');
+      return;
+    }
+    void copySecret(out.text, '.env', vault.settings.clipboardClearSeconds);
+    for (const warning of out.warnings) toast.warning(warning);
+  }
   const scroller = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line react/incompatible-library -- this component opts out of React Compiler above
   const virtualizer = useVirtualizer({
@@ -139,6 +156,18 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
                 icon: Upload01Icon,
                 onSelect: () => void navigate({ to: '/import' }),
               },
+              ...(tags.length > 0
+                ? [
+                    null,
+                    {
+                      label: search.env
+                        ? `Copy .env for ${ENVIRONMENT_LABELS[search.env]}`
+                        : 'Copy .env',
+                      icon: FileExportIcon,
+                      onSelect: copyEnv,
+                    },
+                  ]
+                : []),
             ]}
           />
         </div>
@@ -180,10 +209,22 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
           options={ENV_FILTERS}
           className="self-start"
         />
+        {vault.tags.length > 0 && (
+          <PhoneTagFilter
+            tags={vault.tags}
+            selected={search.tags ?? []}
+            onChange={(next) =>
+              void navigate({
+                search: (prev) => ({ ...prev, tags: next.length > 0 ? next : undefined }),
+                replace: true,
+              })
+            }
+          />
+        )}
       </header>
 
       {rows.length === 0 ? (
-        <ListEmpty view={view} filtered={Boolean(search.q || search.env || search.project)} />
+        <ListEmpty view={view} filtered={Boolean(search.q || search.env || search.tags)} />
       ) : (
         <div
           ref={scroller}
@@ -225,6 +266,45 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The phone's tag filter (no sidebar there): a row of chips that scrolls sideways. A tap
+ * adds or removes a tag, so several combine as on the desktop with ⌘ click.
+ */
+function PhoneTagFilter({
+  tags,
+  selected,
+  onChange,
+}: {
+  tags: readonly TagModel[];
+  selected: readonly string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Filter by tag"
+      className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:hidden"
+    >
+      {tags.map((tag) => {
+        const on = selected.includes(tag.id);
+        return (
+          <button
+            key={tag.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() =>
+              onChange(on ? selected.filter((id) => id !== tag.id) : [...selected, tag.id])
+            }
+            className="max-w-(--keys-phone-tag-max) shrink-0 rounded-xs outline-offset-1"
+          >
+            <TagChip tag={tag} outline={!on} touch />
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

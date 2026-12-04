@@ -15,9 +15,17 @@ function isEnvironment(value: unknown): value is Environment {
   return typeof value === 'string' && ENVS.has(value);
 }
 
+/** Tag ids from the URL: a list, or one id on its own (a hand-typed link). */
+function tagIds(value: unknown): string[] | undefined {
+  const list = Array.isArray(value) ? value : [value];
+  const ids = list.filter((x): x is string => typeof x === 'string' && x !== '');
+  return ids.length > 0 ? [...new Set(ids)] : undefined;
+}
+
 export interface ListSearch {
   view?: View;
-  project?: string;
+  /** Tag ids; the list shows credentials carrying all of them. */
+  tags?: string[];
   env?: Environment;
   q?: string;
 }
@@ -26,7 +34,7 @@ export interface ListSearch {
 export const Route = createFileRoute('/_app/_list')({
   validateSearch: (search: Record<string, unknown>): ListSearch => ({
     view: isView(search.view) ? search.view : undefined,
-    project: typeof search.project === 'string' ? search.project : undefined,
+    tags: tagIds(search.tags),
     env: isEnvironment(search.env) ? search.env : undefined,
     q: typeof search.q === 'string' && search.q !== '' ? search.q : undefined,
   }),

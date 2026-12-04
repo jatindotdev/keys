@@ -9,8 +9,8 @@ import {
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { appendVersion, currentVersion } from '@/core/merge';
-import type { Project, VaultDoc, VaultSettings } from '@/core/model';
+import type { Tag, VaultDoc, VaultSettings } from '@/core/model';
+import { tagCounts } from '@/core/tags';
 import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
 import { Button, IconButton } from '@/ui/button';
@@ -20,12 +20,13 @@ import { Kbd } from '@/ui/kbd';
 import { Menu } from '@/ui/menu';
 import { Segmented } from '@/ui/segmented';
 import { Select } from '@/ui/select';
-import { ProjectDot } from '@/ui/tag';
 import { PasskeyCancelledError } from '@/vault/passkeys';
 import { useSession } from '@/vault/react';
 
 import { formatDate } from '../credential/format';
 import { guessDeviceName } from '../gate/device-name';
+import { DeleteTagConfirm } from '../tags/tag-sheet';
+import { TagTile } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
 import { useVault } from '../vault-hooks';
 import { setTheme, useThemePreference, type ThemePreference } from './theme';
@@ -39,18 +40,6 @@ const THEMES = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ] as const satisfies readonly { value: ThemePreference; label: string }[];
-
-/** Project colours: hues spread round the wheel so neighbours never look alike. */
-const PROJECT_HUES = [
-  { hue: 25, name: 'Red' },
-  { hue: 60, name: 'Orange' },
-  { hue: 95, name: 'Yellow' },
-  { hue: 145, name: 'Green' },
-  { hue: 190, name: 'Teal' },
-  { hue: 250, name: 'Blue' },
-  { hue: 295, name: 'Purple' },
-  { hue: 350, name: 'Pink' },
-] as const;
 
 /**
  * The build's version, when the build defines one (`VITE_APP_VERSION`); "dev"
@@ -133,7 +122,7 @@ function Group({
  */
 /**
  * Which keys weren't there when the list first rendered: the rows that just
- * arrived (a passkey or project added), so only they fade in, not the whole list
+ * arrived (a passkey or tag added), so only they fade in, not the whole list
  * on every visit.
  */
 function useArrived(keys: string[]): (key: string) => boolean {
@@ -178,7 +167,7 @@ function Row({
 }
 
 /**
- * Settings: unlocking, security, reminders, appearance, data, projects and about.
+ * Settings: unlocking, security, reminders, appearance, data, tags and about.
  * Every change saves straight away; only a failure says anything.
  */
 export function SettingsPage() {
@@ -252,7 +241,7 @@ export function SettingsPage() {
 
         <AppearanceGroup />
         <DataGroup vault={vault} />
-        <ProjectsGroup vault={vault} />
+        <TagsGroup vault={vault} />
         <AboutGroup />
       </div>
     </div>
@@ -466,196 +455,70 @@ function DataGroup({ vault }: { vault: VaultDoc }) {
   );
 }
 
-function ProjectsGroup({ vault }: { vault: VaultDoc }) {
-  const { session } = useSession();
-  const editing = useSubject<Project>();
-  const deleting = useSubject<Project>();
-  const arrivedProject = useArrived(vault.projects.map((p) => p.id));
-  const counts = new Map<string, number>();
-  for (const credential of Object.values(vault.credentials)) {
-    const v = currentVersion(credential);
-    if (!v.deleted && v.project) counts.set(v.project, (counts.get(v.project) ?? 0) + 1);
-  }
-
-  /**
-   * Removes the project and unsets it on every credential that has it, each as a
-   * new version, so history still shows which project it was in.
-   */
-  async function remove(project: Project) {
-    try {
-      await session.save((draft) => {
-        draft.projects = draft.projects.filter((p) => p.id !== project.id);
-        for (const credential of Object.values(draft.credentials)) {
-          const current = currentVersion(credential);
-          if (current.project !== project.id) continue;
-          const { project: _unset, ...rest } = current;
-          appendVersion(credential, rest);
-        }
-      });
-      toast.success(`${project.name} deleted`);
-    } catch {
-      toast.error(`Couldn’t delete ${project.name}. Try again.`);
-    }
-  }
+function TagsGroup({ vault }: { vault: VaultDoc }) {
+  const deleting = useSubject<Tag>();
+  const arrivedTag = useArrived(vault.tags.map((t) => t.id));
+  const counts = tagCounts(vault);
 
   return (
     <Group
-      title="Projects"
+      title="Tags"
       action={
         <Button
           size="small"
           variant="ghost"
           icon={Add01Icon}
-          onClick={() => setUi({ newProject: true })}
+          onClick={() => setUi({ tagSheet: { mode: 'new' } })}
         >
-          New project
+          New tag
         </Button>
       }
     >
-      {vault.projects.length === 0 && (
-        <Row label="No projects yet" caption="Group credentials by app or service." />
+      {vault.tags.length === 0 && (
+        <Row label="No tags yet" caption="Group credentials by app, client or anything else." />
       )}
-      {vault.projects.map((project) => {
-        const count = counts.get(project.id) ?? 0;
-        return (
-          <div
-            key={project.id}
-            className={cn(
-              'flex min-h-(--size-settings-row-list-item-height) items-center gap-3 px-4 py-1.5',
-              arrivedProject(project.id) && 'enter',
-            )}
-          >
-            <ProjectDot hue={project.hue} className="size-2.5" />
-            <span className="min-w-0 flex-1 truncate text-body text-primary">{project.name}</span>
-            <span className="tabular text-caption text-secondary">
-              {plural(count, 'credential', 'credentials')}
-            </span>
-            <Menu
-              trigger={
-                <IconButton
-                  icon={MoreHorizontalIcon}
-                  label={`${project.name} options`}
-                  tooltip={false}
-                />
-              }
-              actions={[
-                {
-                  label: 'Rename or recolour',
-                  icon: PencilEdit01Icon,
-                  onSelect: () => editing.show(project),
-                },
-                null,
-                {
-                  label: 'Delete',
-                  icon: Delete02Icon,
-                  danger: true,
-                  onSelect: () => deleting.show(project),
-                },
-              ]}
-            />
-          </div>
-        );
-      })}
-
-      <EditProjectSheet
-        project={editing.subject}
-        open={editing.open}
-        onClose={() => editing.setOpen(false)}
-      />
-      <Confirm
+      {vault.tags.map((tag) => (
+        <div
+          key={tag.id}
+          className={cn(
+            'flex min-h-(--size-settings-row-list-item-height) items-center gap-3 px-4 py-1.5',
+            arrivedTag(tag.id) && 'enter',
+          )}
+        >
+          <TagTile tag={tag} />
+          <span className="min-w-0 flex-1 truncate text-body text-primary" title={tag.name}>
+            {tag.name}
+          </span>
+          <span className="tabular shrink-0 text-caption text-secondary">
+            {plural(counts.get(tag.id) ?? 0, 'credential', 'credentials')}
+          </span>
+          <Menu
+            trigger={
+              <IconButton icon={MoreHorizontalIcon} label={`${tag.name} options`} tooltip={false} />
+            }
+            actions={[
+              {
+                label: 'Rename, icon and colour',
+                icon: PencilEdit01Icon,
+                onSelect: () => setUi({ tagSheet: { mode: 'edit', id: tag.id } }),
+              },
+              null,
+              {
+                label: 'Delete',
+                icon: Delete02Icon,
+                danger: true,
+                onSelect: () => deleting.show(tag),
+              },
+            ]}
+          />
+        </div>
+      ))}
+      <DeleteTagConfirm
+        tag={deleting.subject}
         open={deleting.open}
         onOpenChange={deleting.setOpen}
-        title={`Delete ${deleting.subject?.name ?? 'project'}?`}
-        description={
-          deleting.subject && (counts.get(deleting.subject.id) ?? 0) > 0
-            ? `Its ${plural(counts.get(deleting.subject.id) ?? 0, 'credential stays', 'credentials stay')} in the vault, without a project.`
-            : 'No credentials are in it.'
-        }
-        confirmLabel="Delete"
-        danger
-        onConfirm={() => {
-          if (deleting.subject) void remove(deleting.subject);
-        }}
       />
     </Group>
-  );
-}
-
-function EditProjectSheet({
-  project,
-  open,
-  onClose,
-}: {
-  project: Project | undefined;
-  open: boolean;
-  onClose: () => void;
-}) {
-  return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      title="Edit project"
-      width="confirm"
-    >
-      {project && <EditProjectForm key={project.id} project={project} onClose={onClose} />}
-    </Sheet>
-  );
-}
-
-function EditProjectForm({ project, onClose }: { project: Project; onClose: () => void }) {
-  const { session } = useSession();
-  const [name, setName] = useState(project.name);
-  const [hue, setHue] = useState(project.hue);
-  const trimmed = name.trim();
-
-  function save() {
-    if (!trimmed) return;
-    onClose();
-    session
-      .save((draft) => {
-        const target = draft.projects.find((p) => p.id === project.id);
-        if (!target) return;
-        target.name = trimmed;
-        target.hue = hue;
-      })
-      .catch(() => toast.error(`Couldn’t save ${trimmed}. Try again.`));
-  }
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      <FormField label="Name">
-        <TextInput value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      </FormField>
-      <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-1">
-        {PROJECT_HUES.map((option) => (
-          <button
-            key={option.hue}
-            type="button"
-            role="radio"
-            aria-checked={hue === option.hue}
-            aria-label={option.name}
-            onClick={() => setHue(option.hue)}
-            className="pressable flex size-(--size-touch-target) items-center justify-center rounded-pill aria-checked:bg-highlight hover:bg-raised"
-          >
-            <ProjectDot hue={option.hue} className="size-4" />
-          </button>
-        ))}
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={!trimmed}>
-          Save
-        </Button>
-      </div>
-    </form>
   );
 }
 

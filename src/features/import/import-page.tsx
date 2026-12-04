@@ -10,41 +10,36 @@ import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type React
 import { toast } from 'sonner';
 
 import { appendVersion, currentVersion } from '@/core/merge';
-import { newId, type CredentialVersion, type FileRef, type Project } from '@/core/model';
+import { newId, type CredentialVersion, type FileRef, type Tag } from '@/core/model';
 import {
   recognizeFilesReport,
   recognizeText,
   type Candidate,
   type Skipped,
 } from '@/core/recognize';
+import { addPendingTags } from '@/core/tags';
 import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { Checkbox } from '@/ui/checkbox';
 import { TextArea } from '@/ui/field';
 import { Icon } from '@/ui/icon';
-import { Select, type SelectOption } from '@/ui/select';
-import { ProjectDot } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
-import { PROJECT_HUES } from '../projects/new-project';
+import { TagPicker } from '../tags/tag-picker';
 import { useVault } from '../vault-hooks';
 import {
-  BY_FOLDER,
   folderDefaults,
   folderOf,
   groupByFolder,
   groupChoice,
-  newChoice,
+  isSuggested,
+  newTagsInUse,
   NO_CHOICES,
-  NO_PROJECT,
-  normalizeName,
-  pendingInUse,
-  pendingKey,
   rowChoice,
+  sameTags,
   type FolderGroup,
-  type PendingProject,
-  type ProjectChoices,
-} from './projects';
+  type TagChoices,
+} from './folder-tags';
 import {
   batchByFolder,
   hasFiles,
@@ -62,14 +57,12 @@ import { ReviewRow, type ReviewItem } from './review-row';
  */
 const BATCH_FILES = 40;
 
-const HUES = PROJECT_HUES.map((h) => h.hue);
-
 type Stage =
   | { kind: 'pick' }
   | { kind: 'reading'; done: number; total: number }
   | { kind: 'review' }
   | { kind: 'importing'; done: number; total: number }
-  | { kind: 'done'; imported: number; project?: string; created: number };
+  | { kind: 'done'; imported: number; tags: string[]; created: number };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -102,37 +95,16 @@ function willImport(item: ReviewItem, clash: boolean): boolean {
   );
 }
 
-/** The picker's choices: no project, every project, then the new ones this import would make. */
-function projectOptions(
-  projects: readonly Project[],
-  pending: readonly PendingProject[],
-): SelectOption<string>[] {
-  return [
-    {
-      value: NO_PROJECT,
-      label: 'None',
-      // A hollow dot, so "None" lines up with the projects and reads as no colour.
-      icon: <span aria-hidden className="size-2 shrink-0 rounded-pill border border-boundary" />,
-    },
-    ...projects.map((p) => ({ value: p.id, label: p.name, icon: <ProjectDot hue={p.hue} /> })),
-    ...pending.map((p) => ({
-      value: newChoice(p.key),
-      label: `New project: ${p.name}`,
-      icon: <ProjectDot hue={p.hue} />,
-    })),
-  ];
-}
-
 /** The new credential's first version, from a reviewed candidate and its stored files. */
 function firstVersion(
   c: Candidate,
   files: Record<string, FileRef>,
-  project: string | undefined,
+  tags: string[],
 ): Omit<CredentialVersion, 'versionId' | 'parents' | 'createdAt'> {
   const v: Omit<CredentialVersion, 'versionId' | 'parents' | 'createdAt'> = {
     kind: c.kind,
     name: c.name.trim(),
-    labels: [],
+    tags,
     notes: '',
     fields: c.fields,
     files,
@@ -141,7 +113,6 @@ function firstVersion(
   };
   if (c.provider) v.provider = c.provider;
   if (c.providerCredential) v.providerCredential = c.providerCredential;
-  if (project) v.project = project;
   if (c.environment) v.environment = c.environment;
   if (c.expiresAt) v.expiresAt = c.expiresAt;
   if (c.expiresSource) v.expiresSource = c.expiresSource;
@@ -161,40 +132,47 @@ export function ImportPage() {
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
-  const [choices, setChoices] = useState<ProjectChoices>(NO_CHOICES);
+  const [choices, setChoices] = useState<TagChoices>(NO_CHOICES);
+  /** Tags typed into a picker during this review, made only if something still has them. */
+  const [typed, setTyped] = useState<Tag[]>([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const stopReading = useRef(false);
 
   const groups = useMemo(() => groupByFolder(items, (i) => i.candidate.source), [items]);
-  const { defaults, pending } = useMemo(
+  const { defaults, suggested } = useMemo(
     () =>
       folderDefaults(
         groups.map((g) => g.folder),
-        vault.projects,
-        HUES,
+        vault.tags,
       ),
-    [groups, vault.projects],
+    [groups, vault.tags],
   );
+  const newTags = [...suggested, ...typed];
+  const pickable = [...vault.tags, ...newTags];
   const choiceOf = (item: ReviewItem) =>
     rowChoice(item.candidate.id, folderOf(item.candidate.source), choices, defaults);
 
-  /** Names already used in each project (lowercased, keyed by project id or `NO_PROJECT`), for clash flags. */
+  /**
+   * Names already used by credentials with exactly the same tags (lowercased, keyed by
+   * the sorted tag ids), for clash flags. A new tag has no credentials yet, so never clashes.
+   */
   const takenNames = useMemo(() => {
-    const byProject = new Map<string, Set<string>>();
+    const byTags = new Map<string, Set<string>>();
     for (const credential of Object.values(vault.credentials)) {
       const v = currentVersion(credential);
       if (v.deleted) continue;
-      const key = v.project ?? NO_PROJECT;
-      const names = byProject.get(key) ?? new Set<string>();
+      const key = tagSetKey(v.tags);
+      const names = byTags.get(key) ?? new Set<string>();
       names.add(v.name.trim().toLowerCase());
-      byProject.set(key, names);
+      byTags.set(key, names);
     }
-    return byProject;
+    return byTags;
   }, [vault.credentials]);
 
   const clashes = (item: ReviewItem) =>
-    takenNames.get(choiceOf(item))?.has(item.candidate.name.trim().toLowerCase()) ?? false;
+    takenNames.get(tagSetKey(choiceOf(item)))?.has(item.candidate.name.trim().toLowerCase()) ??
+    false;
   const needAnswer = items.filter((i) => i.include && i.candidate.questions.length > 0).length;
   const chosen = items.filter((i) => willImport(i, clashes(i)));
   const allIncluded = items.length > 0 && items.every((i) => i.include);
@@ -270,12 +248,12 @@ export function ImportPage() {
     const picked = chosen;
     if (picked.length === 0) return;
     const pickedChoices = picked.map(choiceOf);
-    const creating = pendingInUse(pending, pickedChoices).map((p) => ({ ...p, id: newId() }));
-    const projectFor = (choice: string) => {
-      const key = pendingKey(choice);
-      if (key) return creating.find((p) => p.key === key)?.id;
-      return choice === NO_PROJECT ? undefined : choice;
-    };
+    // Suggested tags get real ids now; typed ones already have them.
+    const creating = newTagsInUse(newTags, pickedChoices).map((t) => ({
+      from: t.id,
+      tag: { ...t, id: isSuggested(t.id) ? newId() : t.id },
+    }));
+    const realId = new Map(creating.map((c) => [c.from, c.tag.id]));
     setStage({ kind: 'importing', done: 0, total: picked.length });
     try {
       const prepared: { candidate: Candidate; files: Record<string, FileRef> }[] = [];
@@ -289,35 +267,35 @@ export function ImportPage() {
         prepared.push({ candidate: item.candidate, files });
         setStage({ kind: 'importing', done: index + 1, total: picked.length });
       }
-      const resolved = pickedChoices.map(projectFor);
+      const resolved = pickedChoices.map((choice) => choice.map((id) => realId.get(id) ?? id));
       let created = 0;
-      let saved: (string | undefined)[] = [];
+      let saved: string[][] = [];
       await session.save((draft) => {
-        // On a conflict this runs again on the newer vault; a project made there under the
+        // On a conflict this runs again on the newer vault; a tag made there under the
         // same name in the meantime is reused rather than doubled.
-        const ids = new Map<string, string>();
-        created = 0;
-        for (const p of creating) {
-          const same = draft.projects.find((q) => normalizeName(q.name) === p.key);
-          if (same) ids.set(p.id, same.id);
-          else {
-            draft.projects.push({ id: p.id, name: p.name, hue: p.hue });
-            created += 1;
-          }
-        }
-        saved = resolved.map((id) => id && (ids.get(id) ?? id));
+        const before = draft.tags.length;
+        const ids = addPendingTags(
+          draft,
+          creating.map((c) => c.tag),
+        );
+        created = draft.tags.length - before;
+        const known = new Set(draft.tags.map((t) => t.id));
+        saved = resolved.map((choice) => [
+          ...new Set(choice.map((id) => ids.get(id) ?? id).filter((id) => known.has(id))),
+        ]);
         for (const [index, { candidate, files }] of prepared.entries()) {
           const credential = { id: newId(), versions: [] };
-          appendVersion(credential, firstVersion(candidate, files, saved[index]), []);
+          appendVersion(credential, firstVersion(candidate, files, saved[index] ?? []), []);
           draft.credentials[credential.id] = credential;
         }
       });
-      const shared = new Set(saved);
-      const project = shared.size === 1 ? [...shared][0] : undefined;
-      setStage({ kind: 'done', imported: prepared.length, project, created });
+      // The tags every imported credential shares, for "Added to" and "Show them".
+      const shared = (saved[0] ?? []).filter((id) => saved.every((choice) => choice.includes(id)));
+      setStage({ kind: 'done', imported: prepared.length, tags: shared, created });
       setItems([]);
       setSkipped([]);
       setChoices(NO_CHOICES);
+      setTyped([]);
     } catch {
       toast.error('Couldn’t import. Nothing was added. Check your connection and try again.');
       setStage({ kind: 'review' });
@@ -328,6 +306,7 @@ export function ImportPage() {
     setItems([]);
     setSkipped([]);
     setChoices(NO_CHOICES);
+    setTyped([]);
     setStage({ kind: 'pick' });
   }
 
@@ -417,7 +396,9 @@ export function ImportPage() {
             chosenCount={chosen.length}
             allIncluded={allIncluded}
             groups={groups}
-            pending={pending}
+            tags={pickable}
+            newTagIds={new Set(newTags.map((t) => t.id))}
+            onCreateTag={(tag) => setTyped((current) => [...current, tag])}
             choices={choices}
             defaults={defaults}
             onChoices={setChoices}
@@ -446,10 +427,12 @@ export function ImportPage() {
               {plural(stage.imported, 'credential', 'credentials')} imported
             </h2>
             <p className="text-secondary">
-              {stage.project
-                ? `Added to ${vault.projects.find((p) => p.id === stage.project)?.name ?? 'the project'}.`
+              {stage.tags.length > 0
+                ? `Added to ${stage.tags
+                    .map((id) => vault.tags.find((t) => t.id === id)?.name ?? 'a tag')
+                    .join(', ')}.`
                 : 'They’re in your vault now.'}
-              {stage.created > 0 && ` ${plural(stage.created, 'new project', 'new projects')}.`}
+              {stage.created > 0 && ` ${plural(stage.created, 'new tag', 'new tags')}.`}
             </p>
             <div className="flex gap-2">
               <Button
@@ -457,7 +440,7 @@ export function ImportPage() {
                 onClick={() =>
                   void navigate({
                     to: '/',
-                    search: stage.project ? { project: stage.project } : {},
+                    search: stage.tags.length > 0 ? { tags: stage.tags } : {},
                   })
                 }
               >
@@ -651,7 +634,9 @@ function ReviewStep({
   chosenCount,
   allIncluded,
   groups,
-  pending,
+  tags,
+  newTagIds,
+  onCreateTag,
   choices,
   defaults,
   onChoices,
@@ -668,10 +653,14 @@ function ReviewStep({
   chosenCount: number;
   allIncluded: boolean;
   groups: FolderGroup<ReviewItem>[];
-  pending: PendingProject[];
-  choices: ProjectChoices;
-  defaults: Record<string, string>;
-  onChoices: (choices: ProjectChoices) => void;
+  /** Every tag a picker offers: the vault's, the folders' suggestions and typed ones. */
+  tags: Tag[];
+  /** The ids in `tags` that don't exist yet. */
+  newTagIds: ReadonlySet<string>;
+  onCreateTag: (tag: Tag) => void;
+  choices: TagChoices;
+  defaults: Record<string, string[]>;
+  onChoices: (choices: TagChoices) => void;
   clashes: (item: ReviewItem) => boolean;
   onItem: (item: ReviewItem) => void;
   onAll: (include: boolean) => void;
@@ -683,15 +672,7 @@ function ReviewStep({
   const moreInput = useRef<HTMLInputElement>(null);
   const allId = useId();
   const [showSkipped, setShowSkipped] = useState(false);
-  const options = projectOptions(vault.projects, pending);
-  const topOptions = [
-    {
-      value: BY_FOLDER,
-      label: 'By folder',
-      icon: <span aria-hidden className="size-2 shrink-0" />,
-    },
-    ...options,
-  ];
+  const picker = { tags, newTagIds, onCreate: onCreateTag };
   const summary = [
     `${items.length} found`,
     needAnswer > 0 ? `${needAnswer} ${needAnswer === 1 ? 'needs' : 'need'} an answer` : undefined,
@@ -717,13 +698,22 @@ function ReviewStep({
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2 text-callout text-secondary max-md:w-full max-md:justify-between">
-          <span aria-hidden>Set all</span>
-          <Select
-            label="Set all projects"
-            value={choices.top}
+        <div className="flex min-w-0 items-center gap-2 text-callout text-secondary max-md:w-full">
+          <span aria-hidden className="shrink-0">
+            Set all
+          </span>
+          <TagChoicePicker
+            {...picker}
+            label="Tags for everything"
+            placeholder="By folder"
+            value={choices.top ?? []}
             onChange={(top) => onChoices({ ...choices, top })}
-            options={topOptions}
+            onReset={
+              choices.top === undefined
+                ? undefined
+                : () => onChoices({ ...choices, top: undefined })
+            }
+            resetLabel="By folder"
           />
         </div>
       </div>
@@ -802,14 +792,12 @@ function ReviewStep({
                     </span>
                     <span className="tabular shrink-0 text-secondary">{group.items.length}</span>
                   </span>
-                  <ProjectPicker
+                  <TagChoicePicker
+                    {...picker}
                     label={
-                      group.folder
-                        ? `Project for folder ${path}`
-                        : 'Project for files with no folder'
+                      group.folder ? `Tags for folder ${path}` : 'Tags for files with no folder'
                     }
                     value={groupValue}
-                    options={options}
                     onChange={(value) =>
                       onChoices({
                         ...choices,
@@ -817,7 +805,7 @@ function ReviewStep({
                       })
                     }
                     onReset={
-                      choices.groups[group.folder] !== undefined && groupValue !== fallback
+                      choices.groups[group.folder] !== undefined && !sameTags(groupValue, fallback)
                         ? () => {
                             const { [group.folder]: _, ...rest } = choices.groups;
                             onChoices({ ...choices, groups: rest });
@@ -834,15 +822,15 @@ function ReviewStep({
                         key={item.candidate.id}
                         item={item}
                         clash={clashes(item)}
-                        clashOutsideProjects={rowValue === NO_PROJECT}
+                        clashUntagged={rowValue.length === 0}
                         customKinds={vault.customKinds}
                         warningDays={vault.settings.expiryWarningDays}
                         onChange={onItem}
-                        project={
-                          <ProjectPicker
-                            label={`Project for ${item.candidate.name}`}
+                        tags={
+                          <TagChoicePicker
+                            {...picker}
+                            label={`Tags for ${item.candidate.name}`}
                             value={rowValue}
-                            options={options}
                             onChange={(value) =>
                               onChoices({
                                 ...choices,
@@ -850,7 +838,7 @@ function ReviewStep({
                               })
                             }
                             onReset={
-                              rowValue === groupValue
+                              sameTags(rowValue, groupValue)
                                 ? undefined
                                 : () => {
                                     const { [item.candidate.id]: _, ...rest } = choices.rows;
@@ -888,40 +876,56 @@ function ReviewStep({
   );
 }
 
-/** A compact project picker with a quiet Reset when it differs from what it would inherit. */
-function ProjectPicker({
+/** A compact tag picker with a quiet Reset when it differs from what it would inherit. */
+function TagChoicePicker({
   label,
   value,
-  options,
+  tags,
+  newTagIds,
+  onCreate,
   onChange,
   onReset,
+  resetLabel = 'Reset',
+  placeholder = 'No tags',
 }: {
   label: string;
-  value: string;
-  options: SelectOption<string>[];
-  onChange: (value: string) => void;
+  value: readonly string[];
+  tags: Tag[];
+  newTagIds: ReadonlySet<string>;
+  onCreate: (tag: Tag) => void;
+  onChange: (value: string[]) => void;
   onReset?: () => void;
+  resetLabel?: string;
+  placeholder?: string;
 }) {
   return (
     <span className="flex min-w-0 items-center gap-2 max-md:w-full">
-      <Select
+      <TagPicker
         compact
         label={label}
+        placeholder={placeholder}
         value={value}
+        tags={tags}
+        newTagIds={newTagIds}
+        onCreate={onCreate}
         onChange={onChange}
-        options={options}
-        className="max-w-(--size-menu-panel-width) max-md:max-w-none max-md:flex-1"
+        className="w-(--keys-import-tags-width) max-md:w-auto max-md:flex-1"
       />
       {onReset && (
         <button
           type="button"
           onClick={onReset}
-          aria-label={`Reset ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
+          aria-label={`${resetLabel}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
           className="shrink-0 rounded-sm px-1 text-callout text-secondary hover:text-primary max-md:min-h-(--size-touch-target) max-md:px-2"
         >
-          Reset
+          {resetLabel}
         </button>
       )}
     </span>
   );
+}
+
+/** Tag ids in a stable order, as one key. */
+function tagSetKey(ids: readonly string[]): string {
+  return ids.toSorted().join('\n');
 }

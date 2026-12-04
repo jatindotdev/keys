@@ -10,19 +10,20 @@ import {
   Settings01Icon,
   Upload01Icon,
 } from '@hugeicons/core-free-icons';
-import { Link, useRouterState } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import type { MouseEvent, ReactNode } from 'react';
 
 import { currentVersion } from '@/core/merge';
 import type { View } from '@/core/select';
+import { tagCounts } from '@/core/tags';
 import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
 import { IconButton } from '@/ui/button';
 import { Icon, type IconSvgElement } from '@/ui/icon';
-import { ProjectDot } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
 import { Wordmark } from '../gate/wordmark';
+import { TagMark } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
 import { useAttention, useVault } from '../vault-hooks';
 import { SyncStatus } from './sync-status';
@@ -36,6 +37,8 @@ function NavRow({
   active,
   to,
   search,
+  onClick,
+  title,
 }: {
   icon?: IconSvgElement;
   dot?: ReactNode;
@@ -44,12 +47,16 @@ function NavRow({
   tone?: 'warning' | 'danger';
   active: boolean;
   to: '/' | '/settings' | '/import';
-  search?: Record<string, string | undefined>;
+  search?: Record<string, string | string[] | undefined>;
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  title?: string;
 }) {
   return (
     <Link
       to={to}
       search={search}
+      onClick={onClick}
+      title={title}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'group flex h-(--size-main-window-sidebar-row-height) items-center gap-2.5 rounded-menu-row px-2.5 text-body',
@@ -108,24 +115,34 @@ function Group({
   );
 }
 
-/** The desktop sidebar: views, projects, and the vault's own actions. */
+/** The desktop sidebar: views, tags, and the vault's own actions. */
 export function Sidebar() {
   const vault = useVault();
   const { session } = useSession();
-  const counts = useAttention();
+  const attentionCounts = useAttention();
   const location = useRouterState({ select: (s) => s.location });
-  const search = location.search as { view?: View; project?: string };
+  const navigate = useNavigate();
+  const search = location.search as { view?: View; tags?: string[] };
   const onList = location.pathname === '/' || location.pathname.startsWith('/c/');
   const view = search.view ?? 'all';
-  const isView = (v: View) => onList && !search.project && view === v;
-  const live = Object.values(vault.credentials)
+  const selectedTags = onList ? (search.tags ?? []) : [];
+  const isView = (v: View) => onList && selectedTags.length === 0 && view === v;
+  const total = Object.values(vault.credentials)
     .map(currentVersion)
-    .filter((v) => !v.deleted);
-  const total = live.length;
-  const projectCounts = new Map<string, number>();
-  for (const version of live) {
-    if (version.project)
-      projectCounts.set(version.project, (projectCounts.get(version.project) ?? 0) + 1);
+    .filter((v) => !v.deleted).length;
+  const counts = tagCounts(vault);
+
+  /**
+   * ⌘ or Ctrl click adds the tag to the filter (or takes it off), so the list shows
+   * credentials carrying every selected tag. A plain click shows that tag alone.
+   */
+  function combine(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    const next = selectedTags.includes(id)
+      ? selectedTags.filter((t) => t !== id)
+      : [...selectedTags, id];
+    void navigate({ to: '/', search: next.length > 0 ? { tags: next } : {} });
   }
 
   return (
@@ -156,8 +173,14 @@ export function Sidebar() {
           <NavRow
             icon={Clock01Icon}
             label="Expiring soon"
-            count={counts.expiring + counts.expired}
-            tone={counts.expired > 0 ? 'danger' : counts.expiring > 0 ? 'warning' : undefined}
+            count={attentionCounts.expiring + attentionCounts.expired}
+            tone={
+              attentionCounts.expired > 0
+                ? 'danger'
+                : attentionCounts.expiring > 0
+                  ? 'warning'
+                  : undefined
+            }
             active={isView('expiring')}
             to="/"
             search={{ view: 'expiring' }}
@@ -165,17 +188,17 @@ export function Sidebar() {
           <NavRow
             icon={RefreshIcon}
             label="Rotation due"
-            count={counts.rotation}
-            tone={counts.rotation > 0 ? 'warning' : undefined}
+            count={attentionCounts.rotation}
+            tone={attentionCounts.rotation > 0 ? 'warning' : undefined}
             active={isView('rotation')}
             to="/"
             search={{ view: 'rotation' }}
           />
-          {counts.conflicts > 0 && (
+          {attentionCounts.conflicts > 0 && (
             <NavRow
               icon={GitCompareIcon}
               label="Edited in two places"
-              count={counts.conflicts}
+              count={attentionCounts.conflicts}
               tone="warning"
               active={isView('conflicts')}
               to="/"
@@ -192,29 +215,31 @@ export function Sidebar() {
         </Group>
 
         <Group
-          label="Projects"
+          label="Tags"
           action={
             <IconButton
               icon={Add01Icon}
-              label="New project"
-              onClick={() => setUi({ newProject: true })}
+              label="New tag"
+              onClick={() => setUi({ tagSheet: { mode: 'new' } })}
             />
           }
         >
-          {vault.projects.length === 0 && (
+          {vault.tags.length === 0 && (
             <p className="px-2.5 py-1 text-callout text-secondary">
-              Group credentials by app or service.
+              Group credentials by app, client or anything else.
             </p>
           )}
-          {vault.projects.map((project) => (
+          {vault.tags.map((tag) => (
             <NavRow
-              key={project.id}
-              dot={<ProjectDot hue={project.hue} className="mx-1" />}
-              label={project.name}
-              count={projectCounts.get(project.id)}
-              active={onList && search.project === project.id}
+              key={tag.id}
+              dot={<TagMark tag={tag} size="sidebar" />}
+              label={tag.name}
+              title={`${tag.name}. ${MOD_KEY} click to combine.`}
+              count={counts.get(tag.id)}
+              active={selectedTags.includes(tag.id)}
               to="/"
-              search={{ project: project.id }}
+              search={{ tags: [tag.id] }}
+              onClick={(event) => combine(event, tag.id)}
             />
           ))}
         </Group>
@@ -233,12 +258,12 @@ export function Sidebar() {
           active={location.pathname === '/settings'}
           to="/settings"
         />
-        {counts.expired > 0 && (
+        {attentionCounts.expired > 0 && (
           <p className="mt-2 flex items-center gap-1.5 px-2.5 text-callout text-danger">
             <Icon icon={Alert02Icon} size="row" />
-            {counts.expired === 1
+            {attentionCounts.expired === 1
               ? '1 credential has expired'
-              : `${counts.expired} credentials have expired`}
+              : `${attentionCounts.expired} credentials have expired`}
           </p>
         )}
         <SyncStatus />

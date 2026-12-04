@@ -14,15 +14,17 @@ import { useMemo, useState } from 'react';
 
 import { kind, kindLabel } from '@/core/kinds';
 import { currentVersion } from '@/core/merge';
+import { tagsOf } from '@/core/select';
 import { copySecret } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
 import { Icon, type IconSvgElement } from '@/ui/icon';
 import { Kbd } from '@/ui/kbd';
-import { EnvironmentTag, ProjectDot } from '@/ui/tag';
+import { EnvironmentTag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
 import { KindGlyph } from '../kind-glyph';
+import { TagTile } from '../tags/tag-visuals';
 import { setUi, useUi } from '../ui-state';
 import { useVault } from '../vault-hooks';
 
@@ -39,6 +41,8 @@ interface Item {
   hint?: string;
   icon?: IconSvgElement;
   credentialId?: string;
+  /** A tag's id, so its row draws the tag's own icon. */
+  tagId?: string;
   run: () => void;
   /** ⌘↵: copy the credential's main secret instead of opening it. */
   alt?: () => void;
@@ -114,23 +118,23 @@ function PaletteBody() {
         icon: LockIcon,
         run: () => session.lock(),
       },
-      ...vault.projects.map((p) => ({
-        id: `project-${p.id}`,
-        label: `Go to ${p.name}`,
-        run: () => void navigate({ to: '/', search: { project: p.id } }),
+      ...vault.tags.map((t) => ({
+        id: `tag-${t.id}`,
+        tagId: t.id,
+        label: `Go to ${t.name}`,
+        run: () => void navigate({ to: '/', search: { tags: [t.id] } }),
       })),
     ];
     const credentials: Item[] = [];
     for (const credential of Object.values(vault.credentials)) {
       const v = currentVersion(credential);
       if (v.deleted) continue;
-      const project = vault.projects.find((p) => p.id === v.project);
+      const tags = tagsOf(v, vault.tags);
       const text = [
         v.name,
         kindLabel(v.kind, vault.customKinds),
         v.provider ?? '',
-        project?.name ?? '',
-        ...v.labels,
+        ...tags.map((t) => t.name),
         ...Object.values(v.env),
       ].join(' ');
       if (words.length > 0 && !matches(text)) continue;
@@ -140,7 +144,7 @@ function PaletteBody() {
         id: credential.id,
         credentialId: credential.id,
         label: v.name,
-        hint: [kindLabel(v.kind, vault.customKinds), project?.name].filter(Boolean).join(' · '),
+        hint: [kindLabel(v.kind, vault.customKinds), ...tags.map((t) => t.name)].join(' · '),
         run: () => void navigate({ to: '/c/$id', params: { id: credential.id } }),
         alt: mainField
           ? () =>
@@ -204,9 +208,7 @@ function PaletteBody() {
         {items.map((item, i) => {
           const v = item.credentialId ? vault.credentials[item.credentialId] : undefined;
           const version = v ? currentVersion(v) : undefined;
-          const project = version
-            ? vault.projects.find((p) => p.id === version.project)
-            : undefined;
+          const tag = item.tagId ? vault.tags.find((t) => t.id === item.tagId) : undefined;
           return (
             <div
               key={item.id}
@@ -226,6 +228,8 @@ function PaletteBody() {
             >
               {version ? (
                 <KindGlyph kindId={version.kind} customKinds={vault.customKinds} />
+              ) : tag ? (
+                <TagTile tag={tag} />
               ) : (
                 <span className="flex size-8 items-center justify-center text-secondary">
                   {item.icon && <Icon icon={item.icon} size="large" />}
@@ -235,7 +239,6 @@ function PaletteBody() {
                 <span className="truncate text-body text-primary">{item.label}</span>
                 {item.hint && (
                   <span className="flex items-center gap-1.5 truncate text-caption text-secondary">
-                    {project && <ProjectDot hue={project.hue} />}
                     {item.hint}
                   </span>
                 )}

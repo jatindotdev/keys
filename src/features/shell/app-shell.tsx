@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 
 import { CredentialEditor } from '../credential/editor';
 import { HistorySheet } from '../credential/history';
-import { NewProjectSheet } from '../projects/new-project';
+import { TagSheet } from '../tags/tag-sheet';
 import { CommandPalette } from './command-palette';
 import { PhoneTabs } from './phone-tabs';
 import { useShortcuts } from './shortcuts';
@@ -26,7 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CommandPalette />
       <CredentialEditor />
       <HistorySheet />
-      <NewProjectSheet />
+      <TagSheet />
       {FixtureToggle && (
         <Suspense>
           <FixtureToggle />

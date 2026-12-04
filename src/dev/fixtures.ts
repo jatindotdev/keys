@@ -8,7 +8,37 @@
  * The values are plausible, not random: real naming patterns, real token shapes, and the
  * lengths people actually produce (there's no length limit on any field in Keys).
  */
+import { upgradeVault } from '@/core/migrate';
 import type { Credential, CredentialVersion, VaultDoc } from '@/core/model';
+import { TAG_ICON_GROUPS } from '@/features/tags/tag-icons';
+
+/**
+ * Fixtures are written in the format 1 shape (projects with hues, free-text labels) and go
+ * through `upgradeVault`, so every fixture also exercises the migration.
+ */
+type LegacyVersion = Partial<Omit<CredentialVersion, 'tags'>> & {
+  project?: string;
+  labels?: string[];
+};
+
+/** A format 1 document: `upgradeVault` makes it a `VaultDoc`. */
+function upgraded(doc: Omit<VaultDoc, 'tags'> & { projects: unknown[]; tags?: unknown }): VaultDoc {
+  // The real vault's own tags would otherwise mix into the fixture.
+  return upgradeVault({ ...doc, tags: [] });
+}
+
+const ALL_TAG_ICONS = TAG_ICON_GROUPS.flatMap((g) => g.icons.map((i) => i.id));
+
+/** Gives worst-case tags every icon in turn, so the chooser's whole set shows up somewhere. */
+function varyIcons(doc: VaultDoc): VaultDoc {
+  return {
+    ...doc,
+    tags: doc.tags.map((t, i) => ({
+      ...t,
+      icon: ALL_TAG_ICONS[i % ALL_TAG_ICONS.length] ?? t.icon,
+    })),
+  };
+}
 
 export type FixtureMode = 'real' | 'worst' | 'empty' | 'one' | 'many';
 
@@ -29,7 +59,7 @@ function iso(daysFromNow: number): string {
 let counter = 0;
 
 /** A version with the boring fields filled in; `extra` overrides any of them. */
-function version(extra: Partial<CredentialVersion>, parents: string[] = []): CredentialVersion {
+function version(extra: LegacyVersion, parents: string[] = []): CredentialVersion {
   counter += 1;
   return {
     versionId: `fx-v${counter}`,
@@ -37,7 +67,7 @@ function version(extra: Partial<CredentialVersion>, parents: string[] = []): Cre
     createdAt: iso(-1),
     kind: 'token',
     name: 'Untitled',
-    labels: [],
+    tags: [],
     notes: '',
     fields: {},
     files: {},
@@ -47,7 +77,7 @@ function version(extra: Partial<CredentialVersion>, parents: string[] = []): Cre
 }
 
 /** A credential with `count` linear versions, the last one being `latest`. */
-function credential(id: string, latest: Partial<CredentialVersion>, count = 1): Credential {
+function credential(id: string, latest: LegacyVersion, count = 1): Credential {
   const versions: CredentialVersion[] = [];
   let parent: string | undefined;
   for (let i = 0; i < count; i++) {
@@ -227,44 +257,46 @@ function worst(real: VaultDoc): VaultDoc {
       deleted: true,
     }),
   );
-  return {
-    ...real,
-    credentials: Object.fromEntries(list.map((c) => [c.id, c])),
-    projects,
-    customKinds: [
-      {
-        id: 'fx-kind',
-        name: 'Partner SFTP drop with account number and onboarding checklist',
-        fields: [
-          {
-            key: 'Partner account number (assigned by onboarding team)',
-            label: 'Partner account number (assigned by onboarding team)',
-            secret: false,
-          },
-          {
-            key: 'Very long field label that someone typed in a hurry while onboarding',
-            label: 'Very long field label that someone typed in a hurry while onboarding',
-            secret: true,
-          },
-        ],
-      },
-    ],
-    slots: [
-      ...real.slots,
-      {
-        slotId: 'fx-slot-1',
-        type: 'passkey',
-        label: 'Aleksandra’s MacBook Pro (16-inch, 2026) in Chrome Canary',
-        createdAt: iso(-400),
-      },
-      { slotId: 'fx-slot-2', type: 'passkey', label: 'J', createdAt: iso(-2) },
-    ],
-  };
+  return varyIcons(
+    upgraded({
+      ...real,
+      credentials: Object.fromEntries(list.map((c) => [c.id, c])),
+      projects,
+      customKinds: [
+        {
+          id: 'fx-kind',
+          name: 'Partner SFTP drop with account number and onboarding checklist',
+          fields: [
+            {
+              key: 'Partner account number (assigned by onboarding team)',
+              label: 'Partner account number (assigned by onboarding team)',
+              secret: false,
+            },
+            {
+              key: 'Very long field label that someone typed in a hurry while onboarding',
+              label: 'Very long field label that someone typed in a hurry while onboarding',
+              secret: true,
+            },
+          ],
+        },
+      ],
+      slots: [
+        ...real.slots,
+        {
+          slotId: 'fx-slot-1',
+          type: 'passkey',
+          label: 'Aleksandra’s MacBook Pro (16-inch, 2026) in Chrome Canary',
+          createdAt: iso(-400),
+        },
+        { slotId: 'fx-slot-2', type: 'passkey', label: 'J', createdAt: iso(-2) },
+      ],
+    }),
+  );
 }
 
 function one(real: VaultDoc): VaultDoc {
   counter = 0;
-  return {
+  return upgraded({
     ...real,
     credentials: {
       'fx-only': credential('fx-only', {
@@ -280,7 +312,7 @@ function one(real: VaultDoc): VaultDoc {
       }),
     },
     projects: [{ id: 'fx-p1', name: 'Splito', hue: 140 }],
-  };
+  });
 }
 
 const KIND_CYCLE = ['token', 'login', 'access-key', 'tls.certificate', 'ssh.key', 'database.url'];
@@ -307,7 +339,7 @@ function many(real: VaultDoc): VaultDoc {
       fields: { value: `value-${i}` },
     });
   }
-  return { ...real, credentials, projects };
+  return upgraded({ ...real, credentials, projects });
 }
 
 const cache = new WeakMap<VaultDoc, Map<FixtureMode, VaultDoc>>();
@@ -329,7 +361,7 @@ export function fixtureVault(real: VaultDoc, mode: FixtureMode): VaultDoc {
           ? one(real)
           : mode === 'many'
             ? many(real)
-            : { ...real, credentials: {}, projects: [], customKinds: [] };
+            : { ...real, credentials: {}, tags: [], customKinds: [] };
     byMode.set(mode, doc);
   }
   return doc;

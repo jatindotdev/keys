@@ -15,7 +15,7 @@ const TONES: Record<Tone, string> = {
 
 /**
  * A small label: provider, kind, expiry, a status. Never wraps; a label longer than its
- * row (a project or user label) is cut with an ellipsis and keeps its full text as a tooltip.
+ * row (a long tag or provider name) is cut with an ellipsis and keeps its full text as a tooltip.
  */
 export function Tag({
   children,
@@ -73,20 +73,5 @@ export function EnvironmentTag({
       )}
       {compact ? COMPACT_LABELS[environment] : ENVIRONMENT_LABELS[environment]}
     </Tag>
-  );
-}
-
-/** Lightness and chroma of project dots: readable on both light and dark surfaces. */
-const PROJECT_DOT_LIGHTNESS = 0.68;
-const PROJECT_DOT_CHROMA = 0.12;
-
-/** A project's coloured dot, from its hue. */
-export function ProjectDot({ hue, className }: { hue: number; className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn('inline-block size-2 shrink-0 rounded-pill', className)}
-      style={{ background: `oklch(${PROJECT_DOT_LIGHTNESS} ${PROJECT_DOT_CHROMA} ${hue})` }}
-    />
   );
 }

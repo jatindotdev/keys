@@ -10,10 +10,11 @@ export interface UiState {
   /** `instant` when a keyboard shortcut opened it, so the sheet skips its animation. */
   editor?: ({ mode: 'new'; kind?: string } | { mode: 'edit'; id: string }) & { instant?: boolean };
   history?: string;
-  newProject: boolean;
+  /** The tag sheet: a new tag, or editing one (rename, icon and colour, delete). */
+  tagSheet?: { mode: 'new' } | { mode: 'edit'; id: string };
 }
 
-let state: UiState = { palette: false, newProject: false };
+let state: UiState = { palette: false };
 const listeners = new Set<() => void>();
 
 export function setUi(change: Partial<UiState>) {
