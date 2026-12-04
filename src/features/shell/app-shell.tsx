@@ -7,7 +7,6 @@ import { CommandPalette } from './command-palette';
 import { PhoneTabs } from './phone-tabs';
 import { useShortcuts } from './shortcuts';
 import { Sidebar } from './sidebar';
-import { UpdatePrompt } from './update-prompt';
 
 /** The worst-case data switch, in dev builds only (`src/dev/`); production drops it. */
 const FixtureToggle = import.meta.env.DEV ? lazy(() => import('@/dev/fixture-toggle')) : null;
@@ -28,7 +27,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CredentialEditor />
       <HistorySheet />
       <NewProjectSheet />
-      <UpdatePrompt />
       {FixtureToggle && (
         <Suspense>
           <FixtureToggle />

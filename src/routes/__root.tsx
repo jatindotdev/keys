@@ -2,6 +2,7 @@ import { createRootRoute, Outlet } from '@tanstack/react-router';
 
 import { Gate } from '@/features/gate/gate';
 import { useThemePreference } from '@/features/settings/theme';
+import { UpdatePrompt } from '@/features/shell/update-prompt';
 import { Toaster } from '@/ui/toaster';
 import { TooltipProvider } from '@/ui/tooltip';
 
@@ -18,6 +19,7 @@ function Root() {
         <Outlet />
       </Gate>
       <Toaster theme={theme} />
+      <UpdatePrompt />
     </TooltipProvider>
   );
 }
