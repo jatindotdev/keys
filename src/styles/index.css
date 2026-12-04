@@ -63,6 +63,8 @@
   --color-secondary: var(--color-role-text-secondary);
   --color-link: var(--color-role-link);
   --color-on-action: var(--color-role-on-action);
+  --color-knob: var(--color-role-switch-knob);
+  --color-knob-off: var(--keys-knob-off);
 
   --color-action: var(--color-role-action-primary);
   --color-action-hover: var(--color-role-action-primary-hover);
@@ -137,6 +139,8 @@
 
 /* Keys' own values (deviations, recorded in AGENTS.md). */
 :root {
+  /* A switch's off knob: white in both looks on `switchOff`, as Drop and Pane draw it. The on knob is `switchKnob`. */
+  --keys-knob-off: #ffffff;
   /*
    * Stronger curves than the studio's `motion.easing` (which are CSS's built-in
    * strength). Proposed to the studio as a token change; until then, Keys' own.

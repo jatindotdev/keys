@@ -268,6 +268,7 @@
   --color-role-control-boundary: #8a827d;
   --color-role-focus-ring: #ac5327;
   --color-role-switch-off: #d8d2cd;
+  --color-role-switch-knob: #ffffff;
   --color-role-highlight: #fbe6d9;
   --color-role-open-ring: #e9bda2;
   --color-role-track: #efece9;
@@ -346,6 +347,7 @@
   --color-role-control-boundary: #867f79;
   --color-role-focus-ring: #f5b38f;
   --color-role-switch-off: #4c4642;
+  --color-role-switch-knob: #0f0d0b;
   --color-role-highlight: #3f2a19;
   --color-role-open-ring: #684122;
   --color-role-track: #2b2723;
@@ -462,6 +464,7 @@
   --color-role-control-boundary: #8f8882;
   --color-role-focus-ring: #febb97;
   --color-role-switch-off: #56504c;
+  --color-role-switch-knob: #0f0d0b;
   --color-role-highlight: #4a301c;
   --color-role-open-ring: #ab6e4c;
   --color-role-track: #2b2723;
@@ -541,6 +544,7 @@
     --color-role-control-boundary: #867f79;
     --color-role-focus-ring: #f5b38f;
     --color-role-switch-off: #4c4642;
+    --color-role-switch-knob: #0f0d0b;
     --color-role-highlight: #3f2a19;
     --color-role-open-ring: #684122;
     --color-role-track: #2b2723;
@@ -659,6 +663,7 @@
     --color-role-control-boundary: #8f8882;
     --color-role-focus-ring: #febb97;
     --color-role-switch-off: #56504c;
+    --color-role-switch-knob: #0f0d0b;
     --color-role-highlight: #4a301c;
     --color-role-open-ring: #ab6e4c;
     --color-role-track: #2b2723;
