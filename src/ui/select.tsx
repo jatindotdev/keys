@@ -9,7 +9,7 @@ import { Icon } from './icon';
 export interface SelectOption<T extends string> {
   value: T;
   label: string;
-  /** Drawn before the label in the menu, such as a project's dot. */
+  /** Drawn before the label, in the menu and on the trigger, such as a project's dot. */
   icon?: ReactNode;
 }
 
@@ -20,6 +20,7 @@ export function Select<T extends string>({
   options,
   label,
   mono,
+  compact,
   className,
 }: {
   value: T;
@@ -28,6 +29,8 @@ export function Select<T extends string>({
   /** The accessible name when no visible label is tied to it. */
   label?: string;
   mono?: boolean;
+  /** Drops the minimum width, so it fits beside a row's name and truncates long labels. */
+  compact?: boolean;
   className?: string;
 }) {
   return (
@@ -41,15 +44,26 @@ export function Select<T extends string>({
       <BaseSelect.Trigger
         aria-label={label}
         className={cn(
-          'pressable inline-flex h-(--size-select-height) transition-[background-color,transform] duration-(--keys-duration-press) ease-out min-w-(--size-select-min-width) items-center justify-between gap-2',
+          'pressable inline-flex h-(--size-select-height) transition-[background-color,transform] duration-(--keys-duration-press) ease-out items-center justify-between gap-2',
+          compact ? 'min-w-0' : 'min-w-(--size-select-min-width)',
           'rounded-control border border-hairline bg-raised pl-(--size-select-padding-leading) pr-2 text-body text-primary',
           'hover:bg-card data-popup-open:outline-(length:--border-open-ring) data-popup-open:outline-open-ring max-md:min-h-(--size-touch-target)',
           mono && 'value',
           className,
         )}
       >
-        <BaseSelect.Value />
-        <BaseSelect.Icon className="text-secondary">
+        <BaseSelect.Value className="flex min-w-0 items-center gap-(--size-select-row-icon-gap)">
+          {(current: T) => {
+            const option = options.find((o) => o.value === current);
+            return (
+              <>
+                {option?.icon}
+                <span className="truncate">{option?.label}</span>
+              </>
+            );
+          }}
+        </BaseSelect.Value>
+        <BaseSelect.Icon className="shrink-0 text-secondary">
           <Icon icon={ArrowDown01Icon} size="row" />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
