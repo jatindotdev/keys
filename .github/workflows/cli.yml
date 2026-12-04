@@ -2,7 +2,7 @@
 # which cli/install.sh and `keys update` install from. The bundle (keys.mjs)
 # builds on Ubuntu on every CLI change. The Secure Enclave helper
 # (Keys.app, shipped zipped as Keys.app.zip) needs a Mac, so it builds only
-# when cli/enclave/ or its icon changes, or by hand with "enclave"; otherwise
+# when cli/enclave/ (its code or Keys.icns) changes, or by hand with "enclave"; otherwise
 # the helper already in cli-latest is kept.
 # Release assets: keys.mjs, Keys.app.zip, install.sh, version.json (commit and
 # build time) and SHA256SUMS over all four.
@@ -19,7 +19,6 @@ on:
       - package.json
       - pnpm-lock.yaml
       - vite.cli.config.ts
-      - public/icon-512.png
       - .github/workflows/cli.yml
   workflow_dispatch:
     inputs:
@@ -61,7 +60,6 @@ jobs:
           filters: |
             enclave:
               - cli/enclave/**
-              - public/icon-512.png
 
   bundle:
     name: Bundle (tests, keys.mjs)
