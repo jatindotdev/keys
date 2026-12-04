@@ -1,4 +1,10 @@
-import { type DotenvEntry, exportDotenvFor } from '@/core/env';
+import {
+  type DotenvEntry,
+  envPlan,
+  exportDotenvFor,
+  FILE_ENV_PREFIX,
+  isValidEnvName,
+} from '@/core/env';
 import {
   changeKindFields,
   DEFAULT_KIND,
@@ -146,6 +152,19 @@ export interface FieldInfo {
   set: boolean;
   /** Whether the kind hides it (unknown fields count as secret). */
   secret: boolean;
+  env?: EnvInfo;
+}
+
+/**
+ * The env var a field or file goes in. `source` is `own` when the credential's
+ * own `env` entry names it, else `default` (its kind, provider or name).
+ * `exported` is false for an own entry `envPlan` skips: an empty field, an
+ * invalid name, or a name another field already took.
+ */
+export interface EnvInfo {
+  name: string;
+  source: 'own' | 'default';
+  exported: boolean;
 }
 
 /** A credential described for `keys show`: everything but values and notes' text. */
@@ -161,7 +180,26 @@ export interface Detail {
   notesLength: number;
   /** The kind's fields in its order, then any others the credential has. */
   fields: FieldInfo[];
-  files: { name: string; size: number; type?: string }[];
+  files: { name: string; size: number; type?: string; env?: EnvInfo }[];
+  /** Why an env name was skipped: names credentials, fields and variables, never values. */
+  envWarnings: string[];
+}
+
+/** Each field's and file's env var, keyed as `CredentialVersion.env` is. */
+function envInfo(vault: VaultDoc, current: CredentialVersion) {
+  const plan = envPlan(current, vault.customKinds);
+  const info = new Map<string, EnvInfo>();
+  for (const { field, name } of plan.names) {
+    info.set(field, {
+      name,
+      source: current.env[field] === name ? 'own' : 'default',
+      exported: true,
+    });
+  }
+  for (const [key, name] of Object.entries(current.env)) {
+    if (!info.has(key)) info.set(key, { name, source: 'own', exported: false });
+  }
+  return { info, warnings: plan.warnings };
 }
 
 export function describe(vault: VaultDoc, ref: CredentialRef): Detail {
@@ -170,6 +208,11 @@ export function describe(vault: VaultDoc, ref: CredentialRef): Detail {
   const keys = [
     ...new Set([...(def?.fields.map((f) => f.key) ?? []), ...Object.keys(current.fields)]),
   ];
+  const env = envInfo(vault, current);
+  const withEnv = (key: string) => {
+    const found = env.info.get(key);
+    return found ? { env: found } : {};
+  };
   return {
     id: credential.id,
     name: current.name,
@@ -184,12 +227,15 @@ export function describe(vault: VaultDoc, ref: CredentialRef): Detail {
       label: fieldLabel(def, key),
       set: Boolean(current.fields[key]),
       secret: isSecretField(current.kind, key, vault.customKinds),
+      ...withEnv(key),
     })),
     files: Object.entries(current.files).map(([name, file]) => ({
       name,
       size: file.size,
       ...(file.type ? { type: file.type } : {}),
+      ...withEnv(`${FILE_ENV_PREFIX}${name}`),
     })),
+    envWarnings: env.warnings,
   };
 }
 
@@ -227,18 +273,23 @@ export function fileRef(
   file: string,
 ): { name: string; id: string; size: number } {
   const { current } = requireCredential(vault, ref);
+  const name = fileName(current, file);
+  const found = current.files[name];
+  if (!found) throw new CliError(`${current.name} has no file ${file}.`, EXIT.notFound);
+  return { name, id: found.id, size: found.size };
+}
+
+/** An attached file's name: exact, else without case. Throws listing the files when there's none. */
+function fileName(current: CredentialVersion, file: string): string {
   const names = Object.keys(current.files);
   const name =
     names.find((n) => n === file) ??
     names.find((n) => n.toLocaleLowerCase() === file.toLocaleLowerCase());
-  const found = name === undefined ? undefined : current.files[name];
-  if (name === undefined || !found) {
-    throw new CliError(
-      `${current.name} has no file ${file}. ${names.length > 0 ? `Files: ${names.join(', ')}.` : 'It has no files.'}`,
-      EXIT.notFound,
-    );
-  }
-  return { name, id: found.id, size: found.size };
+  if (name !== undefined) return name;
+  throw new CliError(
+    `${current.name} has no file ${file}. ${names.length > 0 ? `Files: ${names.join(', ')}.` : 'It has no files.'}`,
+    EXIT.notFound,
+  );
 }
 
 /** One line of `keys tags`. */
@@ -360,8 +411,12 @@ export type Edit =
   | { type: 'untag'; ref: CredentialRef; tags: string[] }
   | { type: 'rename'; ref: CredentialRef; to: string }
   | { type: 'kind'; ref: CredentialRef; kind: string }
+  | { type: 'env-name'; ref: CredentialRef; target: EnvTarget; name?: string }
   | { type: 'tag-rename'; tag: string; to: string }
   | { type: 'tag-delete'; tag: string };
+
+/** A field (by key or label) or an attached file, for `keys env-name`. */
+export type EnvTarget = { field: string } | { file: string };
 
 /** What an edit did, in words for the terminal. `changed` is false when there was nothing to do. */
 export interface EditResult {
@@ -472,6 +527,66 @@ function changeKind(draft: VaultDoc, ref: CredentialRef, typed: string): EditRes
   return { changed: true, message: `${current.name} is now a ${to.label}.` };
 }
 
+/**
+ * Sets the credential's own env var name for a field or file, or clears it
+ * (`name` undefined) so the default applies. The field must be one of its
+ * kind's, as `envPlan` requires.
+ */
+function setEnvName(
+  draft: VaultDoc,
+  ref: CredentialRef,
+  target: EnvTarget,
+  typed: string | undefined,
+): EditResult {
+  const found = requireCredential(draft, ref);
+  const { current } = found;
+  const def = kindDef(current.kind, draft.customKinds);
+  if (def?.acceptsAnyField) {
+    throw new CliError(
+      `A ${def.label}’s field names are its env var names. Rename the field instead.`,
+      EXIT.usage,
+    );
+  }
+  let key: string;
+  let what: string;
+  if ('file' in target) {
+    const name = fileName(current, target.file);
+    key = `${FILE_ENV_PREFIX}${name}`;
+    what = `file ${name}`;
+  } else {
+    key = fieldFor(def, def ? [] : Object.keys(current.fields), target.field);
+    what = fieldLabel(def, key);
+  }
+  const env = { ...current.env };
+  if (typed === undefined) {
+    if (env[key] === undefined) {
+      return { changed: false, message: `${current.name} has no env name of its own for ${what}.` };
+    }
+    delete env[key];
+    newVersion(found, { env });
+    const fallback = envPlan({ ...current, env }, draft.customKinds).names.find(
+      (n) => n.field === key,
+    );
+    const now = fallback ? `It now uses the default, ${fallback.name}.` : 'It has no env name now.';
+    return { changed: true, message: `Cleared ${current.name}’s own env name for ${what}. ${now}` };
+  }
+  const name = typed.trim();
+  if (!isValidEnvName(name)) {
+    throw new CliError(
+      `${name || 'A blank name'} isn’t a valid env var name. Use letters, digits and _, not starting with a digit.`,
+      EXIT.usage,
+    );
+  }
+  if (env[key] === name) {
+    return { changed: false, message: `${current.name}’s ${what} already goes in ${name}.` };
+  }
+  env[key] = name;
+  newVersion(found, { env });
+  const warnings = envPlan({ ...current, env }, draft.customKinds).warnings;
+  const note = warnings.length > 0 ? `\n${warnings.join('\n')}` : '';
+  return { changed: true, message: `${current.name}’s ${what} now goes in ${name}.${note}` };
+}
+
 function renameTag(draft: VaultDoc, typed: string, to: string): EditResult {
   const tag = requireTag(draft, typed);
   const name = to.trim();
@@ -507,6 +622,8 @@ export function applyEdit(draft: VaultDoc, edit: Edit): EditResult {
       return rename(draft, edit.ref, edit.to);
     case 'kind':
       return changeKind(draft, edit.ref, edit.kind);
+    case 'env-name':
+      return setEnvName(draft, edit.ref, edit.target, edit.name);
     case 'tag-rename':
       return renameTag(draft, edit.tag, edit.to);
     case 'tag-delete':

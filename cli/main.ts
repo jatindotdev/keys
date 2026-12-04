@@ -28,7 +28,7 @@ import {
 import { remoteStorage } from './remote';
 import { cliSession, NodeHost } from './session';
 import { terminalPrompter } from './tty';
-import type { CredentialRef, Detail, Edit, Summary, TagInfo } from './vault-ops';
+import type { CredentialRef, Detail, Edit, EnvInfo, Summary, TagInfo } from './vault-ops';
 
 /**
  * `keys`: the Keys vault from the terminal. Every command that needs the vault
@@ -41,7 +41,8 @@ import type { CredentialRef, Detail, Edit, Summary, TagInfo } from './vault-ops'
 
 const USAGE = `Usage: keys <command>
 
-  show <name>            Kind, tags, fields set or empty, files. No values (--json)
+  show <name>            Kind, tags, fields set or empty, files, env names.
+                         No values (--json)
   get <name> <field>     Print one value (--copy, --out <path>, --sha256)
   get <name> --file <f>  An attached file to stdout (--out <path>, --sha256)
   verify <name> <field> <path>  MATCH or DIFFERENT against a local file
@@ -53,6 +54,8 @@ const USAGE = `Usage: keys <command>
   set <name> <field>     Save a value read from stdin (--kind for a new one)
   rename <name> <new>    Rename a credential
   kind <name> <kind>     Change the kind, only if no field or file is lost
+  env-name <name> <field> <VAR>  Set the env var a field goes in (--clear
+                         for the default; --file <f> in place of the field)
   tag <name> <tag>...    Add tags (makes missing ones)
   untag <name> <tag>...  Remove tags
   tags                   List tags with their counts (--json)
@@ -187,6 +190,12 @@ function size(bytes: number): string {
   return `${(bytes / KIB / KIB).toFixed(1)} MB`;
 }
 
+/** An env var as `show` prints it: `NAME (own)`, `NAME (default)`, or `NAME (own, not exported)`. */
+function envText(env: EnvInfo | undefined): string {
+  if (!env) return '';
+  return `${env.name} (${env.source}${env.exported ? '' : ', not exported'})`;
+}
+
 /** `keys show` as text. Never a value: field values aren't in `Detail` at all. */
 function detailText(d: Detail, now = Date.now()): string {
   const about = [
@@ -202,8 +211,9 @@ function detailText(d: Detail, now = Date.now()): string {
     f.label,
     f.set ? 'set' : 'empty',
     f.secret ? 'secret' : '',
+    envText(f.env),
   ]);
-  const files = d.files.map((f) => [f.name, size(f.size), f.type ?? '']);
+  const files = d.files.map((f) => [f.name, size(f.size), f.type ?? '', envText(f.env)]);
   return [
     d.name,
     columns(about, '  '),
@@ -211,6 +221,7 @@ function detailText(d: Detail, now = Date.now()): string {
     fields.length > 0 ? columns(fields, '  ') : '  none',
     'Files',
     files.length > 0 ? columns(files, '  ') : '  none',
+    ...(d.envWarnings.length > 0 ? ['Env warnings', ...d.envWarnings.map((w) => `  ${w}`)] : []),
     '',
   ].join('\n');
 }
@@ -412,6 +423,32 @@ async function editCredential(ctx: Context, command: string, args: string[]) {
   else await edit(ctx, { type: 'kind', ref, kind: first });
 }
 
+/** `keys env-name <name> <field> <VAR>`, `--clear`, or `--file <f>` in place of the field. */
+async function envName(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, {
+    ...REF_OPTIONS,
+    clear: { type: 'boolean' },
+    file: { type: 'string' },
+  });
+  const target = credentialRef(values, positionals);
+  const file = str(values.file);
+  const rest = target?.rest ?? [];
+  const words = (file === undefined ? 1 : 0) + (values.clear ? 0 : 1);
+  if (!target || rest.length !== words) {
+    throw new CliError(
+      'Usage: keys env-name <name> <field> <VAR>, --clear in place of <VAR>, --file <f> in place of <field>',
+      EXIT.usage,
+    );
+  }
+  const [first = '', second] = rest;
+  await edit(ctx, {
+    type: 'env-name',
+    ref: target.ref,
+    target: file === undefined ? { field: first } : { file },
+    ...(values.clear ? {} : { name: file === undefined ? (second ?? '') : first }),
+  });
+}
+
 async function editTag(ctx: Context, command: 'tag-rename' | 'tag-delete', args: string[]) {
   const { positionals } = parse(args, {});
   const [tag, to, ...extra] = positionals;
@@ -602,6 +639,9 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
       case 'rename':
       case 'kind':
         await editCredential(ctx, command, args);
+        return EXIT.ok;
+      case 'env-name':
+        await envName(ctx, args);
         return EXIT.ok;
       case 'tag-rename':
       case 'tag-delete':

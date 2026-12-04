@@ -267,6 +267,29 @@ describe('auditing without values', () => {
     expect((await run(w, 'show', 'nope')).code).toBe(EXIT.notFound);
   });
 
+  it('show prints each field’s env name and where it comes from, never a value', async () => {
+    const w = await loggedIn();
+    await run(w, 'env-name', 'Database', 'url', 'PG_URL');
+    await run(w, 'env-name', 'Stripe', 'host', 'STRIPE_HOST');
+    const text = await run(w, 'show', 'Database');
+    expect(text.out).toMatch(/url\s+URL\s+set\s+secret\s+PG_URL \(own\)/);
+    expect(text.out).not.toContain('postgres://');
+    const stripe = await run(w, 'show', 'Stripe');
+    expect(stripe.out).toMatch(/value\s+Token\s+set\s+secret\s+STRIPE \(default\)/);
+    expect(stripe.out).toMatch(/host\s+Host\s+empty\s+STRIPE_HOST \(own, not exported\)/);
+    expect(stripe.out).not.toContain(STRIPE);
+    const json: unknown = JSON.parse((await run(w, 'show', 'Database', '--json')).out);
+    expect(json).toMatchObject({
+      fields: expect.arrayContaining([
+        expect.objectContaining({
+          key: 'url',
+          env: { name: 'PG_URL', source: 'own', exported: true },
+        }),
+      ]),
+      envWarnings: [],
+    });
+  });
+
   it('get without a field lists the fields and prints no value', async () => {
     const w = await loggedIn();
     for (const argv of [
@@ -392,6 +415,48 @@ describe('tidying', () => {
     expect(apple.err).toContain('Key ID');
     expect(apple.err).toContain('AuthKey_ABC.p8');
     expect((await run(w, 'kind', 'Stripe', 'nonsense')).code).toBe(EXIT.usage);
+  });
+
+  it('sets and clears a field’s env name, saving nothing for a no-op', async () => {
+    const w = await loggedIn();
+    const set = await run(w, 'env-name', 'stripe', 'token', 'STRIPE_SECRET_KEY');
+    expect(set.code, set.err).toBe(EXIT.ok);
+    expect(set.err).toContain('Stripe’s Token now goes in STRIPE_SECRET_KEY.');
+    const after = await webCredential(w, 'Stripe');
+    expect(after.version?.env).toEqual({ value: 'STRIPE_SECRET_KEY' });
+    expect(after.version?.fields.value).toBe(STRIPE);
+    expect(after.credential?.versions).toHaveLength(2);
+    expect((await run(w, 'env-name', 'Stripe', 'value', 'STRIPE_SECRET_KEY')).err).toContain(
+      'already goes in',
+    );
+    expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(2);
+
+    const cleared = await run(w, 'env-name', 'Stripe', 'value', '--clear');
+    expect(cleared.err).toContain('It now uses the default, STRIPE.');
+    expect((await webCredential(w, 'Stripe')).version?.env).toEqual({});
+    expect((await run(w, 'env-name', 'Stripe', 'value', '--clear')).err).toContain(
+      'has no env name of its own',
+    );
+    expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(3);
+
+    expect((await run(w, 'env-name', 'Stripe', 'value', '1BAD')).code).toBe(EXIT.usage);
+    const notField = await run(w, 'env-name', 'Stripe', 'password', 'X');
+    expect(notField.code).toBe(EXIT.usage);
+    expect(notField.err).toContain('has no password');
+    expect((await run(w, 'env-name', 'Stripe', 'value')).code).toBe(EXIT.usage);
+    expect((await run(w, 'env-name', 'Stripe', 'value', 'X', '--clear')).code).toBe(EXIT.usage);
+    expect((await webCredential(w, 'Stripe')).credential?.versions).toHaveLength(3);
+  });
+
+  it('sets a file’s env name with --file, and works in agent mode', async () => {
+    const w = await loggedIn();
+    await withAppleKey(w);
+    w.ctx.agentMode = true;
+    const set = await run(w, 'env-name', 'Apple Key', '--file', 'authkey_abc.p8', 'ASC_KEY_PATH');
+    expect(set.code, set.err).toBe(EXIT.ok);
+    const { version } = await webCredential(w, 'Apple Key');
+    expect(version?.env).toEqual({ '@file:AuthKey_ABC.p8': 'ASC_KEY_PATH' });
+    expect((await run(w, 'env-name', 'Apple Key', '--file', 'nope', 'X')).code).toBe(EXIT.notFound);
   });
 
   it('renames and deletes tags with the web’s rules, merging with a web edit', async () => {
