@@ -7,7 +7,8 @@ import { useSyncExternalStore } from 'react';
  */
 export interface UiState {
   palette: boolean;
-  editor?: { mode: 'new'; kind?: string } | { mode: 'edit'; id: string };
+  /** `instant` when a keyboard shortcut opened it, so the sheet skips its animation. */
+  editor?: ({ mode: 'new'; kind?: string } | { mode: 'edit'; id: string }) & { instant?: boolean };
   history?: string;
   newProject: boolean;
 }

@@ -7,15 +7,14 @@ import { useIsPhone } from '@/lib/media';
 
 import { Button } from './button';
 
-const BACKDROP = cn(
-  'fixed inset-0 z-40 bg-scrim transition-opacity duration-(--keys-duration-sheet-in) ease-out',
-  'data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-(--keys-duration-sheet-out)',
-);
+const SCRIM = 'fixed inset-0 z-40 bg-scrim';
 
 /**
  * A modal task: centred on a wide screen (it scales in from the middle, as modals
  * have no trigger to grow from), a bottom sheet on a phone that follows the finger
- * and can be flicked away.
+ * and can be flicked away. The motion is `.sheet-modal` and `.drawer` in
+ * `index.css`. Pass `instant` when a keyboard shortcut opened it: keyboard actions
+ * never animate.
  */
 export function Sheet({
   open,
@@ -25,6 +24,7 @@ export function Sheet({
   children,
   footer,
   width = 'regular',
+  instant,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -33,25 +33,20 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
   width?: 'confirm' | 'regular' | 'wide';
+  instant?: boolean;
 }) {
   const phone = useIsPhone();
   if (phone) {
     return (
       <Drawer.Root open={open} onOpenChange={onOpenChange} swipeDirection="down">
         <Drawer.Portal>
-          <Drawer.Backdrop
-            className={cn(
-              BACKDROP,
-              'opacity-[calc(1-var(--drawer-swipe-progress))] data-swiping:duration-0',
-            )}
-          />
+          <Drawer.Backdrop className={cn(SCRIM, 'drawer-scrim', instant && 'instant')} />
           <Drawer.Viewport className="fixed inset-0 z-50 flex items-end">
             <Drawer.Popup
               className={cn(
-                'flex max-h-[92dvh] w-full flex-col rounded-t-panel bg-base shadow-window outline-none',
-                'translate-y-(--drawer-swipe-movement-y) transition-transform duration-(--keys-duration-sheet-in) ease-drawer',
-                'data-starting-style:translate-y-full data-ending-style:translate-y-full data-ending-style:duration-(--keys-duration-sheet-out)',
-                'data-swiping:select-none data-swiping:duration-0 pb-[env(safe-area-inset-bottom)]',
+                'drawer flex max-h-[92dvh] w-full flex-col rounded-t-panel bg-base shadow-window outline-none',
+                'pb-[env(safe-area-inset-bottom)]',
+                instant && 'instant',
               )}
             >
               <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-pill bg-track" aria-hidden />
@@ -84,14 +79,12 @@ export function Sheet({
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={BACKDROP} />
+        <BaseDialog.Backdrop className={cn(SCRIM, 'sheet-scrim', instant && 'instant')} />
         <BaseDialog.Popup
           className={cn(
             'fixed top-1/2 left-1/2 z-50 flex max-h-[min(85dvh,var(--size-settings-window-max-height))] -translate-x-1/2 -translate-y-1/2 flex-col',
-            'rounded-panel bg-base shadow-window border border-hairline outline-none',
-            'transition-[opacity,scale] duration-(--keys-duration-pop-in) ease-out',
-            'data-starting-style:scale-96 data-starting-style:opacity-0',
-            'data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-(--keys-duration-pop-out)',
+            'sheet-modal rounded-panel bg-base shadow-window border border-hairline outline-none',
+            instant && 'instant',
             width === 'confirm' && 'w-(--size-sheet-confirmation-width)',
             width === 'regular' && 'w-(--size-sheet-width)',
             width === 'wide' &&

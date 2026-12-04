@@ -459,7 +459,7 @@ function useEditShortcut(id: string, enabled: boolean) {
       if (!enabled || event.metaKey || event.ctrlKey || event.altKey || typing) return;
       if (event.key.toLowerCase() === 'e') {
         event.preventDefault();
-        setUi({ editor: { mode: 'edit', id } });
+        setUi({ editor: { mode: 'edit', id, instant: true } });
       }
     }
     window.addEventListener('keydown', onKey);

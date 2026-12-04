@@ -131,6 +131,15 @@
   /* How far a pressed control shrinks. */
   --keys-press-scale: 0.97;
 
+  /* How far a new row or panel rises as it fades in. */
+  --keys-enter-offset: var(--motion-distance-swap-offset);
+
+  /*
+   * How far the phone sheet's surface reaches below the screen, so a pull up past
+   * its resting place shows more sheet instead of a gap.
+   */
+  --keys-sheet-bleed: var(--space-xxl);
+
   /*
    * The web is read at arm's length on a phone: body text grows there, and inputs
    * stay at 16 px so iOS never zooms into a focused field.
@@ -218,6 +227,172 @@
     transition-duration: 0ms;
   }
 
+  /*
+   * Sheets. On a wide screen a sheet is a modal: it scales in from the middle (it
+   * has no trigger to grow from), and its scrim keeps the same timing so the two
+   * read as one thing.
+   */
+  .sheet-modal,
+  .sheet-scrim {
+    transition:
+      opacity var(--keys-duration-pop-in) var(--keys-ease-out),
+      scale var(--keys-duration-pop-in) var(--keys-ease-out);
+  }
+
+  /*
+   * `@starting-style` as well as Base UI's attribute: a sheet that mounts already
+   * open (the editor, history) gets no `data-starting-style`, so it would appear
+   * without its entrance.
+   */
+  .sheet-modal {
+    @starting-style {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+
+  .sheet-scrim {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  .sheet-modal[data-starting-style] {
+    opacity: 0;
+    scale: 0.96;
+  }
+
+  .sheet-modal[data-ending-style] {
+    opacity: 0;
+    scale: 0.98;
+  }
+
+  .sheet-scrim[data-starting-style],
+  .sheet-scrim[data-ending-style] {
+    opacity: 0;
+  }
+
+  .sheet-modal[data-ending-style],
+  .sheet-scrim[data-ending-style] {
+    transition-duration: var(--keys-duration-pop-out);
+  }
+
+  /*
+   * On a phone it's a bottom sheet (Base UI Drawer). While the finger is down it
+   * tracks the finger exactly, with no transition. On release Base UI either
+   * settles it back on the sheet curve or dismisses it, and a fast flick sets
+   * `--drawer-swipe-strength` below 1 so the sheet leaves at the speed it was
+   * thrown. The scrim fades with the drag.
+   */
+  .drawer {
+    position: relative;
+    translate: 0 var(--drawer-swipe-movement-y);
+    transition: translate var(--keys-duration-sheet-in) var(--keys-ease-drawer);
+  }
+
+  .drawer {
+    @starting-style {
+      translate: 0 100%;
+    }
+  }
+
+  .drawer::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: var(--keys-sheet-bleed);
+    background: inherit;
+    pointer-events: none;
+  }
+
+  .drawer-scrim {
+    opacity: calc(1 - var(--drawer-swipe-progress));
+    transition: opacity var(--keys-duration-sheet-in) var(--keys-ease-drawer);
+
+    /* After the rule above, which would otherwise win over it. */
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  .drawer[data-starting-style],
+  .drawer[data-ending-style] {
+    translate: 0 100%;
+  }
+
+  .drawer-scrim[data-starting-style],
+  .drawer-scrim[data-ending-style] {
+    opacity: 0;
+  }
+
+  .drawer[data-ending-style],
+  .drawer-scrim[data-ending-style] {
+    transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--keys-duration-sheet-out));
+  }
+
+  .drawer[data-swiping] {
+    user-select: none;
+  }
+
+  .drawer[data-swiping]:not([data-ending-style]),
+  .drawer-scrim[data-swiping]:not([data-ending-style]) {
+    transition-duration: 0ms;
+  }
+
+  /* A sheet opened from the keyboard (N, E, the palette) appears and leaves at once. */
+  .sheet-modal.instant,
+  .sheet-scrim.instant,
+  .drawer.instant,
+  .drawer-scrim.instant {
+    transition-duration: 0ms;
+  }
+
+  /*
+   * Something that arrives because of what the person did (a pair to compare, an
+   * imported file, a passkey just added) fades up into place. Add it only to
+   * elements that mount at that moment: `@starting-style` plays on insertion, so a
+   * whole screen rendering for the first time would animate too.
+   */
+  .enter {
+    transition:
+      opacity var(--keys-duration-pop-in) var(--keys-ease-out),
+      translate var(--keys-duration-pop-in) var(--keys-ease-out);
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 var(--keys-enter-offset);
+    }
+  }
+
+  /*
+   * Two glyphs stacked in one spot (copy and its tick) cross-fade with a small
+   * scale, so the change reads as the icon turning into the other.
+   */
+  .glyph-swap {
+    transition:
+      opacity var(--keys-duration-pop-in) var(--keys-ease-out),
+      scale var(--keys-duration-pop-in) var(--keys-ease-out);
+  }
+
+  .glyph-out {
+    opacity: 0;
+    scale: 0.5;
+  }
+
+  /*
+   * A value that changes in place (a secret shown or hidden) cross-fades so the
+   * swap reads as one field changing, not as a flash. Opacity only and short:
+   * it's used many times a day.
+   */
+  .swap {
+    transition: opacity var(--motion-duration-hover) var(--keys-ease-out);
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
   /* Values are monospaced with figures that line up. */
   .value {
     font-family: 'JetBrains Mono', var(--font-family-mono);
@@ -235,6 +410,31 @@
   }
 }
 
+/*
+ * Base UI writes the phone sheet's drag offset to these on the popup and backdrop
+ * on every pointer move. Unregistered custom properties inherit, so each write
+ * would restyle everything inside the sheet; registered as non-inheriting, only
+ * the element that reads them is touched.
+ */
+@property --drawer-swipe-movement-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --drawer-swipe-movement-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --drawer-swipe-progress {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+/* Reduce Motion: nothing moves or scales; things still fade, so changes stay legible. */
 @media (prefers-reduced-motion: reduce) {
   .pressable:active:not(:disabled, [data-disabled]) {
     transform: none;
@@ -244,6 +444,55 @@
   .popup[data-starting-style],
   .popup[data-ending-style] {
     transform: none;
+  }
+
+  .sheet-modal[data-starting-style],
+  .sheet-modal[data-ending-style] {
+    scale: none;
+  }
+
+  .sheet-modal {
+    @starting-style {
+      scale: none;
+    }
+  }
+
+  .drawer {
+    @starting-style {
+      translate: 0 var(--drawer-swipe-movement-y);
+      opacity: 0;
+    }
+  }
+
+  /* The sheet fades in and out instead of sliding; a swipe still carries it away. */
+  .drawer {
+    transition-property: translate, opacity;
+  }
+
+  .drawer[data-starting-style],
+  .drawer[data-ending-style]:not([data-swipe-dismiss]) {
+    translate: 0 var(--drawer-swipe-movement-y);
+    opacity: 0;
+  }
+
+  .glyph-out {
+    scale: none;
+  }
+
+  .enter {
+    translate: none;
+
+    @starting-style {
+      translate: none;
+    }
+  }
+
+  /*
+   * Sonner turns every toast transition off under Reduce Motion, so toasts would
+   * pop in and out. They fade instead; stacking still moves without animation.
+   */
+  [data-sonner-toaster] [data-sonner-toast] {
+    transition: opacity var(--keys-duration-pop-in) var(--keys-ease-out) !important;
   }
 }
 

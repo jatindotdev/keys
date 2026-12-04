@@ -392,6 +392,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
   return (
     <Sheet
       open={open}
+      instant={request.instant}
       onOpenChange={(next) => {
         if (!next) requestClose();
       }}

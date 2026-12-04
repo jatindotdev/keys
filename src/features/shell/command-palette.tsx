@@ -81,7 +81,7 @@ function PaletteBody() {
         id: 'new',
         label: 'New credential',
         icon: Add01Icon,
-        run: () => setUi({ palette: false, editor: { mode: 'new' } }),
+        run: () => setUi({ palette: false, editor: { mode: 'new', instant: true } }),
       },
       {
         id: 'import',

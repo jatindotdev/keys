@@ -38,7 +38,7 @@ export function useShortcuts() {
       ) {
         if (key === 'n') {
           event.preventDefault();
-          setUi({ editor: { mode: 'new' } });
+          setUi({ editor: { mode: 'new', instant: true } });
         } else if (key === '/') {
           event.preventDefault();
           document.getElementById('list-search')?.focus();
