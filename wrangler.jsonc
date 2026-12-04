@@ -1,8 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "keys",
-  // Set before the first deploy: the account that holds the jatinkumar.dev zone.
-  // "account_id": "",
+  // The only account, which holds the jatinkumar.dev zone; pinned so deploys never ask.
+  "account_id": "16a3f923e905d6a0e1f7b289d1311519",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
@@ -22,7 +22,7 @@
   "r2_buckets": [{ "binding": "VAULT", "bucket_name": "keys-vault" }],
   "vars": {
     // Cloudflare Access: the team domain and the application's audience tag.
-    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_TEAM_DOMAIN": "niduslabs.cloudflareaccess.com",
     "ACCESS_AUD": "",
   },
 }
