@@ -190,7 +190,7 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
               moveSelection(-1);
             }
           }}
-          className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 outline-none"
+          className="group/list min-h-0 flex-1 overflow-y-auto px-2 pb-3 outline-none"
         >
           <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((item) => {
@@ -241,6 +241,9 @@ function CredentialRow({
       className={cn(
         'flex h-full cursor-default items-center gap-3 rounded-menu px-2.5',
         selected ? 'bg-highlight' : 'hover:bg-card',
+        // The list keeps focus while arrows move the selection, so the current row carries the ring.
+        selected &&
+          'group-focus-visible/list:outline-(length:--border-focus-ring) group-focus-visible/list:outline-focus group-focus-visible/list:-outline-offset-(length:--border-focus-ring)',
       )}
     >
       <KindGlyph kindId={current.kind} customKinds={vault.customKinds} />

@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 
 import { kindLabel } from '@/core/kinds';
 import type { CustomKind } from '@/core/model';
-import { provider, providerCredential } from '@/core/providers';
+import { lowerFirst, provider, providerCredential } from '@/core/providers';
 import {
   AnswerError,
   answerQuestion,
@@ -122,9 +122,7 @@ export function ReviewRow({
         </div>
         <div className="flex flex-wrap items-center gap-1.5 md:pl-11">
           <Tag tone="accent">{kindLabel(c.kind, customKinds)}</Tag>
-          {prov && (
-            <Tag>{provCred ? `${prov.name} ${provCred.label.toLowerCase()}` : prov.name}</Tag>
-          )}
+          {prov && <Tag>{provCred ? `${prov.name} ${lowerFirst(provCred.label)}` : prov.name}</Tag>}
           {c.environment && <EnvironmentTag environment={c.environment} />}
           {c.expiresAt && <ExpiresTag iso={c.expiresAt} warningDays={warningDays} />}
           {c.public && <Tag>Publishable</Tag>}
