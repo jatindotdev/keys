@@ -1,11 +1,13 @@
 #!/bin/sh
 # Installs or updates the Keys CLI from the rolling GitHub release cli-latest
 # (built by .github/workflows/cli.yml). No build tools needed: gh, node and
-# shasum. Every file is checked against SHA256SUMS before anything is touched.
+# shasum (and ditto, or unzip off a Mac). Every file is checked against
+# SHA256SUMS before anything is touched.
 #
 #   gh release download cli-latest -R jatindotdev/keys -p install.sh -O - | sh
 #
-# Installs keys.mjs, Keys (the helper) and version.json into ~/.local/share/keys-cli
+# Installs keys.mjs, Keys.app (the helper, unpacked from Keys.app.zip) and
+# version.json into ~/.local/share/keys-cli
 # (KEYS_CLI_DIR) and a `keys` launcher into ~/.local/bin (KEYS_BIN_DIR). It
 # never edits shell config. `keys update` runs this same script.
 set -eu
@@ -14,7 +16,8 @@ REPO=jatindotdev/keys
 TAG=cli-latest
 DIR=${KEYS_CLI_DIR:-$HOME/.local/share/keys-cli}
 BIN=${KEYS_BIN_DIR:-$HOME/.local/bin}
-FILES="keys.mjs Keys version.json"
+FILES="keys.mjs Keys.app.zip version.json"
+APP=Keys.app
 # Marks a launcher this script wrote, so it never replaces someone else's `keys`.
 MARK="# Keys CLI launcher (install.sh)"
 
@@ -45,6 +48,17 @@ done
 (cd "$tmp" && grep -E " [ *]?($(echo "$FILES" | tr ' ' '|'))\$" SHA256SUMS | shasum -a 256 -c - >/dev/null 2>&1) ||
   fail "Checksums don't match. Nothing was installed."
 
+# ditto keeps the bundle's signature and modes; unzip is for running the
+# tests off a Mac.
+mkdir "$tmp/unpacked"
+if command -v ditto >/dev/null 2>&1; then
+  ditto -x -k "$tmp/Keys.app.zip" "$tmp/unpacked"
+else
+  unzip -q "$tmp/Keys.app.zip" -d "$tmp/unpacked"
+fi || fail "Can't unpack Keys.app.zip. Nothing was installed."
+[ -f "$tmp/unpacked/$APP/Contents/MacOS/Keys" ] ||
+  fail "Keys.app.zip has no Keys.app inside. Nothing was installed."
+
 launcher="$BIN/keys"
 if [ -e "$launcher" ] && ! grep -qF "$MARK" "$launcher" 2>/dev/null; then
   fail "$launcher exists and isn't the Keys launcher. Move it, then run this again."
@@ -54,25 +68,26 @@ old=$(commit_of "$DIR/version.json")
 new=$(commit_of "$tmp/version.json")
 
 mkdir -p "$DIR" "$BIN"
-chmod 755 "$tmp/keys.mjs" "$tmp/Keys"
+chmod 755 "$tmp/keys.mjs" "$tmp/unpacked/$APP/Contents/MacOS/Keys"
 chmod 644 "$tmp/version.json"
+# gh doesn't quarantine downloads, but a copy that went through a browser would be.
+if command -v xattr >/dev/null 2>&1; then
+  xattr -dr com.apple.quarantine "$tmp/keys.mjs" "$tmp/unpacked/$APP" 2>/dev/null || true
+fi
 # Copied in beside the old files, then renamed over them, so a running copy
-# never sees half a file.
-for f in $FILES; do
+# never sees half a file. A folder can't be renamed over a folder, so the old
+# Keys.app is renamed aside first and removed after.
+for f in keys.mjs version.json; do
   cp "$tmp/$f" "$DIR/.$f.new"
   mv -f "$DIR/.$f.new" "$DIR/$f"
 done
-# The helper used to be called keys-enclave.
-rm -f "$DIR/keys-enclave"
-
-# gh doesn't quarantine downloads, but a copy that went through a browser would be.
-if command -v xattr >/dev/null 2>&1; then
-  for f in $FILES; do
-    if xattr -p com.apple.quarantine "$DIR/$f" >/dev/null 2>&1; then
-      xattr -d com.apple.quarantine "$DIR/$f"
-    fi
-  done
-fi
+rm -rf "$DIR/.$APP.new" "$DIR/.$APP.old"
+cp -R "$tmp/unpacked/$APP" "$DIR/.$APP.new"
+if [ -e "$DIR/$APP" ]; then mv "$DIR/$APP" "$DIR/.$APP.old"; fi
+mv "$DIR/.$APP.new" "$DIR/$APP"
+rm -rf "$DIR/.$APP.old"
+# The helper used to be a plain binary, Keys and before that keys-enclave.
+rm -f "$DIR/Keys" "$DIR/keys-enclave"
 
 cat >"$BIN/.keys.new" <<EOF
 #!/bin/sh

@@ -7,16 +7,19 @@ import { ensureDir, readJson, writePrivate } from './files';
 
 /**
  * How the CLI ships: `.github/workflows/cli.yml` publishes `keys.mjs`,
- * `Keys` (the helper), `install.sh`, `version.json` and `SHA256SUMS` to the rolling
- * GitHub release `cli-latest`. `install.sh` puts them in one folder
- * (`~/.local/share/keys-cli/`). A repo build (`pnpm build:cli`) puts the same
- * two files in `cli/dist/` without `version.json`. Either way the helper sits
- * next to the bundle, and `version.json` there is what marks an installed copy.
+ * `Keys.app.zip` (the helper's app bundle), `install.sh`, `version.json` and
+ * `SHA256SUMS` to the rolling GitHub release `cli-latest`. `install.sh` puts
+ * `keys.mjs`, `Keys.app` and `version.json` in one folder
+ * (`~/.local/share/keys-cli/`). A repo build (`pnpm build:cli`) puts `keys.mjs`
+ * and `Keys.app` in `cli/dist/` without `version.json`. Either way the helper
+ * sits next to the bundle, and `version.json` there is what marks an installed copy.
  */
 
 export const REPO = 'jatindotdev/keys';
 export const RELEASE_TAG = 'cli-latest';
-export const HELPER_NAME = 'Keys';
+/** The helper's app bundle. It gives the Touch ID prompt its name and icon. */
+export const HELPER_APP = 'Keys.app';
+const HELPER_EXECUTABLE = join('Contents', 'MacOS', 'Keys');
 const VERSION_FILE = 'version.json';
 const INSTALLER = 'install.sh';
 
@@ -38,11 +41,11 @@ export function bundleDir(moduleUrl: string): string {
 
 /**
  * The Secure Enclave helper: `KEYS_ENCLAVE_HELPER` when set (tests, the fake
- * helper), else `Keys` next to the bundle, which holds for both a repo
- * build and an installed copy.
+ * helper), else the executable inside `Keys.app` next to the bundle, which
+ * holds for both a repo build and an installed copy.
  */
 export function helperPath(env: NodeJS.ProcessEnv, moduleUrl: string): string {
-  return env.KEYS_ENCLAVE_HELPER ?? join(bundleDir(moduleUrl), HELPER_NAME);
+  return env.KEYS_ENCLAVE_HELPER ?? join(bundleDir(moduleUrl), HELPER_APP, HELPER_EXECUTABLE);
 }
 
 export function parseBuildInfo(value: unknown): BuildInfo | undefined {

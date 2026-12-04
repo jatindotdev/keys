@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LATEST: BuildInfo = { commit: 'new', builtAt: '2026-12-04T10:00:00Z' };
 const upToDate = () => Promise.resolve(LATEST);
 const offline = () => Promise.reject(new Error('offline'));
-const sha = (body: string) => createHash('sha256').update(body).digest('hex');
+const sha = (body: string | Buffer) => createHash('sha256').update(body).digest('hex');
+const HELPER_IN_APP = join('Keys.app', 'Contents', 'MacOS', 'Keys');
 
 let dir: string | undefined;
 afterEach(async () => {
@@ -45,10 +46,10 @@ async function exists(path: string) {
 describe('helper path', () => {
   it('is next to the bundle in a repo build and in an install', () => {
     expect(helperPath({}, pathToFileURL('/repo/cli/dist/keys.mjs').href)).toBe(
-      '/repo/cli/dist/Keys',
+      '/repo/cli/dist/Keys.app/Contents/MacOS/Keys',
     );
     expect(helperPath({}, pathToFileURL('/u/.local/share/keys-cli/keys.mjs').href)).toBe(
-      '/u/.local/share/keys-cli/Keys',
+      '/u/.local/share/keys-cli/Keys.app/Contents/MacOS/Keys',
     );
   });
 
@@ -117,8 +118,33 @@ describe('daily update check', () => {
  * Runs `install.sh` against a fake `gh` that "downloads" from a local folder,
  * the release's files as given.
  */
+/**
+ * `Keys.app.zip` as the release ships it, with `body` as the helper. Zipped
+ * with ditto on a Mac, as CI does, else with zip.
+ */
+async function helperZip(body: string): Promise<Buffer> {
+  const root = await mkdtemp(join(tmpdir(), 'keys-app-'));
+  try {
+    const exe = join(root, HELPER_IN_APP);
+    await mkdir(dirname(exe), { recursive: true });
+    await writeFile(exe, body);
+    const zip = join(root, 'Keys.app.zip');
+    await new Promise<void>((resolve, reject) => {
+      const done = (error: Error | null) => (error ? reject(error) : resolve());
+      if (process.platform === 'darwin') {
+        execFile('ditto', ['-c', '-k', '--keepParent', join(root, 'Keys.app'), zip], done);
+      } else {
+        execFile('zip', ['-qr', zip, 'Keys.app'], { cwd: root }, done);
+      }
+    });
+    return await readFile(zip);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 async function install(
-  release: Record<string, string>,
+  release: Record<string, string | Buffer>,
   sums?: string,
   installed?: Record<string, string>,
 ) {
@@ -154,8 +180,10 @@ done
   const binDir = join(root, 'bin');
   if (installed) {
     await mkdir(installDir, { recursive: true });
-    for (const [name, body] of Object.entries(installed))
+    for (const [name, body] of Object.entries(installed)) {
+      await mkdir(dirname(join(installDir, name)), { recursive: true });
       await writeFile(join(installDir, name), body);
+    }
   }
   const result = await new Promise<{ code: number; stderr: string; stdout: string }>((resolve) => {
     execFile(
@@ -179,7 +207,7 @@ done
 
 const RELEASE = {
   'keys.mjs': '#!/usr/bin/env node\n',
-  Keys: 'helper',
+  'Keys.app.zip': await helperZip('helper'),
   'version.json': '{"commit":"abcdef0123","builtAt":"2026-12-04T10:00:00Z"}\n',
 };
 
@@ -189,17 +217,41 @@ describe('install.sh', () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toContain("isn't on your PATH");
     expect(r.stdout).toContain('Installed keys abcdef0');
-    expect(await readFile(join(r.installDir, 'Keys'), 'utf8')).toBe('helper');
+    expect(await readFile(join(r.installDir, HELPER_IN_APP), 'utf8')).toBe('helper');
+    expect((await stat(join(r.installDir, HELPER_IN_APP))).mode & 0o111).toBeTruthy();
     expect(await readFile(join(r.binDir, 'keys'), 'utf8')).toContain(
       `exec node "${join(r.installDir, 'keys.mjs')}"`,
     );
   });
 
-  it('removes the helper under its old name, keys-enclave', async () => {
-    const r = await install(RELEASE, undefined, { 'keys-enclave': 'old helper' });
-    expect(r.code).toBe(0);
+  it('removes the helper under its old names, Keys and keys-enclave', async () => {
+    const r = await install(RELEASE, undefined, {
+      Keys: 'old helper',
+      'keys-enclave': 'older helper',
+    });
+    expect(r.code, r.stderr).toBe(0);
+    expect(await exists(join(r.installDir, 'Keys'))).toBe(false);
     expect(await exists(join(r.installDir, 'keys-enclave'))).toBe(false);
-    expect(await readFile(join(r.installDir, 'Keys'), 'utf8')).toBe('helper');
+    expect(await readFile(join(r.installDir, HELPER_IN_APP), 'utf8')).toBe('helper');
+  });
+
+  it('replaces an installed Keys.app whole, leaving no old files in it', async () => {
+    const r = await install(RELEASE, undefined, {
+      [HELPER_IN_APP]: 'old helper',
+      'Keys.app/Contents/stale': 'x',
+    });
+    expect(r.code, r.stderr).toBe(0);
+    expect(await readFile(join(r.installDir, HELPER_IN_APP), 'utf8')).toBe('helper');
+    expect(await exists(join(r.installDir, 'Keys.app', 'Contents', 'stale'))).toBe(false);
+    expect(await exists(join(r.installDir, '.Keys.app.old'))).toBe(false);
+    expect(await exists(join(r.installDir, '.Keys.app.new'))).toBe(false);
+  });
+
+  it('installs nothing when Keys.app.zip has no Keys.app inside', async () => {
+    const r = await install({ ...RELEASE, 'Keys.app.zip': Buffer.from('not a zip') });
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toMatch(/Nothing was installed/);
+    expect(await exists(r.installDir)).toBe(false);
   });
 
   it('runs the new build’s __after-update only when the build changed', async () => {
@@ -231,7 +283,7 @@ describe('install.sh', () => {
     const sums = Object.entries(RELEASE)
       .map(([name, body]) => `${sha(body)}  ${name}\n`)
       .join('');
-    const r = await install({ ...RELEASE, Keys: 'tampered' }, sums);
+    const r = await install({ ...RELEASE, 'Keys.app.zip': await helperZip('tampered') }, sums);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain("Checksums don't match. Nothing was installed.");
     expect(await exists(r.installDir)).toBe(false);
