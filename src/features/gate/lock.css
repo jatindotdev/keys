@@ -395,22 +395,6 @@
   flex-basis: 100%;
 }
 
-.rk-pin {
-  width: var(--keys-lock-pin-width);
-  height: var(--keys-lock-pin-height);
-  margin-top: var(--space-xs);
-  border-radius: var(--radius-xs);
-  background: var(--color-role-track);
-  transition:
-    background-color var(--keys-duration-pop-in) var(--keys-ease-out),
-    translate var(--keys-duration-pop-in) var(--keys-ease-out);
-}
-
-.rk-pin[data-set] {
-  background: var(--color-role-action-primary);
-  translate: 0 calc(-1 * var(--keys-lock-pin-lift));
-}
-
 /* The real input lies over the characters: it takes typing, paste and the phone's keyboard. */
 .rk-input {
   position: absolute;
@@ -548,10 +532,6 @@
     animation: none;
     opacity: 1;
     scale: 1;
-  }
-
-  .rk-pin[data-set] {
-    translate: none;
   }
 
   .rk-spin {

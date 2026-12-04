@@ -56,8 +56,8 @@ export function recoveryHint(key: string): { text: string; bad: boolean } | unde
 
 /**
  * The recovery key typed on the lock screen, drawn as the printed key (Arca's
- * `RecoveryKeyField`): seven groups of four in the code font, a pin under each group that sets
- * when the group is complete, and the next empty slot's tick as the only cursor. Visible while
+ * `RecoveryKeyField`, without its pins): seven groups of four in the code font, with the next
+ * empty slot's tick as the only cursor. Visible while
  * typing, since it's copied from paper, with an eye to hide it. A real input lies over the
  * characters, so typing, paste, the phone's keyboard and screen readers all work; copying out
  * of it is refused. Enter submits, through `onSubmit`.
@@ -84,8 +84,6 @@ export function RecoveryKeyField({
     <div className="rk" data-complete={completeKey(value) ? '' : undefined}>
       <div className="rk-groups" aria-hidden>
         {Array.from({ length: GROUPS }, (_, group) => {
-          const cells = chars.slice(group * GROUP, group * GROUP + GROUP);
-          const set = cells.length === GROUP && cells.every(isKeyCharacter);
           return (
             <Fragment key={group}>
               <div className="rk-group">
@@ -106,7 +104,6 @@ export function RecoveryKeyField({
                     );
                   })}
                 </div>
-                <span className="rk-pin" data-set={set ? '' : undefined} />
               </div>
               {group < GROUPS - 1 && (
                 <span className={group === WRAP_AFTER ? 'rk-dash rk-dash-wrap' : 'rk-dash'}>-</span>

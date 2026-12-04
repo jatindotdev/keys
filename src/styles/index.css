@@ -218,10 +218,6 @@
   /* The recovery key's characters: Arca's code size on a wide screen, never under 16 px on a phone. */
   --keys-lock-key-size: 20px;
   --keys-lock-key-min: 16px;
-  /* The pin under each group, and how far it lifts when the group is complete. */
-  --keys-lock-pin-width: 3px;
-  --keys-lock-pin-height: 14px;
-  --keys-lock-pin-lift: 4px;
   /* The button and the field trade places with a little blur, the incoming one growing in. */
   --keys-lock-swap-blur: 2px;
   --keys-lock-swap-scale: 0.98;
