@@ -40,7 +40,7 @@ import {
   newId,
   type VaultDoc,
 } from '@/core/model';
-import { credentialsWithShape, provider, providerCredential } from '@/core/providers';
+import { credentialsWithShape, provider, providerCredential, lowerFirst } from '@/core/providers';
 import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
 import { Button, IconButton } from '@/ui/button';
@@ -252,11 +252,6 @@ function buildVersion(
   if (draft.rotate) out.rotateEveryDays = Number(draft.rotateDays);
   if (base?.importedFrom) out.importedFrom = base.importedFrom;
   return out;
-}
-
-/** "Secret key" → "secret key", keeping acronyms ("API key") as they are. */
-function lowerFirst(label: string): string {
-  return /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 }
 
 function closeEditor() {

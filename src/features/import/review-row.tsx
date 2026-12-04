@@ -158,12 +158,15 @@ export function ReviewRow({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm bg-warning-fill px-3 py-2 text-callout text-warning-text md:ml-11">
             <Icon icon={Alert02Icon} size="row" />
             <span className="min-w-0 flex-1">This project already has one with this name.</span>
-            <Segmented
-              label={`What to do with ${c.name}`}
-              value={item.clashChoice}
-              onChange={(clashChoice) => onChange({ ...item, clashChoice })}
-              options={CLASH_CHOICES}
-            />
+            {/* On the warning fill the control's own track is too faint; a solid surface keeps it readable. */}
+            <span className="rounded-control bg-base">
+              <Segmented
+                label={`What to do with ${c.name}`}
+                value={item.clashChoice}
+                onChange={(clashChoice) => onChange({ ...item, clashChoice })}
+                options={CLASH_CHOICES}
+              />
+            </span>
           </div>
         )}
       </div>

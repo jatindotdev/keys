@@ -225,6 +225,11 @@
     font-feature-settings: 'zero' 1;
   }
 
+  /* The browser's own clear button in search fields is drawn in its own colours. */
+  input[type='search']::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
   .tabular {
     font-variant-numeric: tabular-nums;
   }
@@ -242,9 +247,11 @@
   }
 }
 
+/* Reduce Transparency: floating surfaces turn solid, so nothing shows through them. */
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --color-role-scrim: rgba(0, 0, 0, 0.6);
+    --color-role-surface-menu: var(--color-role-surface-base-solid);
+    --color-role-surface-raised: var(--color-role-surface-base-solid);
   }
 }
 

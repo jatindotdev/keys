@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { kind, kindLabel, ENVIRONMENT_LABELS } from '@/core/kinds';
 import { appendVersion, currentVersion, heads } from '@/core/merge';
 import type { Credential, CredentialVersion, VaultDoc } from '@/core/model';
-import { providerCredential, providerName } from '@/core/providers';
+import { lowerFirst, providerCredential, providerName } from '@/core/providers';
 import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { Checkbox } from '@/ui/checkbox';
@@ -225,7 +225,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
                     <Checkbox
                       checked={checked}
                       onChange={(on) => toggle(v.versionId, on)}
-                      label={`Compare the version from ${formatDateTime(v.createdAt)}`}
+                      label={`Compare version ${credential.versions.length - credential.versions.indexOf(v)} from ${formatDateTime(v.createdAt)}`}
                     />
                     <span className="font-medium text-primary">{title(v, byId)}</span>
                     {isCurrent && <Tag tone="accent">Current</Tag>}
@@ -366,7 +366,7 @@ function providerLabel(v: CredentialVersion): string {
     ? providerCredential(v.provider, v.providerCredential)
     : undefined;
   return credential
-    ? `${providerName(v.provider)} ${credential.label.toLowerCase()}`
+    ? `${providerName(v.provider)} ${lowerFirst(credential.label)}`
     : providerName(v.provider);
 }
 

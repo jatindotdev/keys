@@ -43,6 +43,14 @@ export const ENVIRONMENT_LABELS: Record<Environment, string> = {
   test: 'Test',
 };
 
+/** Short forms for tight rows, spelled as people say them. */
+const COMPACT_LABELS: Record<Environment, string> = {
+  production: 'Prod',
+  staging: 'Staging',
+  development: 'Dev',
+  test: 'Test',
+};
+
 /**
  * The environment. Production carries a warning-coloured dot so it stands out
  * everywhere without reading as an error (kit gap 4, option recommended).
@@ -59,7 +67,7 @@ export function EnvironmentTag({
       {environment === 'production' && (
         <span className="size-1.5 rounded-pill bg-(--color-role-status-warning)" aria-hidden />
       )}
-      {compact ? ENVIRONMENT_LABELS[environment].slice(0, 4) : ENVIRONMENT_LABELS[environment]}
+      {compact ? COMPACT_LABELS[environment] : ENVIRONMENT_LABELS[environment]}
     </Tag>
   );
 }

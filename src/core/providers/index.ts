@@ -209,7 +209,7 @@ export interface Suggestion {
 }
 
 /** Keeps acronyms such as "API key" and "OAuth client" when lowercasing a label's first letter. */
-function lowerFirst(s: string): string {
+export function lowerFirst(s: string): string {
   if (/^.\p{Ll}/u.test(s)) {
     return s.charAt(0).toLowerCase() + s.slice(1);
   }

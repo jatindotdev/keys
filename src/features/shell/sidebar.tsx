@@ -71,7 +71,7 @@ function NavRow({
             tone === 'danger'
               ? 'font-semibold text-danger'
               : tone === 'warning'
-                ? 'font-semibold text-warning'
+                ? 'font-semibold text-warning-text'
                 : 'text-secondary',
           )}
         >

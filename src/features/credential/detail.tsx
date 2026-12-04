@@ -19,7 +19,7 @@ import { envNames, toDotenv } from '@/core/env';
 import { kind, kindLabel } from '@/core/kinds';
 import { appendVersion, currentVersion, hasConflict } from '@/core/merge';
 import type { CredentialVersion } from '@/core/model';
-import { provider, providerCredential } from '@/core/providers';
+import { lowerFirst, provider, providerCredential } from '@/core/providers';
 import { calendarDaysFrom, lastChanged } from '@/core/select';
 import { copyPlain, copySecret } from '@/lib/clipboard';
 import { useNow } from '@/lib/now';
@@ -223,7 +223,7 @@ export function CredentialDetail({ id }: { id: string }) {
           </h1>
           <p className="text-secondary">
             {[
-              provCred ? `${prov?.name} ${provCred.label.toLowerCase()}` : prov?.name,
+              provCred ? `${prov?.name} ${lowerFirst(provCred.label)}` : prov?.name,
               kindLabel(v.kind, vault.customKinds),
             ]
               .filter(Boolean)

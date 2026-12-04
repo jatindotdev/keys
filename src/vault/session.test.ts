@@ -153,8 +153,10 @@ describe('unlock', () => {
     const other = device(storage, passkeys);
     await other.session.start();
     passkeys.hang = true;
+    const promptsBefore = passkeys.prompts;
     const unlocking = other.session.unlockWithPasskey();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Cancel once the prompt is really open: unlocking reads storage first.
+    while (passkeys.prompts === promptsBefore) await new Promise((resolve) => setTimeout(resolve, 1));
     other.session.cancelPasskey();
     await expect(unlocking).rejects.toThrow(PasskeyCancelledError);
     expect(other.session.getSnapshot().status.kind).toBe('locked');
