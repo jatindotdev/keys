@@ -80,7 +80,7 @@
   --color-good: var(--color-role-status-good);
   --color-success: var(--color-role-status-success);
 
-  /* Keys' own colour (`app.keys.color.accent`): its palette's verdigris actionPrimary. */
+  /* Keys' own colour (`app.keys.color.accent`): its palette's copper actionPrimary. */
   --color-accent: var(--app-keys-color-accent);
 
   --spacing: var(--space-xxs);
