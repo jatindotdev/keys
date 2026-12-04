@@ -7,13 +7,17 @@ export function Checkbox({
   checked,
   onChange,
   label,
+  id,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  /** Lets a visible `<label htmlFor>` toggle the box when its text is clicked. */
+  id?: string;
 }) {
   return (
     <BaseCheckbox.Root
+      id={id}
       checked={checked}
       onCheckedChange={onChange}
       aria-label={label}

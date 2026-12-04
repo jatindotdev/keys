@@ -97,7 +97,8 @@ app.all('/api/*', (c) => c.json(fail('not-found'), 404));
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'self'",
-    "script-src 'self'",
+    // Vite's dev server injects an inline React Refresh preamble; the built app has none.
+    import.meta.env.DEV ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",

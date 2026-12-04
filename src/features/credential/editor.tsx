@@ -15,7 +15,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { envNames, FILE_ENV_PREFIX, isValidEnvName } from '@/core/env';
+import { envNames, FILE_ENV_PREFIX, isValidEnvName, parseDotenv } from '@/core/env';
 import type { ExpiryResult } from '@/core/expiry';
 import {
   changeKindFields,
@@ -385,7 +385,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
               disabled={saving || uploading > 0}
             >
               {saving ? 'Saving…' : 'Save'}
-              <Kbd className="border-on-action/30 text-on-action max-md:hidden">{`${MOD_KEY}↵`}</Kbd>
+              <Kbd tone="onAction" className="max-md:hidden">{`${MOD_KEY}↵`}</Kbd>
             </Button>
           </>
         ) : undefined
@@ -406,9 +406,14 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
+              // React bubbles events through portals: a sheet opened from this form
+              // (New project) submits its own form, which must not save this one.
+              if (event.target !== event.currentTarget) return;
               void save();
             }}
             onKeyDown={(event) => {
+              if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target))
+                return;
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
                 void save();
@@ -940,11 +945,30 @@ function FieldRows({
   setDraft: (change: (draft: Draft) => Draft) => void;
   errors: Errors;
 }) {
+  // The row just added by the button, so its name field takes focus.
+  const [added, setAdded] = useState<string>();
   const setRow = (id: string, patch: Partial<FieldRow>) =>
     setDraft((d) => ({
       ...d,
       rows: d.rows.map((row) => (row.id === id ? { ...row, ...patch } : row)),
     }));
+  /** Pasting several `KEY=value` lines into a name splits them into rows. */
+  const pasteDotenv = (id: string, text: string): boolean => {
+    if (!text.includes('=')) return false;
+    const entries = parseDotenv(text);
+    if (entries.length === 0) return false;
+    const pasted = entries.map((e) => ({ id: newId(), key: e.key, value: e.value }));
+    // The pasted-over row may unmount, so focus moves to the last pasted one.
+    setAdded(pasted.at(-1)?.id);
+    setDraft((d) => {
+      const at = d.rows.findIndex((r) => r.id === id);
+      const target = d.rows[at];
+      // An empty row is replaced; one with content keeps it and the pasted rows follow.
+      const keep = target && (target.key || target.value) ? [target] : [];
+      return { ...d, rows: [...d.rows.slice(0, at), ...keep, ...pasted, ...d.rows.slice(at + 1)] };
+    });
+    return true;
+  };
   return (
     <div className="flex flex-col gap-2">
       {draft.rows.map((row, i) => {
@@ -955,6 +979,13 @@ function FieldRows({
               <TextInput
                 value={row.key}
                 onChange={(event) => setRow(row.id, { key: event.currentTarget.value })}
+                onPaste={(event) => {
+                  if (pasteDotenv(row.id, event.clipboardData.getData('text'))) {
+                    event.preventDefault();
+                  }
+                }}
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- follows the Add value press
+                autoFocus={row.id === added}
                 placeholder="NAME"
                 aria-label={`Name ${i + 1}`}
                 aria-invalid={error ? true : undefined}
@@ -987,9 +1018,11 @@ function FieldRows({
         variant="ghost"
         icon={Add01Icon}
         className="self-start"
-        onClick={() =>
-          setDraft((d) => ({ ...d, rows: [...d.rows, { id: newId(), key: '', value: '' }] }))
-        }
+        onClick={() => {
+          const id = newId();
+          setAdded(id);
+          setDraft((d) => ({ ...d, rows: [...d.rows, { id, key: '', value: '' }] }));
+        }}
       >
         Add value
       </Button>

@@ -146,6 +146,9 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 moveSelection(1);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                moveSelection(-1);
               }
             }}
             placeholder="Search"

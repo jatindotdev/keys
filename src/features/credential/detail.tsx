@@ -37,10 +37,8 @@ import { KindGlyph } from '../kind-glyph';
 import { ExpiryTag } from '../list/expiry-tag';
 import { setUi } from '../ui-state';
 import { useSecretKeys, useVault } from '../vault-hooks';
-import { formatBytes, formatDate, relativeDays } from './format';
+import { calendarDaysFrom, formatBytes, formatDate, relativeDays } from './format';
 import { TotpCode } from './totp-code';
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 function Section({
   title,
@@ -121,9 +119,7 @@ export function CredentialDetail({ id }: { id: string }) {
   const totpField = def?.capabilities.includes('totp')
     ? knownFields.find((f) => f.key === 'totp' || f.key === 'seed')
     : undefined;
-  const expiresInDays = v.expiresAt
-    ? Math.floor((Date.parse(v.expiresAt) - now) / MS_PER_DAY)
-    : undefined;
+  const expiresInDays = v.expiresAt ? calendarDaysFrom(now, v.expiresAt) : undefined;
   const changedAt = lastChanged(credential, (key) => secretKeys(v.kind, key));
   const rotateUrl = provCred?.rotateUrl ?? prov?.console;
 
@@ -330,7 +326,7 @@ export function CredentialDetail({ id }: { id: string }) {
             <span className="text-primary">
               {formatDate(changedAt)}{' '}
               <span className="text-secondary">
-                ({relativeDays(Math.floor((Date.parse(changedAt) - now) / MS_PER_DAY))})
+                ({relativeDays(calendarDaysFrom(now, changedAt))})
               </span>
             </span>
             {v.rotateEveryDays && (

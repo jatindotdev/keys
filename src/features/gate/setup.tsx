@@ -198,7 +198,12 @@ function SaveRecovery({ recoveryKey, onNext }: { recoveryKey: string; onNext: ()
         </Button>
       </div>
       <label htmlFor={checkboxId} className="flex items-center gap-2.5 text-primary">
-        <Checkbox checked={saved} onChange={setSaved} label="I saved my recovery key" />
+        <Checkbox
+          id={checkboxId}
+          checked={saved}
+          onChange={setSaved}
+          label="I saved my recovery key"
+        />
         I saved my recovery key
       </label>
       <Button variant="primary" size="hero" disabled={!saved} onClick={onNext}>
@@ -242,6 +247,12 @@ function CheckRecovery({
                 const value = e.currentTarget.value;
                 setAnswers((current) => current.map((a, j) => (j === i ? value : a)));
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && correct) onDone();
+              }}
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the only task on this step
+              autoFocus={i === 0}
+              maxLength={groups[position]?.length}
               className="value uppercase"
               autoComplete="off"
               autoCapitalize="characters"
