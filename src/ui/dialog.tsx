@@ -53,11 +53,11 @@ export function Sheet({
               <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-pill bg-track" aria-hidden />
               <Drawer.Content className="flex min-h-0 flex-1 flex-col">
                 <header className="px-5 pt-3 pb-2">
-                  <Drawer.Title className="text-panel font-semibold text-primary">
+                  <Drawer.Title className="text-panel font-semibold tracking-(--type-panel-title-tracking) text-balance text-primary">
                     {title}
                   </Drawer.Title>
                   {description && (
-                    <Drawer.Description className="mt-1 text-secondary">
+                    <Drawer.Description className="mt-1 text-pretty text-secondary">
                       {description}
                     </Drawer.Description>
                   )}
@@ -93,11 +93,11 @@ export function Sheet({
           )}
         >
           <header className="px-6 pt-5 pb-3">
-            <BaseDialog.Title className="text-panel font-semibold text-primary">
+            <BaseDialog.Title className="text-panel font-semibold tracking-(--type-panel-title-tracking) text-balance text-primary">
               {title}
             </BaseDialog.Title>
             {description && (
-              <BaseDialog.Description className="mt-1 text-secondary">
+              <BaseDialog.Description className="mt-1 text-pretty text-secondary">
                 {description}
               </BaseDialog.Description>
             )}

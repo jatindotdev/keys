@@ -296,6 +296,19 @@
   }
 
   /*
+   * A tooltip is smaller and seen more often than a menu, so it arrives quicker and
+   * barely scales. It still waits for the pointer to rest first (`TooltipProvider`).
+   */
+  .tooltip {
+    transition-duration: var(--motion-duration-hover);
+  }
+
+  .tooltip[data-starting-style],
+  .tooltip[data-ending-style] {
+    transform: scale(var(--keys-press-scale));
+  }
+
+  /*
    * Sheets. On a wide screen a sheet is a modal: it scales in from the middle (it
    * has no trigger to grow from), and its scrim keeps the same timing so the two
    * read as one thing.
@@ -434,18 +447,21 @@
   }
 
   /*
-   * Two glyphs stacked in one spot (copy and its tick) cross-fade with a small
-   * scale, so the change reads as the icon turning into the other.
+   * Two glyphs stacked in one spot (copy and its tick, show and hide) cross-fade with a
+   * small scale and a touch of blur, so the change reads as one icon turning into the other
+   * rather than two icons overlapping.
    */
   .glyph-swap {
     transition:
       opacity var(--keys-duration-pop-in) var(--keys-ease-out),
-      scale var(--keys-duration-pop-in) var(--keys-ease-out);
+      scale var(--keys-duration-pop-in) var(--keys-ease-out),
+      filter var(--keys-duration-pop-in) var(--keys-ease-out);
   }
 
   .glyph-out {
     opacity: 0;
     scale: 0.5;
+    filter: blur(var(--motion-distance-swap-blur));
   }
 
   /*

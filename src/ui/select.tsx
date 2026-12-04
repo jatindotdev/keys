@@ -41,7 +41,7 @@ export function Select<T extends string>({
       <BaseSelect.Trigger
         aria-label={label}
         className={cn(
-          'pressable inline-flex h-(--size-select-height) min-w-(--size-select-min-width) items-center justify-between gap-2',
+          'pressable inline-flex h-(--size-select-height) transition-[background-color,transform] duration-(--keys-duration-press) ease-out min-w-(--size-select-min-width) items-center justify-between gap-2',
           'rounded-control border border-hairline bg-raised pl-(--size-select-padding-leading) pr-2 text-body text-primary',
           'hover:bg-card data-popup-open:outline-(length:--border-open-ring) data-popup-open:outline-open-ring max-md:min-h-(--size-touch-target)',
           mono && 'value',

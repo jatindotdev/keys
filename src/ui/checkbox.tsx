@@ -21,7 +21,7 @@ export function Checkbox({
       checked={checked}
       onCheckedChange={onChange}
       aria-label={label}
-      className="pressable inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-boundary bg-base text-on-action data-checked:border-action data-checked:bg-action max-md:size-5"
+      className="pressable relative inline-flex size-4 shrink-0 before:absolute before:-inset-2 before:content-[''] items-center justify-center rounded-xs border border-boundary bg-base text-on-action data-checked:border-action data-checked:bg-action max-md:size-5"
     >
       <BaseCheckbox.Indicator className="flex">
         <Icon icon={Tick02Icon} size="body" />

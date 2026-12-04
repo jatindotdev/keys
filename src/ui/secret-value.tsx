@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn';
 
 import { IconButton } from './button';
 import { CopyButton } from './copy-button';
+import { Icon } from './icon';
 import { MiddleTruncate } from './middle-truncate';
 
 /** Hidden values always show this many dots, so the length gives nothing away. */
@@ -36,13 +37,15 @@ export function SecretValue({
   const [peeking, setPeeking] = useState(false);
   const visible = !secret || shown || peeking;
   const multiline = block ?? value.includes('\n');
+  const asBlock = multiline && visible;
 
   return (
-    <div className="group flex min-w-0 items-start gap-1">
+    // One line sits centred on its buttons (they're taller on a phone); a block hangs from the top.
+    <div className={cn('group flex min-w-0 gap-1', asBlock ? 'items-start' : 'items-center')}>
       <div
         className={cn(
           'value min-w-0 flex-1 text-body text-primary',
-          multiline && visible
+          asBlock
             ? 'max-h-48 overflow-auto whitespace-pre rounded-sm bg-card p-2 text-callout'
             : 'truncate py-1',
           !visible && 'tracking-[0.2em] text-secondary select-none',
@@ -65,6 +68,20 @@ export function SecretValue({
           icon={visible ? ViewOffIcon : ViewIcon}
           label={shown ? 'Hide' : 'Show'}
           aria-pressed={shown}
+          glyph={
+            <span className="grid *:col-start-1 *:row-start-1">
+              <Icon
+                icon={ViewIcon}
+                size="large"
+                className={cn('glyph-swap', visible && 'glyph-out')}
+              />
+              <Icon
+                icon={ViewOffIcon}
+                size="large"
+                className={cn('glyph-swap', !visible && 'glyph-out')}
+              />
+            </span>
+          }
           onClick={() => setShown((s) => !s)}
           onPointerDown={(event) => {
             if (event.pointerType !== 'mouse') setPeeking(true);

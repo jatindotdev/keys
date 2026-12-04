@@ -19,8 +19,8 @@ export function EmptyState({
         <Icon icon={icon} size="empty" />
       </span>
       <div className="flex max-w-(--size-onboarding-text-width) flex-col gap-1">
-        <h2 className="text-section font-semibold text-primary">{title}</h2>
-        {children && <p className="text-secondary leading-reading">{children}</p>}
+        <h2 className="text-section font-semibold text-balance text-primary">{title}</h2>
+        {children && <p className="text-pretty text-secondary leading-reading">{children}</p>}
       </div>
       {action}
     </div>

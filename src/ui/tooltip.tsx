@@ -27,7 +27,7 @@ export function Tooltip({
       <BaseTooltip.Trigger render={children} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner sideOffset={6}>
-          <BaseTooltip.Popup className="popup flex items-center gap-1.5 rounded-sm bg-menu px-2 py-1 text-callout text-primary shadow-menu border border-hairline [@media(pointer:coarse)]:hidden">
+          <BaseTooltip.Popup className="popup tooltip flex items-center gap-1.5 rounded-sm bg-menu px-2 py-1 text-callout text-primary shadow-menu border border-hairline [@media(pointer:coarse)]:hidden">
             {label}
             {shortcut}
           </BaseTooltip.Popup>
