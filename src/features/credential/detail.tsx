@@ -389,7 +389,7 @@ export function CredentialDetail({ id }: { id: string }) {
             <div key={`${field}-${name}`} className="flex items-center gap-3 px-4 py-2">
               <button
                 type="button"
-                className="value truncate text-primary hover:text-link"
+                className="pressable value truncate text-primary hover:text-link active:text-link"
                 onClick={() => void copyPlain(name, 'Name')}
               >
                 {name}
