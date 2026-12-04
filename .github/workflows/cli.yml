@@ -1,0 +1,178 @@
+# Builds the Keys CLI and publishes it to the rolling release cli-latest,
+# which cli/install.sh and `keys update` install from. The bundle (keys.mjs)
+# builds on Ubuntu on every CLI change. The Secure Enclave helper
+# (keys-enclave) needs a Mac, so it builds only when cli/enclave/ changes, or
+# by hand with "enclave"; otherwise the helper already in cli-latest is kept.
+# Release assets: keys.mjs, keys-enclave, install.sh, version.json (commit and
+# build time) and SHA256SUMS over all four.
+name: CLI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - cli/**
+      - src/core/**
+      - src/vault/**
+      - shared/**
+      - package.json
+      - pnpm-lock.yaml
+      - vite.cli.config.ts
+      - .github/workflows/cli.yml
+  workflow_dispatch:
+    inputs:
+      enclave:
+        description: Build the Secure Enclave helper too (macOS; needed when cli-latest has none)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One publish at a time, in push order: a newer run never races an older one
+# replacing the same assets.
+concurrency:
+  group: cli-release
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24
+  TAG: cli-latest
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      enclave: ${{ github.event_name == 'workflow_dispatch' && inputs.enclave || steps.filter.outputs.enclave }}
+    steps:
+      - name: Check out
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Did the helper change?
+        if: github.event_name == 'push'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            enclave:
+              - cli/enclave/**
+
+  bundle:
+    name: Bundle (tests, keys.mjs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # pnpm's version comes from packageManager in package.json.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+      - name: CLI tests
+        run: pnpm exec vitest run cli
+      - name: Build keys.mjs
+        run: pnpm exec vite build --config vite.cli.config.ts
+      - name: Keep the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle
+          path: |
+            cli/dist/keys.mjs
+            cli/install.sh
+          if-no-files-found: error
+          retention-days: 1
+
+  enclave:
+    name: Enclave helper (macOS)
+    needs: changes
+    if: needs.changes.outputs.enclave == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build keys-enclave
+        run: sh cli/enclave/build.sh
+      - name: Check it's an arm64 Mac binary, signed
+        run: |
+          file cli/dist/keys-enclave
+          lipo -archs cli/dist/keys-enclave | grep -q arm64
+          codesign --verify cli/dist/keys-enclave
+      - name: Keep the helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: enclave
+          path: cli/dist/keys-enclave
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish cli-latest
+    needs: [changes, bundle, enclave]
+    # Runs when the helper was built or skipped, never after a failure, and
+    # only from main.
+    if: >-
+      always() && github.ref == 'refs/heads/main'
+      && needs.bundle.result == 'success'
+      && (needs.enclave.result == 'success' || needs.enclave.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle
+          path: out
+      - name: Get the new helper
+        if: needs.enclave.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: enclave
+          path: out
+      # The helper didn't change: keep the one already published, checked
+      # against that release's own SHA256SUMS.
+      - name: Reuse the published helper
+        if: needs.enclave.result == 'skipped'
+        run: |
+          mkdir -p old
+          gh release download "$TAG" -D old -p keys-enclave -p SHA256SUMS || {
+            echo "::error::$TAG has no keys-enclave yet. Run this workflow by hand with enclave checked."
+            exit 1
+          }
+          (cd old && grep ' keys-enclave$' SHA256SUMS | sha256sum -c -)
+          cp old/keys-enclave out/keys-enclave
+      - name: Write version.json and SHA256SUMS
+        working-directory: out
+        run: |
+          # upload-artifact keeps paths below the common folder: flatten them.
+          find . -mindepth 2 -type f -exec mv {} . \;
+          printf '{"commit":"%s","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
+          sha256sum keys.mjs keys-enclave install.sh version.json > SHA256SUMS
+          cat SHA256SUMS version.json
+      # The release is a prerelease so it never shows as the repo's latest.
+      # Its tag moves to this commit; the assets are replaced in place.
+      - name: Publish
+        working-directory: out
+        run: |
+          files="keys.mjs keys-enclave install.sh version.json SHA256SUMS"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release upload "$TAG" $files --clobber
+            gh release edit "$TAG" --notes "Built from $GITHUB_SHA. Install: gh release download $TAG -R $GH_REPO -p install.sh -O - | sh"
+          else
+            gh release create "$TAG" $files --prerelease --target "$GITHUB_SHA" --title "CLI (latest)" \
+              --notes "Built from $GITHUB_SHA. Install: gh release download $TAG -R $GH_REPO -p install.sh -O - | sh"
+          fi
