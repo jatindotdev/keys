@@ -4,13 +4,13 @@ Touches the real Cloudflare account: Jatin runs it or says yes first.
 
 ## What's live
 
-| Piece                     | Value                                                                                                     |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Worker                    | `keys` on `keys.jatinkumar.dev` (custom domain, from `routes` in `wrangler.jsonc`)                        |
-| R2 bucket                 | `keys-vault`                                                                                              |
-| Access                    | the studio's shared application (team `niduslabs.cloudflareaccess.com`), `ACCESS_AUD` in `wrangler.jsonc` |
-| workers.dev, preview URLs | off: both would skip Access, and passkeys only work on `keys.jatinkumar.dev`                              |
-| Cost                      | R2 free allowance plus the Workers Paid plan the account has. A personal vault uses well under 1%         |
+- **Worker:** `keys` on `keys.jatinkumar.dev` (custom domain, from `routes` in `wrangler.jsonc`).
+- **R2 bucket:** `keys-vault`.
+- **Access:** the studio's shared application (team `niduslabs.cloudflareaccess.com`), `ACCESS_AUD` in `wrangler.jsonc`.
+- **workers.dev, preview URLs:** off.
+  - Both would skip Access, and passkeys only work on `keys.jatinkumar.dev`.
+- **Cost:** R2 free allowance plus the Workers Paid plan the account has.
+  - A personal vault uses well under 1%.
 
 ## Access settings
 
@@ -29,14 +29,20 @@ npx wrangler deploy
 
 ## First real use
 
-| #   | Where                  | Do                                                                                                                                                                                                                                                           |
-| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Mac (Safari or Helium) | Open `https://keys.jatinkumar.dev`, sign in through Access, create the vault. The passkey is asked for twice                                                                                                                                                 |
-| 2   | Mac                    | Print the recovery key. Type back the two groups it asks for                                                                                                                                                                                                 |
-| 3   | iPhone                 | Open the site and unlock. The passkey syncs through iCloud Keychain                                                                                                                                                                                          |
-| 4   | Mac, Import page       | Import `~/Work/personal/niduslabs/creds/`. Keep the originals until everything is checked                                                                                                                                                                    |
-| 5   | Mac, Settings          | Download an encrypted backup. Keep it off the Mac                                                                                                                                                                                                            |
-| 6   | Terminal               | `gh release download cli-latest -R jatindotdev/keys -p install.sh -O - \| sh` installs `keys` (needs `gh` signed in as jatindotdev and `node`; no build tools). Then `keys login` (needs the recovery key and the studio service token). `keys update` later |
+1. **Mac (Safari or Helium):** open `https://keys.jatinkumar.dev`, sign in through Access, create the vault.
+   - The passkey is asked for twice.
+2. **Mac:** print the recovery key.
+   - Type back the two groups it asks for.
+3. **iPhone:** open the site and unlock.
+   - The passkey syncs through iCloud Keychain.
+4. **Mac, Import page:** import `~/Work/personal/niduslabs/creds/`.
+   - Keep the originals until everything is checked.
+5. **Mac, Settings:** download an encrypted backup.
+   - Keep it off the Mac.
+6. **Terminal:** `gh release download cli-latest -R jatindotdev/keys -p install.sh -O - | sh` installs `keys`.
+   - Needs `gh` signed in as jatindotdev and `node`; no build tools.
+   - Then `keys login` (needs the recovery key and the studio service token).
+   - `keys update` later.
 
 - Passkeys made on localhost don't work on the real domain, and the other way round.
 
@@ -54,5 +60,7 @@ Only for a new account or a rebuild. All done for the live setup.
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Throwaway bucket                       | `npx wrangler r2 bucket create keys-race-test`                                            |
 | Point a copy of the config at it, then | `npx wrangler dev --remote`                                                               |
-| Race                                   | `node ~/Work/personal/keys-spikes/scripts/race.mjs` (expect exactly one winner per round) |
+| Race                                   | `node ~/Work/personal/keys-spikes/scripts/race.mjs`                                       |
 | Clean up                               | `npx wrangler r2 bucket delete keys-race-test`                                            |
+
+- The race should end with exactly one winner per round.
