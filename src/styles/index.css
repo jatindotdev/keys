@@ -1,7 +1,8 @@
 /*
  * Keys' theme. Every colour, size, radius, type style and motion value comes from
  * the studio tokens (`tokens.generated.css`, copied from the assets repo's
- * `dist/tokens/tokens.css`; never edit it, copy it again after a token change).
+ * `dist/tokens/keys/tokens.css`, Keys' own palette; never edit it, copy it again
+ * after a token change).
  *
  * Tailwind's theme is mapped onto those tokens, so a class like `bg-surface-card`
  * or `text-secondary` is a token. Keys' own additions are at the bottom, each named
@@ -79,8 +80,8 @@
   --color-good: var(--color-role-status-good);
   --color-success: var(--color-role-status-success);
 
-  /* Borrowed from Arca, which Keys replaces: its approved verdigris accent. */
-  --color-accent: var(--app-arca-color-accent);
+  /* Keys' own colour (`app.keys.color.accent`): its palette's verdigris actionPrimary. */
+  --color-accent: var(--app-keys-color-accent);
 
   --spacing: var(--space-xxs);
   --space-xxxs: var(--space-xxxs);
