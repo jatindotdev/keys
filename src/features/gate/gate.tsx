@@ -1,9 +1,10 @@
 import { Alert02Icon } from '@hugeicons/core-free-icons';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Button } from '@/ui/button';
 import { EmptyState } from '@/ui/empty-state';
 import { useSession } from '@/vault/react';
+import type { SessionStatus } from '@/vault/types';
 
 import { Setup } from './setup';
 import { useSetupHeld } from './setup-hold';
@@ -12,11 +13,66 @@ import { Unlock } from './unlock';
 /**
  * Shows what the vault's state calls for. Nothing of the vault renders until it's
  * unlocked; locking swaps straight back to the unlock screen.
+ *
+ * Unlocking plays the opening (proposal A on the Keys board): the lock screen stays on top for
+ * its fade, inert, while the vault fades and scales in under it. The vault always renders in
+ * the same place in the tree, inside the same wrapper, so ending the opening never remounts it,
+ * and the lock screen keeps its place too, so it fades out as it was (recovery mode included).
  */
 export function Gate({ children }: { children: ReactNode }) {
   const { snapshot, session } = useSession();
   const { status } = snapshot;
   const setupHeld = useSetupHeld();
+  const [lastKind, setLastKind] = useState(status.kind);
+  const [lastLocked, setLastLocked] = useState<LockedStatus>();
+  const [opening, setOpening] = useState(false);
+
+  if (status.kind !== lastKind) {
+    setLastKind(status.kind);
+    setOpening(lastKind === 'locked' && status.kind === 'unlocked' && !setupHeld);
+  }
+  if (status.kind === 'locked' && status !== lastLocked) setLastLocked(status);
+
+  const unlocked = !setupHeld && status.kind === 'unlocked';
+
+  return (
+    <>
+      {unlocked && (
+        <div
+          className={opening ? 'vault-opening' : undefined}
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) setOpening(false);
+          }}
+        >
+          {children}
+        </div>
+      )}
+      {(!unlocked || (opening && lastLocked)) && (
+        <Screen
+          status={unlocked && lastLocked ? lastLocked : status}
+          leaving={unlocked}
+          setupHeld={setupHeld}
+          onRetry={() => void session.refresh()}
+        />
+      )}
+    </>
+  );
+}
+
+type LockedStatus = Extract<SessionStatus, { kind: 'locked' }>;
+
+/** Everything but the vault. `leaving` is the lock screen fading over the opening vault. */
+function Screen({
+  status,
+  leaving,
+  setupHeld,
+  onRetry,
+}: {
+  status: SessionStatus;
+  leaving: boolean;
+  setupHeld: boolean;
+  onRetry: () => void;
+}) {
   if (setupHeld) return <Setup />;
   switch (status.kind) {
     case 'loading':
@@ -26,7 +82,9 @@ export function Gate({ children }: { children: ReactNode }) {
     case 'empty':
       return <Setup />;
     case 'locked':
-      return <Unlock passkeys={status.passkeys} hasRecovery={status.hasRecovery} />;
+      return (
+        <Unlock passkeys={status.passkeys} hasRecovery={status.hasRecovery} leaving={leaving} />
+      );
     case 'unavailable':
       return (
         <main className="flex min-h-dvh">
@@ -34,7 +92,7 @@ export function Gate({ children }: { children: ReactNode }) {
             icon={Alert02Icon}
             title="Keys can’t reach your vault"
             action={
-              <Button variant="primary" onClick={() => void session.refresh()}>
+              <Button variant="primary" onClick={onRetry}>
                 Try again
               </Button>
             }
@@ -44,6 +102,6 @@ export function Gate({ children }: { children: ReactNode }) {
         </main>
       );
     default:
-      return children;
+      return null;
   }
 }
