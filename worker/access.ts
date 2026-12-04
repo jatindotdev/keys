@@ -27,8 +27,8 @@ export interface AccessConfig {
 
 /**
  * Who a request comes from. A person signed in through Access, or a service
- * token (the Keys CLI uses the studio's shared one). Both get the same access
- * (Jatin's decision, 2026-12-04); the split is kept for logs.
+ * token (the Keys CLI uses the studio's shared one). Both get the same access;
+ * the kind is there for logs.
  */
 export type Caller = { kind: 'person'; email: string } | { kind: 'service'; clientId: string };
 
