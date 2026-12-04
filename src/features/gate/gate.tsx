@@ -8,7 +8,6 @@ import { useSession } from '@/vault/react';
 import { Setup } from './setup';
 import { useSetupHeld } from './setup-hold';
 import { Unlock } from './unlock';
-import { Wordmark } from './wordmark';
 
 /**
  * Shows what the vault's state calls for. Nothing of the vault renders until it's
@@ -21,11 +20,9 @@ export function Gate({ children }: { children: ReactNode }) {
   if (setupHeld) return <Setup />;
   switch (status.kind) {
     case 'loading':
-      return (
-        <main className="flex min-h-dvh items-center justify-center">
-          <Wordmark className="opacity-60" />
-        </main>
-      );
+      // Only the page ground while the vault's state loads (usually a blink). An interim
+      // wordmark here sat in another place than the lock screen's, so it flickered and jumped.
+      return <main aria-busy className="min-h-dvh" />;
     case 'empty':
       return <Setup />;
     case 'locked':

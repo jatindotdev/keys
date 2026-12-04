@@ -10,6 +10,36 @@
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-maskable.svg" />
+    <!--
+      The first paint, before the stylesheet arrives, is already the page ground
+      (surfaceBaseSolid, as in the theme-color tags above), so a cold load never
+      flashes the browser's own white or near-black.
+    -->
+    <style>
+      html {
+        background: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        html {
+          background: #232229;
+        }
+      }
+      html[data-theme='light'] {
+        background: #ffffff;
+      }
+      html[data-theme='dark'] {
+        background: #232229;
+      }
+    </style>
+    <script src="/theme-boot.js"></script>
+    <link
+      rel="preload"
+      href="/node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="/icon.svg" as="image" type="image/svg+xml" />
     <title>Keys</title>
   </head>
   <body>
