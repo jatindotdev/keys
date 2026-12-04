@@ -1,0 +1,572 @@
+/*
+ * The lock screen (`unlock.tsx`), Arca's `LockedView` on the web. One column of fixed slots:
+ * the button or the recovery field, one status line, one quiet action. Nothing moves between
+ * states; what changes cross-fades in place. Values are the `--keys-lock-*` variables in
+ * `src/styles/index.css` and the studio tokens.
+ */
+
+/*
+ * Instrument Serif, Arca's display face, bundled. `block`, not fontsource's `swap`: the title
+ * is the first thing on the screen, and a fallback serif swapping in would jump.
+ */
+@font-face {
+  font-family: 'Keys Display';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2')
+    format('woff2');
+}
+
+.lock {
+  display: flex;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  padding-block: max(env(safe-area-inset-top), var(--space-xxl))
+    max(env(safe-area-inset-bottom), var(--space-xxl));
+  padding-inline: max(env(safe-area-inset-left), var(--space-l))
+    max(env(safe-area-inset-right), var(--space-l));
+}
+
+.lock-column {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: var(--keys-lock-column);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* The icon with the passkey badge on its lower right corner. */
+.lock-mark {
+  position: relative;
+  width: var(--keys-lock-icon);
+  height: var(--keys-lock-icon);
+}
+
+.lock-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lock-badge {
+  position: absolute;
+  right: calc(-1 * var(--keys-lock-badge-offset-x));
+  bottom: calc(-1 * var(--keys-lock-badge-offset-y));
+  display: grid;
+  width: var(--keys-lock-badge);
+  height: var(--keys-lock-badge);
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-role-surface-menu);
+  box-shadow: var(--shadow-menu);
+  color: var(--color-role-link);
+  transition: opacity var(--keys-duration-pop-in) var(--keys-ease-out);
+}
+
+/* Its edge: a hairline at rest, the danger colour after a failed or closed prompt. */
+.lock-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--border-control) solid var(--color-role-hairline);
+  border-radius: inherit;
+  transition: border-color var(--keys-duration-pop-in) var(--keys-ease-out);
+}
+
+.lock-badge[data-state='failed']::after {
+  border-color: var(--color-role-status-danger);
+}
+
+.lock-badge[data-hidden] {
+  opacity: 0;
+}
+
+.lock-badge svg {
+  width: var(--keys-lock-badge-glyph);
+  height: var(--keys-lock-badge-glyph);
+}
+
+/* Waiting: a ring spreads from the badge's edge and fades, again and again until it answers. */
+.lock-ripple {
+  position: absolute;
+  inset: 0;
+  border: var(--border-focus-ring) solid var(--color-role-link);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lock-badge[data-state='waiting'] .lock-ripple {
+  animation: keys-lock-ripple var(--keys-lock-ripple-duration) var(--keys-ease-out) infinite;
+}
+
+@keyframes keys-lock-ripple {
+  from {
+    opacity: 0.55;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: var(--keys-lock-ripple-scale);
+  }
+}
+
+.lock-title {
+  margin-top: var(--space-l);
+  font-family: 'Keys Display', var(--font-family-system);
+  font-size: var(--type-hero-size);
+  font-weight: 400;
+  line-height: var(--line-height-heading);
+  letter-spacing: -0.01em;
+  color: var(--color-role-text-primary);
+}
+
+.lock-subtitle {
+  margin-top: var(--space-s);
+  font-size: var(--type-section-title-size);
+  line-height: var(--line-height-interface);
+  color: var(--color-role-text-secondary);
+}
+
+/*
+ * Each slot stacks what it can show in one grid cell, so the cell is as tall as the tallest
+ * and never changes size: the button and the field, the status sentences, the quiet actions.
+ */
+.lock-stack {
+  display: grid;
+  width: 100%;
+  justify-items: center;
+}
+
+.lock-stack > * {
+  grid-area: 1 / 1;
+}
+
+.lock-slot {
+  margin-top: var(--space-xl);
+  align-items: center;
+  container-type: inline-size;
+}
+
+.lock-status {
+  margin-top: var(--space-s);
+  min-height: calc(1em * var(--line-height-interface));
+  line-height: var(--line-height-interface);
+  color: var(--color-role-text-secondary);
+  text-wrap: balance;
+}
+
+.lock-status [data-tone='danger'] {
+  color: var(--color-role-status-danger);
+}
+
+.lock-action {
+  margin-top: var(--space-s);
+  min-height: var(--size-button-height);
+}
+
+/* The offline note sits under the column, outside it, so it never moves the slots. */
+.lock-note {
+  position: absolute;
+  top: 100%;
+  margin-top: var(--space-l);
+  width: 100%;
+  font-size: var(--type-caption-size);
+  color: var(--color-role-text-secondary);
+}
+
+/*
+ * The button and the field trade places in their slot. Outgoing: fades with a little blur.
+ * Incoming: fades in from just under full size, unblurring; the field also rises. Before the
+ * first switch nothing animates, so the screen doesn't play its own entrance on load.
+ */
+.lock-swap[data-swap='hidden'],
+.lock-swap[data-swap='out'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lock-swap[data-swap='out'] {
+  animation: keys-lock-swap-out var(--keys-duration-pop-out) var(--keys-ease-out) both;
+}
+
+.lock-swap[data-swap='in'] {
+  animation: keys-lock-swap-in var(--keys-duration-pop-in) var(--keys-ease-out) both;
+}
+
+.lock-swap.lock-rises[data-swap='in'] {
+  animation-name: keys-lock-swap-rise;
+}
+
+@keyframes keys-lock-swap-out {
+  from {
+    opacity: 1;
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    filter: blur(var(--keys-lock-swap-blur));
+  }
+}
+
+@keyframes keys-lock-swap-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--keys-lock-swap-blur));
+    scale: var(--keys-lock-swap-scale);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    scale: 1;
+  }
+}
+
+@keyframes keys-lock-swap-rise {
+  from {
+    opacity: 0;
+    filter: blur(var(--keys-lock-swap-blur));
+    scale: var(--keys-lock-swap-scale);
+    translate: 0 var(--keys-lock-field-rise);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+/* The quiet actions cross-fade in their one slot. */
+.lock-quiet {
+  transition: opacity var(--keys-duration-pop-in) var(--keys-ease-out);
+}
+
+.lock-quiet[inert] {
+  opacity: 0;
+  transition-duration: var(--keys-duration-pop-out);
+}
+
+/* `FadeSwap`: text that changes cross-fades in place. */
+.fade-swap {
+  display: grid;
+}
+
+.fade-swap > * {
+  grid-area: 1 / 1;
+}
+
+.fade-swap-in {
+  animation: keys-fade-in var(--keys-duration-pop-in) var(--keys-ease-out) both;
+}
+
+.fade-swap-out {
+  animation: keys-fade-out var(--keys-duration-pop-out) var(--keys-ease-out) both;
+}
+
+@keyframes keys-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes keys-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * The recovery key field: the printed key's seven groups in the code font. The characters
+ * size themselves to the slot; under a one-row width the groups wrap to four and three, as on
+ * the saved page.
+ */
+.rk {
+  /* A character's cell, as a share of the code size: Arca's 21 pt cells for 26 pt type. */
+  --rk-cell-ratio: 0.8;
+  --rk-cell: calc(var(--rk-cell-ratio) * 1em);
+  --rk-inset: var(--space-xl);
+  --rk-side: calc(var(--size-touch-target) + var(--size-button-small-height) + var(--space-l));
+  --rk-cells: 34;
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-m);
+  padding: var(--space-m) var(--space-m) var(--space-m) var(--rk-inset);
+  border-radius: var(--radius-panel);
+  background: var(--color-role-surface-card);
+  font-family: 'JetBrains Mono', var(--font-family-mono);
+  font-size: clamp(
+    var(--keys-lock-key-min),
+    (100cqi - var(--rk-inset) - var(--rk-side) - var(--space-xl)) /
+      (var(--rk-cells) * var(--rk-cell-ratio)),
+    var(--keys-lock-key-size)
+  );
+  cursor: text;
+}
+
+.rk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--border-control) solid var(--color-role-hairline);
+  border-radius: inherit;
+  pointer-events: none;
+  transition:
+    border-color var(--keys-duration-pop-in) var(--keys-ease-out),
+    box-shadow var(--keys-duration-pop-in) var(--keys-ease-out);
+}
+
+.rk[data-complete]::after {
+  border-color: var(--color-role-action-primary);
+}
+
+.rk:has(.rk-input:focus-visible)::after,
+.rk:has(.rk-input:focus)::after {
+  border: var(--border-focus-ring) solid var(--color-role-focus-ring);
+  box-shadow: 0 0 0 var(--border-focus-offset) var(--color-role-open-ring);
+}
+
+.rk-groups {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--space-xxs);
+}
+
+.rk-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rk-cells {
+  display: flex;
+}
+
+.rk-cell {
+  position: relative;
+  display: grid;
+  width: var(--rk-cell);
+  height: 1.6em;
+  place-items: center;
+  font-weight: 500;
+  color: var(--color-role-text-primary);
+}
+
+.rk-cell[data-bad] {
+  color: var(--color-role-status-danger);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+/* Empty slots show a tick; the next one is the field's only cursor. */
+.rk-cell[data-empty]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0.2em;
+  bottom: var(--space-xxs);
+  height: calc(var(--border-control) * 1.5);
+  border-radius: var(--radius-xs);
+  background: var(--color-role-hairline);
+}
+
+.rk:has(.rk-input:focus) .rk-cell[data-caret]::after {
+  height: var(--border-focus-ring);
+  background: var(--color-role-action-primary);
+  opacity: 1;
+}
+
+.rk-dash {
+  display: grid;
+  width: var(--rk-cell);
+  height: 1.6em;
+  place-items: center;
+  color: var(--color-role-control-boundary);
+}
+
+/* The break between the fourth and fifth groups, only where the key wraps. */
+.rk-break {
+  display: none;
+  flex-basis: 100%;
+}
+
+.rk-pin {
+  width: var(--keys-lock-pin-width);
+  height: var(--keys-lock-pin-height);
+  margin-top: var(--space-xs);
+  border-radius: var(--radius-xs);
+  background: var(--color-role-track);
+  transition:
+    background-color var(--keys-duration-pop-in) var(--keys-ease-out),
+    translate var(--keys-duration-pop-in) var(--keys-ease-out);
+}
+
+.rk-pin[data-set] {
+  background: var(--color-role-action-primary);
+  translate: 0 calc(-1 * var(--keys-lock-pin-lift));
+}
+
+/* The real input lies over the characters: it takes typing, paste and the phone's keyboard. */
+.rk-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: var(--keys-phone-input);
+  opacity: 0;
+  cursor: text;
+}
+
+.rk-input:focus {
+  outline: none;
+}
+
+.rk-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xxs);
+}
+
+.rk-submit {
+  display: grid;
+  width: var(--size-button-small-height);
+  height: var(--size-button-small-height);
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-role-track);
+  color: var(--color-role-text-secondary);
+  transition:
+    background-color var(--keys-duration-pop-in) var(--keys-ease-out),
+    color var(--keys-duration-pop-in) var(--keys-ease-out);
+}
+
+.rk-submit[data-ready] {
+  background: var(--color-role-action-primary);
+  color: var(--color-role-on-action);
+}
+
+.rk-spin {
+  /* One turn a second reads as busy without hurrying the person. */
+  --rk-spin-turn: 1s;
+  animation: keys-lock-spin var(--rk-spin-turn) linear infinite;
+}
+
+@keyframes keys-lock-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Two rows (four groups, then three), with the eye and the arrow stacked beside them. */
+@container (width < 560px) {
+  .rk {
+    --rk-cells: 19;
+    --rk-inset: var(--space-l);
+    --rk-side: var(--size-touch-target);
+  }
+
+  .rk-break {
+    display: block;
+  }
+
+  .rk-dash-wrap {
+    display: none;
+  }
+
+  .rk-tools {
+    flex-direction: column;
+  }
+}
+
+/*
+ * Opening, after the passkey or the recovery key is accepted (proposal A): the icon lifts and
+ * settles, the column fades, then the vault fades and scales in. Nothing waits for it; the
+ * screen is inert and lets clicks through from the first frame.
+ */
+.lock[data-leaving] {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.lock[data-leaving] .lock-column {
+  animation: keys-fade-out var(--motion-duration-fade) var(--keys-ease-out)
+    var(--motion-duration-hover) both;
+}
+
+.lock[data-leaving] .lock-mark {
+  animation: keys-lock-settle var(--motion-duration-hover) var(--keys-ease-out) both;
+}
+
+@keyframes keys-lock-settle {
+  from {
+    scale: var(--keys-lock-open-lift);
+  }
+  to {
+    scale: 1;
+  }
+}
+
+.vault-opening {
+  animation: keys-vault-in var(--motion-duration-page) var(--keys-ease-out)
+    calc(var(--motion-duration-hover) + var(--motion-duration-fade)) both;
+}
+
+@keyframes keys-vault-in {
+  from {
+    opacity: 0;
+    scale: var(--keys-lock-open-scale);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* Reduce Motion: plain fades. No blur, growth, rise, ripple or lift; opening is one crossfade. */
+@media (prefers-reduced-motion: reduce) {
+  .lock-swap[data-swap='in'],
+  .lock-swap.lock-rises[data-swap='in'] {
+    animation-name: keys-fade-in;
+  }
+
+  .lock-swap[data-swap='out'] {
+    animation-name: keys-fade-out;
+  }
+
+  .lock-badge[data-state='waiting'] .lock-ripple {
+    animation: none;
+    opacity: 1;
+    scale: 1;
+  }
+
+  .rk-pin[data-set] {
+    translate: none;
+  }
+
+  .rk-spin {
+    animation: none;
+  }
+
+  .lock[data-leaving] .lock-mark {
+    animation: none;
+  }
+
+  .lock[data-leaving] .lock-column {
+    animation-delay: 0ms;
+  }
+
+  .vault-opening {
+    animation: keys-fade-in var(--motion-duration-fade) var(--keys-ease-out) both;
+  }
+}

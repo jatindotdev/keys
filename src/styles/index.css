@@ -168,6 +168,42 @@
   --keys-detail-max: 720px;
   --keys-row-height: 52px;
   --keys-phone-tabbar: 56px;
+
+  /*
+   * The lock screen, after Arca's (`LockedView`, `RecoveryKeyField`, `TouchIDBadge`). Arca's
+   * values, kept so the two read the same; the motion is Keys' own durations and curves.
+   */
+  /* The app icon at the top of the column: Arca's 96, the kit's app-window media size. */
+  --keys-lock-icon: var(--size-app-window-media);
+  /* The passkey badge on the icon's lower right corner, overlapping it by a third. */
+  --keys-lock-badge: 52px;
+  --keys-lock-badge-glyph: 28px;
+  --keys-lock-badge-offset-x: 10px;
+  --keys-lock-badge-offset-y: 8px;
+  /* While waiting, a ring spreads from the badge's edge and fades, as Touch ID's did in Arca. */
+  --keys-lock-ripple-duration: 1100ms;
+  --keys-lock-ripple-scale: 2.1;
+  /* The widest the column gets: one row of the recovery key's seven groups at full size. */
+  --keys-lock-column: 680px;
+  /* The recovery key's characters: Arca's code size on a wide screen, never under 16 px on a phone. */
+  --keys-lock-key-size: 20px;
+  --keys-lock-key-min: 16px;
+  /* The pin under each group, and how far it lifts when the group is complete. */
+  --keys-lock-pin-width: 3px;
+  --keys-lock-pin-height: 14px;
+  --keys-lock-pin-lift: 4px;
+  /* The button and the field trade places with a little blur, the incoming one growing in. */
+  --keys-lock-swap-blur: 2px;
+  --keys-lock-swap-scale: 0.98;
+  /* The recovery field rises this far as it appears. */
+  --keys-lock-field-rise: 4px;
+  /*
+   * Opening, proposal A on the Keys board: the icon lifts to 104% and settles over
+   * `motion.duration.hover`, the column fades over `motion.duration.fade`, then the vault
+   * fades in from 98% over `motion.duration.page`: 670 ms in all.
+   */
+  --keys-lock-open-lift: 1.04;
+  --keys-lock-open-scale: 0.98;
 }
 
 @layer base {
