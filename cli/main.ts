@@ -849,7 +849,7 @@ async function startUpdateCheck(command: string | undefined, ctx: Context) {
     home: ctx.paths.home,
     installed: build.commit,
     now: Date.now(),
-    fetchLatest: latestBuild,
+    fetchLatest: () => latestBuild(),
   });
 }
 

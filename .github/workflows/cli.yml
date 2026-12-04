@@ -180,8 +180,8 @@ jobs:
             # The helper used to be published as a plain binary: Keys, before that keys-enclave.
             gh release delete-asset "$TAG" Keys -y 2>/dev/null || true
             gh release delete-asset "$TAG" keys-enclave -y 2>/dev/null || true
-            gh release edit "$TAG" --notes "Built from $GITHUB_SHA. Install: gh release download $TAG -R $GH_REPO -p install.sh -O - | sh"
+            gh release edit "$TAG" --notes "Built from $GITHUB_SHA. Install: curl -fsSL https://github.com/$GH_REPO/releases/download/$TAG/install.sh | sh"
           else
             gh release create "$TAG" $files --prerelease --target "$GITHUB_SHA" --title "CLI (latest)" \
-              --notes "Built from $GITHUB_SHA. Install: gh release download $TAG -R $GH_REPO -p install.sh -O - | sh"
+              --notes "Built from $GITHUB_SHA. Install: curl -fsSL https://github.com/$GH_REPO/releases/download/$TAG/install.sh | sh"
           fi

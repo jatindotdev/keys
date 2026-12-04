@@ -71,5 +71,12 @@
     "workbox-window": "7.4.1",
     "wrangler": "4.171.0"
   },
-  "packageManager": "pnpm@11.17.0"
+  "packageManager": "pnpm@11.17.0",
+  "cloudflare": {
+    "bindings": {
+      "VAULT": {
+        "description": "The R2 bucket that holds your encrypted vault. Keys only ever stores ciphertext in it."
+      }
+    }
+  }
 }

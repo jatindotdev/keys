@@ -5,3 +5,6 @@ dist/
 .DS_Store
 .claude/
 *.tsbuildinfo
+
+# A deployment's own account, domain and Access values (docs/deploy.md).
+deploy.local.json

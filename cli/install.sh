@@ -1,8 +1,14 @@
 #!/bin/sh
 # Installs or updates the Keys CLI from the rolling GitHub release cli-latest
-# (built by .github/workflows/cli.yml). No build tools needed: gh, node and
-# shasum (and ditto, or unzip off a Mac). Every file is checked against
-# SHA256SUMS before anything is touched.
+# (built by .github/workflows/cli.yml). No build tools needed: curl (or gh),
+# node and shasum (and ditto, or unzip off a Mac). Every file is checked
+# against SHA256SUMS before anything is touched.
+#
+#   curl -fsSL https://github.com/jatindotdev/keys/releases/download/cli-latest/install.sh | sh
+#
+# It downloads with plain curl from the public release. When that fails (a
+# private repo answers 404) it tries gh, signed in to an account that can
+# read the repo:
 #
 #   gh release download cli-latest -R jatindotdev/keys -p install.sh -O - | sh
 #
@@ -12,8 +18,11 @@
 # never edits shell config. `keys update` runs this same script.
 set -eu
 
+# The GitHub repo the CLI ships from. Keep it equal to REPO in cli/release.ts.
 REPO=jatindotdev/keys
 TAG=cli-latest
+# Where the release's files are. KEYS_RELEASE_URL points elsewhere (tests).
+BASE=${KEYS_RELEASE_URL:-https://github.com/$REPO/releases/download/$TAG}
 DIR=${KEYS_CLI_DIR:-$HOME/.local/share/keys-cli}
 BIN=${KEYS_BIN_DIR:-$HOME/.local/bin}
 FILES="keys.mjs Keys.app.zip version.json"
@@ -26,9 +35,11 @@ fail() {
   exit 1
 }
 
-for tool in gh node shasum; do
+for tool in node shasum; do
   command -v "$tool" >/dev/null 2>&1 || fail "Needs $tool. Install it, then run this again."
 done
+has() { command -v "$1" >/dev/null 2>&1; }
+has curl || has gh || fail "Needs curl or gh. Install one, then run this again."
 
 commit_of() {
   [ -f "$1" ] || return 0
@@ -38,8 +49,19 @@ commit_of() {
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-gh release download "$TAG" -R "$REPO" -D "$tmp" -p SHA256SUMS $(for f in $FILES; do printf ' -p %s' "$f"; done) ||
-  fail "Can't download the release. Check gh auth status, then try again."
+# Plain curl from the public release first; gh for a private repo.
+with_curl() {
+  has curl || return 1
+  for f in SHA256SUMS $FILES; do
+    curl -fsSL --retry 2 -o "$tmp/$f" "$BASE/$f" 2>/dev/null || return 1
+  done
+}
+with_gh() {
+  has gh || return 1
+  gh release download "$TAG" -R "$REPO" -D "$tmp" --clobber -p SHA256SUMS $(for f in $FILES; do printf ' -p %s' "$f"; done)
+}
+with_curl || with_gh ||
+  fail "Can't download the release. Check your connection, then try again."
 
 # Every file must be listed and match. A file missing from SHA256SUMS fails too.
 for f in $FILES; do
@@ -70,7 +92,7 @@ new=$(commit_of "$tmp/version.json")
 mkdir -p "$DIR" "$BIN"
 chmod 755 "$tmp/keys.mjs" "$tmp/unpacked/$APP/Contents/MacOS/Keys"
 chmod 644 "$tmp/version.json"
-# gh doesn't quarantine downloads, but a copy that went through a browser would be.
+# curl and gh don't quarantine downloads, but a copy that went through a browser would be.
 if command -v xattr >/dev/null 2>&1; then
   xattr -dr com.apple.quarantine "$tmp/keys.mjs" "$tmp/unpacked/$APP" 2>/dev/null || true
 fi
