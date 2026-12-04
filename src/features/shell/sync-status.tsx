@@ -60,7 +60,7 @@ export function SyncStatus({
       )}
     >
       <Icon icon={icon} size="row" />
-      <span className={cn('truncate', sync.kind === 'saving' && 'animate-pulse')}>{text}</span>
+      <span className="truncate">{text}</span>
     </p>
   );
 }

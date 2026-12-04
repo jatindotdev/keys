@@ -86,7 +86,7 @@ export function ReviewRow({
   }
 
   return (
-    <li className="flex gap-3 px-4 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_var(--keys-row-height)]">
+    <li className="enter flex gap-3 px-4 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_var(--keys-row-height)]">
       <div className="flex h-8 items-center">
         <Checkbox
           checked={item.include}

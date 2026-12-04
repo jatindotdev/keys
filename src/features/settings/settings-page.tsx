@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 
 import { appendVersion, currentVersion } from '@/core/merge';
 import type { Project, VaultDoc, VaultSettings } from '@/core/model';
+import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
 import { Button, IconButton } from '@/ui/button';
 import { Confirm, Sheet } from '@/ui/dialog';
@@ -130,17 +131,34 @@ function Group({
  * One setting: label and caption on the left, its control on the right. On a
  * phone the control drops below the words so long captions keep their width.
  */
+/**
+ * Which keys weren't there when the list first rendered: the rows that just
+ * arrived (a passkey or project added), so only they fade in, not the whole list
+ * on every visit.
+ */
+function useArrived(keys: string[]): (key: string) => boolean {
+  const [initial] = useState(() => new Set(keys));
+  return (key) => !initial.has(key);
+}
+
 function Row({
   label,
   caption,
   children,
+  className,
 }: {
   label: ReactNode;
   caption?: ReactNode;
   children?: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="flex min-h-(--size-settings-row-select-height) items-center gap-4 px-4 py-2.5 max-md:flex-col max-md:items-stretch max-md:gap-2">
+    <div
+      className={cn(
+        'flex min-h-(--size-settings-row-select-height) items-center gap-4 px-4 py-2.5 max-md:flex-col max-md:items-stretch max-md:gap-2',
+        className,
+      )}
+    >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-body text-primary">{label}</span>
         {caption && <span className="text-caption leading-reading text-secondary">{caption}</span>}
@@ -241,6 +259,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   const [adding, setAdding] = useState(false);
   const removing = useSubject<{ slotId: string; label: string }>();
   const onlyOne = passkeys.length <= 1;
+  const arrived = useArrived(passkeys.map((s) => s.slotId));
 
   async function remove(slotId: string, label: string) {
     try {
@@ -256,6 +275,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
       {passkeys.map((slot) => (
         <Row
           key={slot.slotId}
+          className={cn(arrived(slot.slotId) && 'enter')}
           label={slot.label}
           caption={
             onlyOne
@@ -442,6 +462,7 @@ function ProjectsGroup({ vault }: { vault: VaultDoc }) {
   const { session } = useSession();
   const editing = useSubject<Project>();
   const deleting = useSubject<Project>();
+  const arrivedProject = useArrived(vault.projects.map((p) => p.id));
   const counts = new Map<string, number>();
   for (const credential of Object.values(vault.credentials)) {
     const v = currentVersion(credential);
@@ -491,7 +512,10 @@ function ProjectsGroup({ vault }: { vault: VaultDoc }) {
         return (
           <div
             key={project.id}
-            className="flex min-h-(--size-settings-row-list-item-height) items-center gap-3 px-4 py-1.5"
+            className={cn(
+              'flex min-h-(--size-settings-row-list-item-height) items-center gap-3 px-4 py-1.5',
+              arrivedProject(project.id) && 'enter',
+            )}
           >
             <ProjectDot hue={project.hue} className="size-2.5" />
             <span className="min-w-0 flex-1 truncate text-body text-primary">{project.name}</span>

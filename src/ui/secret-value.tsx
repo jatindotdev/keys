@@ -1,10 +1,11 @@
-import { Copy01Icon, ViewIcon, ViewOffIcon } from '@hugeicons/core-free-icons';
+import { ViewIcon, ViewOffIcon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 
-import { copySecret } from '@/lib/clipboard';
+import { copyPlain, copySecret } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
 
 import { IconButton } from './button';
+import { CopyButton } from './copy-button';
 
 /** Hidden values always show this many dots, so the length gives nothing away. */
 const HIDDEN_DOTS = 12;
@@ -53,7 +54,13 @@ export function SecretValue({
         )}
         aria-label={visible ? undefined : `${label}, hidden`}
       >
-        {visible ? (multiline ? value : middleCut(value)) : '•'.repeat(HIDDEN_DOTS)}
+        {/* Keyed on visibility so showing or hiding cross-fades the new text in. */}
+        <span
+          key={visible ? 'shown' : 'hidden'}
+          className={cn('swap', multiline && visible && 'block')}
+        >
+          {visible ? (multiline ? value : middleCut(value)) : '•'.repeat(HIDDEN_DOTS)}
+        </span>
       </div>
       {secret && (
         <IconButton
@@ -69,13 +76,10 @@ export function SecretValue({
           onPointerLeave={() => setPeeking(false)}
         />
       )}
-      <IconButton
-        icon={Copy01Icon}
+      <CopyButton
         label={`Copy ${label.toLowerCase()}`}
-        onClick={() =>
-          void (secret
-            ? copySecret(value, label, clearAfterSeconds)
-            : navigator.clipboard.writeText(value))
+        onCopy={() =>
+          secret ? copySecret(value, label, clearAfterSeconds) : copyPlain(value, label)
         }
       />
     </div>

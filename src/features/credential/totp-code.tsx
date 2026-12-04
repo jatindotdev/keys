@@ -1,9 +1,8 @@
-import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { TOTP, URI } from 'otpauth';
 import { useEffect, useMemo, useState } from 'react';
 
 import { copySecret } from '@/lib/clipboard';
-import { IconButton } from '@/ui/button';
+import { CopyButton } from '@/ui/copy-button';
 
 const MS_PER_SECOND = 1000;
 /** The ring's radius in the 20-unit viewBox. */
@@ -70,15 +69,11 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
           strokeLinecap="round"
           strokeDasharray={RING_CIRCUMFERENCE}
           strokeDashoffset={RING_CIRCUMFERENCE * (1 - left / periodMs)}
-          className="transition-[stroke-dashoffset] duration-1000 ease-linear"
+          className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none"
         />
       </svg>
       <span className="flex-1" />
-      <IconButton
-        icon={Copy01Icon}
-        label="Copy code"
-        onClick={() => void copySecret(code, 'Code', clearAfterSeconds)}
-      />
+      <CopyButton label="Copy code" onCopy={() => copySecret(code, 'Code', clearAfterSeconds)} />
     </div>
   );
 }

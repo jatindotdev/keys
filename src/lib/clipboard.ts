@@ -14,6 +14,12 @@ let clearOnFocus = false;
 
 const MS_PER_SECOND = 1000;
 
+/**
+ * Every copy reuses one toast, so copying a few values in a row updates it in
+ * place instead of stacking a toast per copy.
+ */
+const COPY_TOAST = 'copy';
+
 async function clear() {
   if (!document.hasFocus()) {
     clearOnFocus = true;
@@ -33,12 +39,17 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export async function copySecret(value: string, label: string, clearAfterSeconds: number) {
+/** Copies a secret and clears it later. Resolves to whether the copy worked. */
+export async function copySecret(
+  value: string,
+  label: string,
+  clearAfterSeconds: number,
+): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(value);
   } catch {
-    toast.error('Couldn’t copy. Your browser blocked the clipboard.');
-    return;
+    toast.error('Couldn’t copy. Your browser blocked the clipboard.', { id: COPY_TOAST });
+    return false;
   }
   if (pending) clearTimeout(pending.timer);
   const token = ++nextToken;
@@ -48,15 +59,22 @@ export async function copySecret(value: string, label: string, clearAfterSeconds
       if (pending?.token === token) void clear();
     }, clearAfterSeconds * MS_PER_SECOND),
   };
-  toast.success(`${label} copied`, { description: `Clears in ${clearAfterSeconds} s.` });
+  toast.success(`${label} copied`, {
+    id: COPY_TOAST,
+    description: `Clears in ${clearAfterSeconds} s.`,
+  });
+  return true;
 }
 
 /** Copies something that isn't secret (an env var name, a URL), with no clearing. */
-export async function copyPlain(value: string, label: string) {
+export async function copyPlain(value: string, label: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(value);
-    toast.success(`${label} copied`);
   } catch {
-    toast.error('Couldn’t copy. Your browser blocked the clipboard.');
+    toast.error('Couldn’t copy. Your browser blocked the clipboard.', { id: COPY_TOAST });
+    return false;
   }
+  // No description: replacing a secret's toast must not keep its "Clears in" line.
+  toast.success(`${label} copied`, { id: COPY_TOAST, description: undefined });
+  return true;
 }

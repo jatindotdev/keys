@@ -536,7 +536,7 @@ function Compare({
   ];
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Comparison">
+    <section className="enter flex flex-col gap-2" aria-label="Comparison">
       <div className="flex items-center justify-between">
         <h3 className="text-(length:--type-group-label-size) font-medium text-secondary">
           Comparing two versions

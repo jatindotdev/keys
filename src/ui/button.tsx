@@ -47,7 +47,8 @@ export function Button({
       {...props}
       className={cn(
         'pressable inline-flex items-center justify-center whitespace-nowrap rounded-control select-none',
-        'transition-[background-color,color,transform] duration-(--motion-duration-hover)',
+        // Listing transform keeps `.pressable`'s press, which this utility would otherwise replace.
+        'transition-[background-color,color,filter,transform] duration-(--keys-duration-press) ease-out',
         'disabled:opacity-50 disabled:pointer-events-none max-md:min-h-(--size-touch-target)',
         VARIANTS[variant],
         SIZES[size],
@@ -70,9 +71,12 @@ export function IconButton({
   shortcut,
   className,
   tooltip = true,
+  glyph,
   ...props
 }: Omit<ComponentProps<typeof BaseButton>, 'className' | 'children'> & {
   icon: IconSvgElement;
+  /** Drawn instead of `icon`, for a glyph that changes (see `CopyButton`). */
+  glyph?: ReactNode;
   label: string;
   shortcut?: ReactNode;
   className?: string;
@@ -84,12 +88,13 @@ export function IconButton({
       aria-label={label}
       className={cn(
         'pressable inline-flex size-(--size-glass-toolbar-button-height) items-center justify-center rounded-control text-secondary',
-        'hover:bg-card hover:text-primary active:bg-track transition-colors duration-(--motion-duration-hover)',
+        'hover:bg-card hover:text-primary active:bg-track',
+        'transition-[background-color,color,transform] duration-(--keys-duration-press) ease-out',
         'disabled:opacity-40 disabled:pointer-events-none max-md:size-(--size-touch-target)',
         className,
       )}
     >
-      <Icon icon={icon} size="large" />
+      {glyph ?? <Icon icon={icon} size="large" />}
     </BaseButton>
   );
   return tooltip ? (
