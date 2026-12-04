@@ -1,9 +1,9 @@
 # Builds the Keys CLI and publishes it to the rolling release cli-latest,
 # which cli/install.sh and `keys update` install from. The bundle (keys.mjs)
 # builds on Ubuntu on every CLI change. The Secure Enclave helper
-# (keys-enclave) needs a Mac, so it builds only when cli/enclave/ changes, or
+# (Keys) needs a Mac, so it builds only when cli/enclave/ changes, or
 # by hand with "enclave"; otherwise the helper already in cli-latest is kept.
-# Release assets: keys.mjs, keys-enclave, install.sh, version.json (commit and
+# Release assets: keys.mjs, Keys, install.sh, version.json (commit and
 # build time) and SHA256SUMS over all four.
 name: CLI
 
@@ -100,18 +100,18 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build keys-enclave
+      - name: Build the helper (Keys)
         run: sh cli/enclave/build.sh
       - name: Check it's an arm64 Mac binary, signed
         run: |
-          file cli/dist/keys-enclave
-          lipo -archs cli/dist/keys-enclave | grep -q arm64
-          codesign --verify cli/dist/keys-enclave
+          file cli/dist/Keys
+          lipo -archs cli/dist/Keys | grep -q arm64
+          codesign --verify cli/dist/Keys
       - name: Keep the helper
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: enclave
-          path: cli/dist/keys-enclave
+          path: cli/dist/Keys
           if-no-files-found: error
           retention-days: 1
 
@@ -149,29 +149,31 @@ jobs:
         if: needs.enclave.result == 'skipped'
         run: |
           mkdir -p old
-          gh release download "$TAG" -D old -p keys-enclave -p SHA256SUMS || {
-            echo "::error::$TAG has no keys-enclave yet. Run this workflow by hand with enclave checked."
+          gh release download "$TAG" -D old -p Keys -p SHA256SUMS || {
+            echo "::error::$TAG has no Keys helper yet. Run this workflow by hand with enclave checked."
             exit 1
           }
-          (cd old && grep ' keys-enclave$' SHA256SUMS | sha256sum -c -)
-          cp old/keys-enclave out/keys-enclave
+          (cd old && grep ' Keys$' SHA256SUMS | sha256sum -c -)
+          cp old/Keys out/Keys
       - name: Write version.json and SHA256SUMS
         working-directory: out
         run: |
           # upload-artifact keeps paths below the common folder: flatten them.
           find . -mindepth 2 -type f -exec mv {} . \;
           printf '{"commit":"%s","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
-          sha256sum keys.mjs keys-enclave install.sh version.json > SHA256SUMS
+          sha256sum keys.mjs Keys install.sh version.json > SHA256SUMS
           cat SHA256SUMS version.json
       # The release is a prerelease so it never shows as the repo's latest.
       # Its tag moves to this commit; the assets are replaced in place.
       - name: Publish
         working-directory: out
         run: |
-          files="keys.mjs keys-enclave install.sh version.json SHA256SUMS"
+          files="keys.mjs Keys install.sh version.json SHA256SUMS"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
             gh release upload "$TAG" $files --clobber
+            # The helper used to be published as keys-enclave.
+            gh release delete-asset "$TAG" keys-enclave -y 2>/dev/null || true
             gh release edit "$TAG" --notes "Built from $GITHUB_SHA. Install: gh release download $TAG -R $GH_REPO -p install.sh -O - | sh"
           else
             gh release create "$TAG" $files --prerelease --target "$GITHUB_SHA" --title "CLI (latest)" \

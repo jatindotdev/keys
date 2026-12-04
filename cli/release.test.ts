@@ -45,10 +45,10 @@ async function exists(path: string) {
 describe('helper path', () => {
   it('is next to the bundle in a repo build and in an install', () => {
     expect(helperPath({}, pathToFileURL('/repo/cli/dist/keys.mjs').href)).toBe(
-      '/repo/cli/dist/keys-enclave',
+      '/repo/cli/dist/Keys',
     );
     expect(helperPath({}, pathToFileURL('/u/.local/share/keys-cli/keys.mjs').href)).toBe(
-      '/u/.local/share/keys-cli/keys-enclave',
+      '/u/.local/share/keys-cli/Keys',
     );
   });
 
@@ -179,7 +179,7 @@ done
 
 const RELEASE = {
   'keys.mjs': '#!/usr/bin/env node\n',
-  'keys-enclave': 'helper',
+  Keys: 'helper',
   'version.json': '{"commit":"abcdef0123","builtAt":"2026-12-04T10:00:00Z"}\n',
 };
 
@@ -189,10 +189,17 @@ describe('install.sh', () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toContain("isn't on your PATH");
     expect(r.stdout).toContain('Installed keys abcdef0');
-    expect(await readFile(join(r.installDir, 'keys-enclave'), 'utf8')).toBe('helper');
+    expect(await readFile(join(r.installDir, 'Keys'), 'utf8')).toBe('helper');
     expect(await readFile(join(r.binDir, 'keys'), 'utf8')).toContain(
       `exec node "${join(r.installDir, 'keys.mjs')}"`,
     );
+  });
+
+  it('removes the helper under its old name, keys-enclave', async () => {
+    const r = await install(RELEASE, undefined, { 'keys-enclave': 'old helper' });
+    expect(r.code).toBe(0);
+    expect(await exists(join(r.installDir, 'keys-enclave'))).toBe(false);
+    expect(await readFile(join(r.installDir, 'Keys'), 'utf8')).toBe('helper');
   });
 
   it('runs the new build’s __after-update only when the build changed', async () => {
@@ -224,7 +231,7 @@ describe('install.sh', () => {
     const sums = Object.entries(RELEASE)
       .map(([name, body]) => `${sha(body)}  ${name}\n`)
       .join('');
-    const r = await install({ ...RELEASE, 'keys-enclave': 'tampered' }, sums);
+    const r = await install({ ...RELEASE, Keys: 'tampered' }, sums);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain("Checksums don't match. Nothing was installed.");
     expect(await exists(r.installDir)).toBe(false);

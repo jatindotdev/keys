@@ -7,7 +7,7 @@ import { ensureDir, readJson, writePrivate } from './files';
 
 /**
  * How the CLI ships: `.github/workflows/cli.yml` publishes `keys.mjs`,
- * `keys-enclave`, `install.sh`, `version.json` and `SHA256SUMS` to the rolling
+ * `Keys` (the helper), `install.sh`, `version.json` and `SHA256SUMS` to the rolling
  * GitHub release `cli-latest`. `install.sh` puts them in one folder
  * (`~/.local/share/keys-cli/`). A repo build (`pnpm build:cli`) puts the same
  * two files in `cli/dist/` without `version.json`. Either way the helper sits
@@ -16,7 +16,7 @@ import { ensureDir, readJson, writePrivate } from './files';
 
 export const REPO = 'jatindotdev/keys';
 export const RELEASE_TAG = 'cli-latest';
-export const HELPER_NAME = 'keys-enclave';
+export const HELPER_NAME = 'Keys';
 const VERSION_FILE = 'version.json';
 const INSTALLER = 'install.sh';
 
@@ -38,7 +38,7 @@ export function bundleDir(moduleUrl: string): string {
 
 /**
  * The Secure Enclave helper: `KEYS_ENCLAVE_HELPER` when set (tests, the fake
- * helper), else `keys-enclave` next to the bundle, which holds for both a repo
+ * helper), else `Keys` next to the bundle, which holds for both a repo
  * build and an installed copy.
  */
 export function helperPath(env: NodeJS.ProcessEnv, moduleUrl: string): string {

@@ -6,6 +6,6 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p ../dist
 env -u CC -u CXX -u CPPFLAGS -u LDFLAGS -u LIBRARY_PATH \
-  xcrun swiftc -O keys-enclave.swift -o ../dist/keys-enclave
-chmod 755 ../dist/keys-enclave
+  xcrun swiftc -O keys-enclave.swift -o ../dist/Keys
+chmod 755 ../dist/Keys
 if [ -f ../dist/keys.mjs ]; then chmod 755 ../dist/keys.mjs; fi

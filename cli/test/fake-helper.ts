@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * A stand-in for `keys-enclave` with the same commands and output, backed by a
+ * A stand-in for the `Keys` helper with the same commands and output, backed by a
  * software key (`software-enclave.ts`). For trying the CLI end to end on the dev
  * Worker without Touch ID: `KEYS_ENCLAVE_HELPER=cli/test/fake-helper.ts`.
  * Never point a real setup at it: the key file holds the private key in the clear.

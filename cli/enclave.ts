@@ -12,7 +12,7 @@ import { CliError, EXIT } from './errors';
  * The CLI's unlock slot: the vault identity encrypted (standard age) to an
  * `age1tag1` recipient, the public half of a Secure Enclave P-256 key on this Mac.
  * typage writes that stanza natively (`p256tag`); opening one needs the private
- * key, which only the Enclave can use, so `keys-enclave` (Swift, `enclave/`) does
+ * key, which only the Enclave can use, so the `Keys` helper (Swift, `enclave/`) does
  * that one step: it turns the stanza into the 16-byte age file key. typage does
  * the rest (header MAC, payload), so no new crypto format exists. With the
  * bucket and the recovery key, `age` alone still opens everything.

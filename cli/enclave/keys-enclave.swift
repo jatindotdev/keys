@@ -1,4 +1,5 @@
-// keys-enclave: the Keys CLI's Secure Enclave helper (`cli/enclave.ts` runs it).
+// The Keys CLI's Secure Enclave helper (`cli/enclave.ts` runs it). It builds as `Keys`:
+// macOS names the Touch ID prompt after the process ("Keys is trying to …").
 //
 // It holds no state. The key lives only as its `dataRepresentation` in a file the
 // CLI names (an encrypted blob only this Mac's Secure Enclave can use), not in the
@@ -22,7 +23,7 @@ import Security
 
 let label = Data("age-encryption.org/p256tag".utf8)
 let suite = HPKE.Ciphersuite(kem: .P256_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .chaChaPoly)
-let reason = "unlock your Keys vault"
+let reason = "unlock your vault"
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
   FileHandle.standardError.write(Data("\(message)\n".utf8))
@@ -66,13 +67,13 @@ func open(_ path: String) throws {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count == 2 else { fail("usage: keys-enclave create|public|open <key file>") }
+guard args.count == 2 else { fail("usage: Keys create|public|open <key file>") }
 do {
   switch args[0] {
   case "create": try create(args[1])
   case "public": print(try load(args[1]).publicKey.compressedRepresentation.base64EncodedString())
   case "open": try open(args[1])
-  default: fail("usage: keys-enclave create|public|open <key file>")
+  default: fail("usage: Keys create|public|open <key file>")
   }
 } catch let error as LAError {
   fail("Unlock was cancelled or failed (\(error.code.rawValue)).", code: 2)

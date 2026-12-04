@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
  * A software stand-in for the Secure Enclave, for tests and the fake helper: the
  * P-256 private key sits in the key file in the clear. Opens a `p256tag` stanza
  * with HPKE (RFC 9180: DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, ChaCha20Poly1305,
- * base mode, info "age-encryption.org/p256tag"), as `keys-enclave` does with
+ * base mode, info "age-encryption.org/p256tag"), as the `Keys` helper does with
  * CryptoKit. Only Node's own crypto, so `fake-helper.ts` runs without a build.
  */
 

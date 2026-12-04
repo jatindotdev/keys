@@ -5,7 +5,7 @@
 #
 #   gh release download cli-latest -R jatindotdev/keys -p install.sh -O - | sh
 #
-# Installs keys.mjs, keys-enclave and version.json into ~/.local/share/keys-cli
+# Installs keys.mjs, Keys (the helper) and version.json into ~/.local/share/keys-cli
 # (KEYS_CLI_DIR) and a `keys` launcher into ~/.local/bin (KEYS_BIN_DIR). It
 # never edits shell config. `keys update` runs this same script.
 set -eu
@@ -14,7 +14,7 @@ REPO=jatindotdev/keys
 TAG=cli-latest
 DIR=${KEYS_CLI_DIR:-$HOME/.local/share/keys-cli}
 BIN=${KEYS_BIN_DIR:-$HOME/.local/bin}
-FILES="keys.mjs keys-enclave version.json"
+FILES="keys.mjs Keys version.json"
 # Marks a launcher this script wrote, so it never replaces someone else's `keys`.
 MARK="# Keys CLI launcher (install.sh)"
 
@@ -54,7 +54,7 @@ old=$(commit_of "$DIR/version.json")
 new=$(commit_of "$tmp/version.json")
 
 mkdir -p "$DIR" "$BIN"
-chmod 755 "$tmp/keys.mjs" "$tmp/keys-enclave"
+chmod 755 "$tmp/keys.mjs" "$tmp/Keys"
 chmod 644 "$tmp/version.json"
 # Copied in beside the old files, then renamed over them, so a running copy
 # never sees half a file.
@@ -62,6 +62,8 @@ for f in $FILES; do
   cp "$tmp/$f" "$DIR/.$f.new"
   mv -f "$DIR/.$f.new" "$DIR/$f"
 done
+# The helper used to be called keys-enclave.
+rm -f "$DIR/keys-enclave"
 
 # gh doesn't quarantine downloads, but a copy that went through a browser would be.
 if command -v xattr >/dev/null 2>&1; then
