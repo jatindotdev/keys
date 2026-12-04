@@ -4,7 +4,8 @@ import { Toaster as Sonner } from 'sonner';
 export function Toaster() {
   return (
     <Sonner
-      position="bottom-center"
+      // At the top, so a toast never covers a sheet's buttons or the phone tab bar.
+      position="top-center"
       gap={8}
       toastOptions={{
         unstyled: false,

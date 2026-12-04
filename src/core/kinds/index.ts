@@ -1,6 +1,6 @@
 /**
  * Credential kinds: the built-in shapes (fields, which are secret, files, capabilities) and the
- * person's custom kinds. Ported from Arca (`niduslabs/arca/docs/kinds.md`, `kinds.rs`).
+ * person's custom kinds. Ported from Arca (`docs/kinds.md` and `kinds.rs` in the archived `niduslabs-dev/arca` repo).
  *
  * A vault may hold kinds this list doesn't know (older ids, newer builds); readers treat them as
  * generic credentials with every field hidden. Only creating a credential, or changing its kind,

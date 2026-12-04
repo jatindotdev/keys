@@ -168,7 +168,7 @@ function PaletteBody() {
 
   return (
     <>
-      <div className="flex items-center gap-2.5 border-b border-hairline px-4">
+      <div className="flex items-center gap-2.5 border-b border-hairline px-4 has-[input:focus-visible]:outline-(length:--border-focus-ring) has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-focus">
         <Icon icon={Search01Icon} size="large" className="text-secondary" />
         <input
           value={query}
