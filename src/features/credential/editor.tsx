@@ -1207,7 +1207,7 @@ function ProviderField({
                         <Combobox.Item
                           key={option.value}
                           value={option}
-                          className="flex h-(--size-select-row-height) cursor-default items-center gap-(--size-select-row-icon-gap) rounded-menu-row px-(--size-select-row-padding-x) text-body text-primary outline-none data-highlighted:bg-highlight max-md:h-(--size-touch-target)"
+                          className="flex h-(--size-select-row-height) cursor-default items-center gap-(--size-select-row-icon-gap) rounded-(--keys-radius-menu-row) px-(--size-select-row-padding-x) text-body text-primary outline-none data-highlighted:bg-highlight max-md:h-(--size-touch-target)"
                         >
                           <span className="flex w-(--size-select-check-slot) justify-center">
                             <Combobox.ItemIndicator>

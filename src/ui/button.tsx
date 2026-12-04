@@ -49,7 +49,7 @@ export function Button({
         'pressable inline-flex items-center justify-center whitespace-nowrap rounded-control select-none',
         // Listing transform keeps `.pressable`'s press, which this utility would otherwise replace.
         'transition-[background-color,color,filter,transform] duration-(--keys-duration-press) ease-out',
-        'disabled:opacity-50 disabled:pointer-events-none max-md:min-h-(--size-touch-target)',
+        'disabled:opacity-(--keys-disabled-opacity) disabled:pointer-events-none max-md:min-h-(--size-touch-target)',
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -90,7 +90,7 @@ export function IconButton({
         'pressable inline-flex size-(--size-glass-toolbar-button-height) items-center justify-center rounded-control text-secondary',
         'hover:bg-card hover:text-primary active:bg-track',
         'transition-[background-color,color,transform] duration-(--keys-duration-press) ease-out',
-        'disabled:opacity-40 disabled:pointer-events-none max-md:size-(--size-touch-target)',
+        'disabled:opacity-(--keys-disabled-opacity) disabled:pointer-events-none max-md:size-(--size-touch-target)',
         className,
       )}
     >

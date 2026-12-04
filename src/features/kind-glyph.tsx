@@ -39,11 +39,7 @@ export function KindGlyph({
       )}
       aria-hidden
     >
-      <Icon
-        icon={FAMILY_ICONS[family]}
-        size={size === 'regular' ? 'large' : 'empty'}
-        className={size === 'large' ? 'scale-60' : undefined}
-      />
+      <Icon icon={FAMILY_ICONS[family]} size={size === 'regular' ? 'large' : 'glyph'} />
     </span>
   );
 }

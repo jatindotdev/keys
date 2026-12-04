@@ -75,7 +75,7 @@ export function Select<T extends string>({
                 key={option.value}
                 value={option.value}
                 className={cn(
-                  'flex h-(--size-select-row-height) cursor-default items-center gap-(--size-select-row-icon-gap) rounded-menu-row px-(--size-select-row-padding-x) text-body text-primary outline-none',
+                  'flex h-(--size-select-row-height) cursor-default items-center gap-(--size-select-row-icon-gap) rounded-(--keys-radius-menu-row) px-(--size-select-row-padding-x) text-body text-primary outline-none',
                   'data-highlighted:bg-highlight',
                   mono && 'value',
                 )}

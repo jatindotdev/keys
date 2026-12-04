@@ -113,9 +113,17 @@
   --text-panel: var(--type-panel-title-size);
   --text-reading: var(--type-reading-size);
   --text-page: var(--type-page-title-size);
+  --text-page--letter-spacing: var(--keys-tracking-heading);
+  --text-page--line-height: var(--line-height-heading);
   --text-window: var(--type-window-title-size);
+  --text-window--letter-spacing: var(--keys-tracking-heading);
+  --text-window--line-height: var(--line-height-heading);
   --text-title: var(--type-title-size);
+  --text-title--letter-spacing: var(--keys-tracking-display);
+  --text-title--line-height: var(--line-height-heading);
   --text-hero: var(--type-hero-size);
+  --text-hero--letter-spacing: var(--keys-tracking-display);
+  --text-hero--line-height: var(--line-height-heading);
 
   --leading-heading: var(--line-height-heading);
   --leading-interface: var(--line-height-interface);
@@ -145,6 +153,28 @@
 
   /* How far a pressed control shrinks. */
   --keys-press-scale: 0.97;
+
+  /*
+   * Nested radii: a row inside a padded popup takes the popup's radius minus the
+   * padding, so the corners stay concentric. The studio's `radius.menuRow` (7 px)
+   * doesn't fit the menu's 10 px radius and 4 px padding; Keys works it out instead
+   * of changing a token other apps read.
+   */
+  --keys-radius-menu-row: calc(var(--radius-menu) - var(--space-xxs));
+  --keys-radius-palette-row: calc(var(--radius-panel) - var(--space-xs));
+
+  /* One disabled look everywhere (buttons, icon buttons, fields, menu items). */
+  --keys-disabled-opacity: 0.5;
+
+  /*
+   * Headings tighten as they grow; body text stays at 0. No studio tokens cover
+   * these sizes yet.
+   */
+  --keys-tracking-heading: -0.01em;
+  --keys-tracking-display: -0.02em;
+
+  /* The detail header's kind glyph, drawn at its real size so its stroke matches every other icon. */
+  --keys-kind-glyph-large: calc(var(--size-icon-empty-state-min) - var(--space-xs));
 
   /* How far a new row or panel rises as it fades in. */
   --keys-enter-offset: var(--motion-distance-swap-offset);

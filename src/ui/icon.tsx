@@ -11,6 +11,7 @@ const SIZES = {
   large: 'var(--size-icon-row-large)',
   sidebar: 'var(--size-icon-sidebar)',
   empty: 'var(--size-icon-empty-state-max)',
+  glyph: 'var(--keys-kind-glyph-large)',
 } as const;
 
 export type IconSize = keyof typeof SIZES;

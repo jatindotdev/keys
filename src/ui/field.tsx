@@ -9,7 +9,7 @@ export const FIELD_CLASSES = cn(
   'w-full rounded-control bg-raised border border-hairline text-primary placeholder:text-secondary',
   'px-(--size-field-padding-x) py-(--size-field-padding-y) min-h-(--size-field-height)',
   'outline-none focus-visible:outline-(length:--border-focus-ring) focus-visible:outline-focus focus-visible:outline-offset-0',
-  'data-invalid:border-danger disabled:opacity-50 max-md:min-h-(--size-touch-target)',
+  'data-invalid:border-danger disabled:opacity-(--keys-disabled-opacity) max-md:min-h-(--size-touch-target)',
 );
 
 export function TextInput({

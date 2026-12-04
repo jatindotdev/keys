@@ -38,8 +38,8 @@ export function Menu({
                   disabled={action.disabled}
                   onClick={action.onSelect}
                   className={cn(
-                    'flex h-(--size-select-row-height) cursor-default items-center gap-2.5 rounded-menu-row px-2.5 text-body outline-none',
-                    'data-highlighted:bg-highlight data-disabled:opacity-40 max-md:h-(--size-touch-target)',
+                    'flex h-(--size-select-row-height) cursor-default items-center gap-2.5 rounded-(--keys-radius-menu-row) px-2.5 text-body outline-none',
+                    'data-highlighted:bg-highlight data-disabled:opacity-(--keys-disabled-opacity) max-md:h-(--size-touch-target)',
                     action.danger ? 'text-danger' : 'text-primary',
                   )}
                 >

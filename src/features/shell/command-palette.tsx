@@ -218,7 +218,7 @@ function PaletteBody() {
                 if (event.key === 'Enter') choose(item, event.metaKey || event.ctrlKey);
               }}
               className={cn(
-                'flex h-11 cursor-default items-center gap-3 rounded-menu px-2.5',
+                'flex h-11 cursor-default items-center gap-3 rounded-(--keys-radius-palette-row) px-2.5',
                 i === index && 'bg-highlight',
               )}
             >
