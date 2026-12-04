@@ -12,6 +12,16 @@ import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
 import { defaultLabel, type LoginContext, login, logout } from './login';
 import { paths } from './paths';
+import {
+  bundleDir,
+  checkForUpdate,
+  helperPath,
+  installedBuild,
+  latestBuild,
+  shortSha,
+  update,
+  UPDATE_CHECK_TIMEOUT_MS,
+} from './release';
 import { remoteStorage } from './remote';
 import { cliSession, NodeHost } from './session';
 import { terminalPrompter } from './tty';
@@ -37,10 +47,14 @@ const USAGE = `Usage: keys <command>
   status                 Locked or unlocked, and this Mac's setup
   login                  Set up this Mac (--url, --label)
   logout                 Remove this Mac's key and files
+  update                 Install the newest build
+  --version              The installed build's commit
 `;
 
 export interface Context extends LoginContext {
   out: (text: string) => void;
+  /** The folder holding the running `keys.mjs` and its helper. */
+  bundleDir: string;
   /** Runs `keys run`'s command; resolves with the exit code to pass on. */
   exec: (command: string[], env: Record<string, string>) => Promise<number>;
 }
@@ -252,6 +266,15 @@ async function logoutCommand(ctx: Context) {
   );
 }
 
+async function version(ctx: Context) {
+  const build = await installedBuild(ctx.bundleDir);
+  ctx.out(
+    build
+      ? `keys ${shortSha(build.commit)} (built ${build.builtAt.slice(0, 10)})\n`
+      : 'keys (repo build)\n',
+  );
+}
+
 /** Runs one command; returns the exit code. Errors print their message only. */
 export async function main(argv: string[], ctx: Context): Promise<number> {
   const [command, ...args] = argv;
@@ -287,6 +310,14 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         return EXIT.ok;
       case 'logout':
         await logoutCommand(ctx);
+        return EXIT.ok;
+      case 'update':
+        parse(args, {}, false);
+        return await update(ctx.bundleDir, await installedBuild(ctx.bundleDir));
+      case 'version':
+      case '--version':
+      case '-v':
+        await version(ctx);
         return EXIT.ok;
       case undefined:
       case 'help':
@@ -377,11 +408,9 @@ function execCommand(command: string[], vars: Record<string, string>): Promise<n
 
 /** The real context: this terminal, the Swift helper next to the bundle, the agent as a child. */
 export function nodeContext(script: string): Context {
-  const helper =
-    process.env.KEYS_ENCLAVE_HELPER ?? new URL('./keys-enclave', import.meta.url).pathname;
   const base: ClientContext = {
     paths: paths(),
-    enclave: new HelperEnclave(helper),
+    enclave: new HelperEnclave(helperPath(process.env, import.meta.url)),
     launch: processLauncher(script),
     warn: (message) => process.stderr.write(`${message}\n`),
   };
@@ -391,8 +420,45 @@ export function nodeContext(script: string): Context {
     readStdin: async () => (process.stdin.isTTY ? undefined : readAll(process.stdin)),
     say: (message) => process.stderr.write(`${message}\n`),
     out: (text) => process.stdout.write(text),
+    bundleDir: bundleDir(import.meta.url),
     exec: execCommand,
   };
+}
+
+/** Commands the daily update check skips: they're about the install itself. */
+const NO_UPDATE_CHECK = new Set(['update', 'version', '--version', '-v']);
+
+/**
+ * Starts the daily update check beside the command, for an installed copy
+ * only (a repo build has no `version.json`). Resolves with the line to print,
+ * or undefined. `KEYS_NO_UPDATE_CHECK=1` turns it off.
+ */
+async function startUpdateCheck(command: string | undefined, ctx: Context) {
+  if (process.env.KEYS_NO_UPDATE_CHECK || NO_UPDATE_CHECK.has(command ?? '')) return undefined;
+  const build = await installedBuild(ctx.bundleDir);
+  if (!build) return undefined;
+  return checkForUpdate({
+    home: ctx.paths.home,
+    installed: build.commit,
+    now: Date.now(),
+    fetchLatest: latestBuild,
+  });
+}
+
+/** Waits for the check at most `UPDATE_CHECK_TIMEOUT_MS`; a slow one just says nothing. */
+function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    timer.unref();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+        return undefined;
+      },
+      () => resolve(undefined),
+    );
+  });
 }
 
 /** The bundle's entry (`cli/dist/keys.mjs`). */
@@ -403,5 +469,9 @@ export async function cli(): Promise<void> {
     return;
   }
   const script = process.argv[1] ?? '';
-  process.exitCode = await main(argv, nodeContext(script));
+  const ctx = nodeContext(script);
+  const notice = startUpdateCheck(argv[0], ctx);
+  process.exitCode = await main(argv, ctx);
+  const line = await settleWithin(notice, UPDATE_CHECK_TIMEOUT_MS);
+  if (line) ctx.warn(line);
 }

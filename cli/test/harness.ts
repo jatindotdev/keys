@@ -150,6 +150,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     warn: (m) => (output.err += `${m}\n`),
     say: (m) => (output.err += `${m}\n`),
     out: (t) => (output.out += t),
+    bundleDir: home,
     prompter: {
       ask: (question) => {
         const answer = answers.shift();

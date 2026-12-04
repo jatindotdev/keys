@@ -49,7 +49,12 @@ function run(helper: string, args: string[], input?: string): Promise<string> {
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => (err += chunk));
     child.on('error', () =>
-      reject(new CliError(`Can’t run ${helper}. Build it with pnpm build:cli.`, EXIT.setup)),
+      reject(
+        new CliError(
+          `Can’t run ${helper}. Run keys update, or pnpm build:cli in the repo.`,
+          EXIT.setup,
+        ),
+      ),
     );
     child.on('close', (code) => {
       if (code === 0) resolve(out.trim());

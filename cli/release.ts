@@ -1,0 +1,173 @@
+import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { CliError, EXIT } from './errors';
+import { ensureDir, readJson, writePrivate } from './files';
+
+/**
+ * How the CLI ships: `.github/workflows/cli.yml` publishes `keys.mjs`,
+ * `keys-enclave`, `install.sh`, `version.json` and `SHA256SUMS` to the rolling
+ * GitHub release `cli-latest`. `install.sh` puts them in one folder
+ * (`~/.local/share/keys-cli/`). A repo build (`pnpm build:cli`) puts the same
+ * two files in `cli/dist/` without `version.json`. Either way the helper sits
+ * next to the bundle, and `version.json` there is what marks an installed copy.
+ */
+
+export const REPO = 'jatindotdev/keys';
+export const RELEASE_TAG = 'cli-latest';
+export const HELPER_NAME = 'keys-enclave';
+const VERSION_FILE = 'version.json';
+const INSTALLER = 'install.sh';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long one `gh` call may take before the check gives up quietly. */
+export const UPDATE_CHECK_TIMEOUT_MS = 5000;
+const SHORT_SHA = 7;
+
+/** What `version.json` holds: the commit the bundle was built from, and when. */
+export interface BuildInfo {
+  commit: string;
+  builtAt: string;
+}
+
+/** The folder of the running bundle (`cli/dist/` or the install folder). */
+export function bundleDir(moduleUrl: string): string {
+  return dirname(fileURLToPath(moduleUrl));
+}
+
+/**
+ * The Secure Enclave helper: `KEYS_ENCLAVE_HELPER` when set (tests, the fake
+ * helper), else `keys-enclave` next to the bundle, which holds for both a repo
+ * build and an installed copy.
+ */
+export function helperPath(env: NodeJS.ProcessEnv, moduleUrl: string): string {
+  return env.KEYS_ENCLAVE_HELPER ?? join(bundleDir(moduleUrl), HELPER_NAME);
+}
+
+export function parseBuildInfo(value: unknown): BuildInfo | undefined {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'commit' in value &&
+    typeof value.commit === 'string' &&
+    'builtAt' in value &&
+    typeof value.builtAt === 'string'
+  ) {
+    return { commit: value.commit, builtAt: value.builtAt };
+  }
+  return undefined;
+}
+
+/** The installed build, or undefined for a repo build (no `version.json`). */
+export async function installedBuild(dir: string): Promise<BuildInfo | undefined> {
+  try {
+    return parseBuildInfo(await readJson(join(dir, VERSION_FILE)));
+  } catch {
+    return undefined;
+  }
+}
+
+export function shortSha(commit: string): string {
+  return commit.slice(0, SHORT_SHA);
+}
+
+/** Runs `gh` and returns its stdout, or undefined when gh is missing, fails or is slow. */
+export function gh(
+  args: string[],
+  timeoutMs = UPDATE_CHECK_TIMEOUT_MS,
+): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const child = spawn('gh', args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: timeoutMs });
+    let out = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
+    child.on('error', () => resolve(undefined));
+    child.on('close', (code) => resolve(code === 0 ? out : undefined));
+  });
+}
+
+/** The newest published build, read from the release's `version.json`. Undefined when offline. */
+export async function latestBuild(): Promise<BuildInfo | undefined> {
+  const text = await gh([
+    'release',
+    'download',
+    RELEASE_TAG,
+    '-R',
+    REPO,
+    '-p',
+    VERSION_FILE,
+    '-O',
+    '-',
+  ]);
+  if (text === undefined) return undefined;
+  try {
+    return parseBuildInfo(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The update check's memory, `update-check.json` in the CLI's folder. */
+interface CheckCache {
+  checkedAt: number;
+  latest?: string;
+}
+
+export interface UpdateCheck {
+  /** The CLI's folder (`paths().home`); the cache lives there. */
+  home: string;
+  /** The running build's commit. */
+  installed: string;
+  now: number;
+  /** Fetches the newest build; undefined when it can't (offline, no gh, not signed in). */
+  fetchLatest: () => Promise<BuildInfo | undefined>;
+}
+
+export const UPDATE_NOTICE = 'Update available: run keys update';
+
+/**
+ * At most once a day, asks the release for its newest commit. Returns the
+ * line to print when it differs from the running one, else undefined. Never
+ * throws: a check that fails (offline, no gh) is silent and waits a day too.
+ */
+export async function checkForUpdate(check: UpdateCheck): Promise<string | undefined> {
+  const cachePath = join(check.home, 'update-check.json');
+  try {
+    const cached = await readJson(cachePath);
+    const checkedAt =
+      typeof cached === 'object' && cached !== null && 'checkedAt' in cached
+        ? cached.checkedAt
+        : undefined;
+    if (typeof checkedAt === 'number' && check.now - checkedAt < DAY_MS) return undefined;
+    const latest = await check.fetchLatest();
+    await ensureDir(check.home);
+    const next: CheckCache = { checkedAt: check.now, latest: latest?.commit };
+    await writePrivate(cachePath, `${JSON.stringify(next)}\n`);
+    return latest && latest.commit !== check.installed ? UPDATE_NOTICE : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `keys update`: runs the release's own `install.sh`, so a fix to the
+ * installer reaches the next update. It installs into the running copy's
+ * folder, verifies `SHA256SUMS` and prints old → new commit. From a repo build
+ * it installs the default copy.
+ */
+export async function update(dir: string, installed: BuildInfo | undefined): Promise<number> {
+  const script = await gh(
+    ['release', 'download', RELEASE_TAG, '-R', REPO, '-p', INSTALLER, '-O', '-'],
+    60_000,
+  );
+  if (script === undefined) {
+    throw new CliError(`Can’t download the installer. Check gh auth status, then try again.`);
+  }
+  const env = installed ? { ...process.env, KEYS_CLI_DIR: dir } : process.env;
+  return new Promise((resolve) => {
+    const child = spawn('sh', ['-s'], { stdio: ['pipe', 'inherit', 'inherit'], env });
+    child.on('error', () => resolve(EXIT.failed));
+    child.on('close', (code) => resolve(code ?? EXIT.failed));
+    child.stdin.end(script);
+  });
+}

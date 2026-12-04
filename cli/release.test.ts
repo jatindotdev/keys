@@ -1,0 +1,206 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type BuildInfo,
+  checkForUpdate,
+  helperPath,
+  installedBuild,
+  UPDATE_NOTICE,
+} from './release';
+
+const INSTALLER = fileURLToPath(new URL('./install.sh', import.meta.url));
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LATEST: BuildInfo = { commit: 'new', builtAt: '2026-12-04T10:00:00Z' };
+const upToDate = () => Promise.resolve(LATEST);
+const offline = () => Promise.reject(new Error('offline'));
+const sha = (body: string) => createHash('sha256').update(body).digest('hex');
+
+let dir: string | undefined;
+afterEach(async () => {
+  if (dir) await rm(dir, { recursive: true, force: true });
+  dir = undefined;
+});
+
+async function tempDir() {
+  dir = await mkdtemp(join(tmpdir(), 'keys-release-'));
+  return dir;
+}
+
+async function exists(path: string) {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe('helper path', () => {
+  it('is next to the bundle in a repo build and in an install', () => {
+    expect(helperPath({}, pathToFileURL('/repo/cli/dist/keys.mjs').href)).toBe(
+      '/repo/cli/dist/keys-enclave',
+    );
+    expect(helperPath({}, pathToFileURL('/u/.local/share/keys-cli/keys.mjs').href)).toBe(
+      '/u/.local/share/keys-cli/keys-enclave',
+    );
+  });
+
+  it('takes KEYS_ENCLAVE_HELPER first', () => {
+    expect(helperPath({ KEYS_ENCLAVE_HELPER: '/x/fake' }, pathToFileURL('/a/keys.mjs').href)).toBe(
+      '/x/fake',
+    );
+  });
+
+  it('tells an install from a repo build by version.json', async () => {
+    const d = await tempDir();
+    expect(await installedBuild(d)).toBeUndefined();
+    await writeFile(
+      join(d, 'version.json'),
+      '{"commit":"abc1234def","builtAt":"2026-12-04T10:00:00Z"}',
+    );
+    expect(await installedBuild(d)).toEqual({
+      commit: 'abc1234def',
+      builtAt: '2026-12-04T10:00:00Z',
+    });
+  });
+});
+
+describe('daily update check', () => {
+  it('says so once, then waits a day before asking again', async () => {
+    const home = join(await tempDir(), 'Keys');
+    const fetchLatest = vi.fn<() => Promise<BuildInfo | undefined>>(() => Promise.resolve(LATEST));
+    const now = Date.parse('2026-12-04T12:00:00Z');
+    expect(await checkForUpdate({ home, installed: 'old', now, fetchLatest })).toBe(UPDATE_NOTICE);
+    expect(
+      await checkForUpdate({ home, installed: 'old', now: now + DAY_MS - 1, fetchLatest }),
+    ).toBeUndefined();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    expect(await checkForUpdate({ home, installed: 'old', now: now + DAY_MS, fetchLatest })).toBe(
+      UPDATE_NOTICE,
+    );
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+  });
+
+  it('is silent when up to date', async () => {
+    const home = await tempDir();
+    expect(
+      await checkForUpdate({ home, installed: 'new', now: 1, fetchLatest: upToDate }),
+    ).toBeUndefined();
+  });
+
+  it('is silent offline or without gh, and still waits a day', async () => {
+    const home = await tempDir();
+    const fetchLatest = vi.fn<() => Promise<BuildInfo | undefined>>(() =>
+      Promise.resolve(undefined),
+    );
+    expect(await checkForUpdate({ home, installed: 'old', now: 1, fetchLatest })).toBeUndefined();
+    expect(await checkForUpdate({ home, installed: 'old', now: 2, fetchLatest })).toBeUndefined();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+  });
+
+  it('never throws, even when the fetch does', async () => {
+    const home = await tempDir();
+    expect(
+      await checkForUpdate({ home, installed: 'old', now: 1, fetchLatest: offline }),
+    ).toBeUndefined();
+  });
+});
+
+/**
+ * Runs `install.sh` against a fake `gh` that "downloads" from a local folder,
+ * the release's files as given.
+ */
+async function install(release: Record<string, string>, sums?: string) {
+  const root = await tempDir();
+  const assets = join(root, 'release');
+  const fakeBin = join(root, 'fake-bin');
+  await mkdir(assets);
+  await mkdir(fakeBin);
+  for (const [name, body] of Object.entries(release)) await writeFile(join(assets, name), body);
+  await writeFile(
+    join(assets, 'SHA256SUMS'),
+    sums ??
+      Object.entries(release)
+        .map(([name, body]) => `${sha(body)}  ${name}\n`)
+        .join(''),
+  );
+  // `gh release download <tag> -R <repo> -D <dir> -p <file>...`: copies each file.
+  await writeFile(
+    join(fakeBin, 'gh'),
+    `#!/bin/sh
+dest=.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -D) dest=$2; shift 2 ;;
+    -p) cp "$FAKE_RELEASE/$2" "$dest/" || exit 1; shift 2 ;;
+    *) shift ;;
+  esac
+done
+`,
+  );
+  await chmod(join(fakeBin, 'gh'), 0o755);
+  const installDir = join(root, 'share', 'keys-cli');
+  const binDir = join(root, 'bin');
+  const result = await new Promise<{ code: number; stderr: string; stdout: string }>((resolve) => {
+    execFile(
+      'sh',
+      [INSTALLER],
+      {
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+          FAKE_RELEASE: assets,
+          KEYS_CLI_DIR: installDir,
+          KEYS_BIN_DIR: binDir,
+        },
+      },
+      (error, stdout, stderr) =>
+        resolve({ code: error ? Number(error.code ?? 1) : 0, stdout, stderr }),
+    );
+  });
+  return { ...result, installDir, binDir };
+}
+
+const RELEASE = {
+  'keys.mjs': '#!/usr/bin/env node\n',
+  'keys-enclave': 'helper',
+  'version.json': '{"commit":"abcdef0123","builtAt":"2026-12-04T10:00:00Z"}\n',
+};
+
+describe('install.sh', () => {
+  it('installs the files and a launcher when the checksums match', async () => {
+    const r = await install(RELEASE);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("isn't on your PATH");
+    expect(r.stdout).toContain('Installed keys abcdef0');
+    expect(await readFile(join(r.installDir, 'keys-enclave'), 'utf8')).toBe('helper');
+    expect(await readFile(join(r.binDir, 'keys'), 'utf8')).toContain(
+      `exec node "${join(r.installDir, 'keys.mjs')}"`,
+    );
+  });
+
+  it('installs nothing when SHA256SUMS leaves a file out', async () => {
+    const bad = await install(RELEASE, `${'0'.repeat(64)}  keys.mjs\n`);
+    expect(bad.code).not.toBe(0);
+    expect(bad.stderr).toMatch(/Nothing was installed/);
+    expect(await exists(bad.installDir)).toBe(false);
+    expect(await exists(join(bad.binDir, 'keys'))).toBe(false);
+  });
+
+  it('installs nothing when one file is changed after the sums were made', async () => {
+    const sums = Object.entries(RELEASE)
+      .map(([name, body]) => `${sha(body)}  ${name}\n`)
+      .join('');
+    const r = await install({ ...RELEASE, 'keys-enclave': 'tampered' }, sums);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain("Checksums don't match. Nothing was installed.");
+    expect(await exists(r.installDir)).toBe(false);
+  });
+});
