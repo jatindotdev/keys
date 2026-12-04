@@ -9,3 +9,11 @@ minimumReleaseAgeExclude:
   - '@tanstack/virtual-core@3.19.17'
   - miniflare@5.20261201.0-beta
   - wrangler@4.171.0
+
+# Security overrides for packages no parent release fixes yet. Remove each one
+# when its parent resolves a fixed version by itself, then run `pnpm install`.
+overrides:
+  # GHSA for ws < 8.23.0 (memory exhaustion via pongs). @cloudflare/vite-plugin
+  # 1.72.0 and its miniflare pin 8.21/8.22; 8.23 is a compatible minor. Dev
+  # server only: nothing here ships to the Worker or the browser.
+  'ws@<8.23.0': 8.23.1
