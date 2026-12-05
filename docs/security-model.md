@@ -100,6 +100,7 @@ It never sees a credential's name, value, notes or a file's contents.
 
 - **Unlocking:** one Touch ID prompt opens this Mac's slot (`cli/client.ts`). A background agent then holds the vault key in memory and answers on a socket (`cli/agent.ts`).
   - It locks 10 minutes after its last request, on `keys lock`, or on the vault's own auto-lock.
+  - Each request restarts the 10 minutes, so a CLI in steady use stays unlocked with no new prompt. There's no maximum, and it doesn't lock when the screen locks or the Mac sleeps. Run `keys lock` when you step away.
   - The socket is `0600` in a `0700` folder (`cli/files.ts`, `cli/paths.ts`). Any process running as you can use it while it's unlocked.
 - **Local files** (`~/Library/Application Support/Keys/`, all `0600`):
   - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can delete slots, add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.

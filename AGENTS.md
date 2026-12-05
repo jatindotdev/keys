@@ -110,7 +110,7 @@ Recorded as `studio/design/language.md` "Staying inside the language" asks: the 
 
 ## Live setup
 
-- **GitHub:** `jatindotdev/keys` (private), studio repo defaults applied. Push only when Jatin says.
+- **GitHub:** `jatindotdev/keys` (public since 2026-12-05), studio repo defaults applied. Push only when Jatin says.
 - **Config:** `wrangler.jsonc` is generic (no account, route or Access values; `keep_vars: true`). Jatin's values are in the gitignored `deploy.local.json`, merged in by `vite.config.ts` at build time (`docs/deploy.md`). Self-hosting: `docs/self-host.md`; the README's Deploy to Cloudflare button needs the repo public.
 - **Cloudflare (2026-12-04):** Worker `keys` on `keys.jatinkumar.dev`, R2 bucket `keys-vault`, Access team `niduslabs.cloudflareaccess.com`. `ACCESS_AUD` is the studio's shared Access application (with the dashboard and artifacts), which lists `keys.jatinkumar.dev` among its hostnames.
 - **Create-only writes** are proven on real R2: 15 rounds of 10 racing clients, exactly one winner each (`.claude/race/`).
