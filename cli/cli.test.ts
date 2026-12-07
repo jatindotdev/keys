@@ -907,6 +907,42 @@ describe('removing the CLI', () => {
     await expect(w.web.removeSlot(passkey?.slotId ?? '')).rejects.toThrow(LastPasskeyError);
   });
 
+  it('--help on any command prints its usage and never runs it', async () => {
+    const w = await loggedIn();
+    const commands = ['show', 'get', 'verify', 'ls', 'search', 'env', 'run', 'set', 'rename'];
+    commands.push('kind', 'env-name', 'tag', 'untag', 'tags', 'tag-rename', 'tag-delete', 'gen');
+    commands.push('lock', 'status', 'config', 'login', 'logout', 'update');
+    for (const command of commands) {
+      for (const flag of ['--help', '-h']) {
+        const out = await run(w, command, flag);
+        expect(out.code, `${command} ${flag}`).toBe(EXIT.ok);
+        expect(out.out, `${command} ${flag}`).toMatch(new RegExp(`^Usage:\\n {2}${command}\\b`));
+      }
+    }
+    // Still set up and unlocked: neither logout nor lock ran.
+    for (const path of [w.paths.config, w.paths.access, w.paths.enclaveKey, w.paths.socket]) {
+      await expect(stat(path)).resolves.toBeDefined();
+    }
+    expect((await run(w, 'status')).err).toContain('Unlocked until');
+    expect(w.execs).toHaveLength(0);
+    // After `--`, --help belongs to run's command.
+    expect((await run(w, 'run', '--tag', 'Splito', '--', 'tool', '--help')).code).toBe(EXIT.ok);
+    expect(w.execs[0]?.command).toEqual(['tool', '--help']);
+  });
+
+  it('logout, lock and status refuse extra words, and agents can’t log out', async () => {
+    const w = await loggedIn();
+    for (const command of ['logout', 'lock', 'status']) {
+      expect((await run(w, command, 'now')).code, command).toBe(EXIT.usage);
+    }
+    w.ctx.agentMode = true;
+    const refused = await run(w, 'logout');
+    expect(refused.code).toBe(EXIT.usage);
+    expect(refused.err).toContain('Agents can’t run keys logout');
+    await expect(stat(w.paths.enclaveKey)).resolves.toBeDefined();
+    expect((await run(w, 'status')).err).toContain('Unlocked until');
+  });
+
   it('the locked web counts passkeys only', async () => {
     const w = await loggedIn();
     w.web.lock();

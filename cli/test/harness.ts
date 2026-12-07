@@ -263,7 +263,8 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     },
     async cleanup() {
       await Promise.all(agents.map((a) => a.stop()));
-      await rm(home, { recursive: true, force: true });
+      // The agent's last cache write can land mid-removal (ENOTEMPTY); rm retries then.
+      await rm(home, { recursive: true, force: true, maxRetries: 3 });
     },
   };
 }

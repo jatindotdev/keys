@@ -125,6 +125,24 @@ export interface Context extends LoginContext {
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
+/** Whether `--help` or `-h` comes before any `--` (after it, the words are `run`'s command). */
+function asksForHelp(args: string[]): boolean {
+  const end = args.indexOf('--');
+  return (end === -1 ? args : args.slice(0, end)).some((a) => a === '--help' || a === '-h');
+}
+
+/** `command`'s lines from `USAGE`, or undefined when it has none. */
+export function commandHelp(command: string): string | undefined {
+  const lines: string[] = [];
+  let taking = false;
+  for (const line of USAGE.split('\n')) {
+    if (/^ {2}\S/.test(line)) taking = line.trim().split(/\s+/)[0] === command;
+    else if (!/^ {3,}\S/.test(line)) taking = false;
+    if (taking) lines.push(line);
+  }
+  return lines.length > 0 ? `Usage:\n${lines.join('\n')}\n` : undefined;
+}
+
 /** Flags for one command. Extra words are an error when `positionals` is false. */
 function parse<T extends Options>(args: string[], options: T, positionals = true) {
   let parsed;
@@ -603,7 +621,8 @@ function gen(ctx: Context, args: string[]) {
   ctx.out(`${generatePassword(options)}\n`);
 }
 
-async function status(ctx: Context) {
+async function status(ctx: Context, args: string[]) {
+  parse(args, {}, false);
   const config = await readConfig(ctx.paths);
   if (!config) {
     ctx.say('Not set up on this Mac. Run keys login.');
@@ -674,7 +693,8 @@ async function configCommand(ctx: Context, args: string[]) {
   ctx.out(describeLock(next));
 }
 
-async function lock(ctx: Context) {
+async function lock(ctx: Context, args: string[]) {
+  parse(args, {}, false);
   const response = await ask(ctx.paths.socket, { op: 'lock' });
   ctx.say(response ? 'Locked.' : 'Already locked.');
 }
@@ -704,7 +724,11 @@ async function loginCommand(ctx: Context, args: string[]) {
   );
 }
 
-async function logoutCommand(ctx: Context) {
+async function logoutCommand(ctx: Context, args: string[]) {
+  parse(args, {}, false);
+  if (ctx.agentMode) {
+    throw new CliError('Agents can’t run keys logout. Run it yourself in a terminal.', EXIT.usage);
+  }
   const label = await logout(ctx);
   if (label === undefined) {
     ctx.say('Removed this Mac’s Keys files.');
@@ -727,6 +751,12 @@ async function version(ctx: Context) {
 /** Runs one command; returns the exit code. Errors print their message only. */
 export async function main(argv: string[], ctx: Context): Promise<number> {
   const [command, ...args] = argv;
+  // Help never runs the command: `keys logout --help` must not log out.
+  const help = command !== undefined && asksForHelp(args) ? commandHelp(command) : undefined;
+  if (help !== undefined) {
+    ctx.out(help);
+    return EXIT.ok;
+  }
   try {
     switch (command) {
       case 'show':
@@ -771,10 +801,10 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         gen(ctx, args);
         return EXIT.ok;
       case 'lock':
-        await lock(ctx);
+        await lock(ctx, args);
         return EXIT.ok;
       case 'status':
-        return await status(ctx);
+        return await status(ctx, args);
       case 'config':
         await configCommand(ctx, args);
         return EXIT.ok;
@@ -782,7 +812,7 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         await loginCommand(ctx, args);
         return EXIT.ok;
       case 'logout':
-        await logoutCommand(ctx);
+        await logoutCommand(ctx, args);
         return EXIT.ok;
       case AFTER_UPDATE_ARG:
         await afterUpdate(ctx);
