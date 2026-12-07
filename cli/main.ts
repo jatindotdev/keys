@@ -90,9 +90,14 @@ const USAGE = `Usage: keys <command>
                          idle: locks after 10 minutes without use
   config day-end HH:MM   When the day ends, 24-hour (default 04:00)
   login --url <url>      Set up this Mac for the Keys at <url> (--label)
-  logout                 Remove this Mac's key and files
+  logout                 Remove this Mac's key and files. Asks first;
+                         --yes confirms without asking (needed by agents
+                         and scripts)
   update                 Install the newest build
   --version              The installed build's commit
+
+Every command answers --help and -h with its own lines and does nothing
+else. An unknown option or an extra word stops it with exit 2.
 
 A <name> matches without case. --env narrows names shared across
 environments; --id <id> (from keys ls --ids) picks one exactly, in place
@@ -118,6 +123,8 @@ export interface Context extends LoginContext {
   bundleDir: string;
   /** Runs `keys run`'s command; resolves with the exit code to pass on. */
   exec: (command: string[], env: Record<string, string>) => Promise<number>;
+  /** Whether stdin and stderr are both terminals, so a question can be asked. */
+  interactive: () => boolean;
   /** The clock and time zone `keys status` shows the lock time in. */
   now: () => number;
   timeZone: () => string;
@@ -131,8 +138,20 @@ function asksForHelp(args: string[]): boolean {
   return (end === -1 ? args : args.slice(0, end)).some((a) => a === '--help' || a === '-h');
 }
 
+/** Other names a command answers to, by the name its `USAGE` lines use. */
+const ALIASES: Record<string, string> = { version: '--version', '-v': '--version' };
+
+/** Every command `USAGE` lists, by the first word of its lines. */
+export function usageCommands(): string[] {
+  const names = USAGE.split('\n')
+    .filter((line) => /^ {2}\S/.test(line))
+    .map((line) => line.trim().split(/\s+/)[0] ?? '');
+  return [...new Set(names)];
+}
+
 /** `command`'s lines from `USAGE`, or undefined when it has none. */
-export function commandHelp(command: string): string | undefined {
+export function commandHelp(name: string): string | undefined {
+  const command = ALIASES[name] ?? name;
   const lines: string[] = [];
   let taking = false;
   for (const line of USAGE.split('\n')) {
@@ -181,11 +200,13 @@ function table(items: Summary[], withIds: boolean, now = Date.now()): string {
   return `${columns(lines)}\n`;
 }
 
+/** `ls` (no words) and `search <words>`. */
 async function list(ctx: Context, args: string[], query?: string) {
-  const { values, positionals } = parse(args, {
-    ids: { type: 'boolean' },
-    json: { type: 'boolean' },
-  });
+  const { values, positionals } = parse(
+    args,
+    { ids: { type: 'boolean' }, json: { type: 'boolean' } },
+    query === undefined,
+  );
   const q = query ?? positionals.join(' ');
   const result = await request(ctx, { op: 'list', query: q });
   if (result.op !== 'list') return;
@@ -556,15 +577,16 @@ async function envCommand(ctx: Context, args: string[]) {
 }
 
 async function run(ctx: Context, args: string[]): Promise<number> {
+  // Everything after `--` is the command's own, never parsed here.
   const split = args.indexOf('--');
-  if (split < 0 || split === args.length - 1) {
-    throw new CliError('Usage: keys run --tag <t> [--env e] -- <command>', EXIT.usage);
-  }
   const { values } = parse(
-    args.slice(0, split),
+    split < 0 ? args : args.slice(0, split),
     { tag: { type: 'string' }, env: { type: 'string' } },
     false,
   );
+  if (split < 0 || split === args.length - 1) {
+    throw new CliError('Usage: keys run --tag <t> [--env e] -- <command>', EXIT.usage);
+  }
   const entries = await envFor(ctx, values);
   return ctx.exec(args.slice(split + 1), Object.fromEntries(entries.map((e) => [e.key, e.value])));
 }
@@ -657,8 +679,8 @@ function describeLock(settings: LockSettings): string {
 
 /** `keys config`: shows or changes this Mac's lock settings. A change locks a running agent. */
 async function configCommand(ctx: Context, args: string[]) {
+  const [setting, value, ...extra] = parse(args, {}).positionals;
   const config = await requireConfig(ctx.paths);
-  const [setting, value, ...extra] = args;
   if (setting === undefined) {
     ctx.out(describeLock(lockSettings(config)));
     return;
@@ -700,7 +722,8 @@ async function lock(ctx: Context, args: string[]) {
 }
 
 /** Run by `install.sh` after it replaced the build: an agent still running is the old one. */
-async function afterUpdate(ctx: Context) {
+async function afterUpdate(ctx: Context, args: string[]) {
+  parse(args, {}, false);
   if (await lockAgent(ctx.paths.socket)) ctx.say('Locked, so the new build unlocks next time.');
 }
 
@@ -724,22 +747,35 @@ async function loginCommand(ctx: Context, args: string[]) {
   );
 }
 
-async function logoutCommand(ctx: Context, args: string[]) {
-  parse(args, {}, false);
-  if (ctx.agentMode) {
-    throw new CliError('Agents can’t run keys logout. Run it yourself in a terminal.', EXIT.usage);
+/**
+ * Asks before removing this Mac's setup. Without a terminal, and always in
+ * agent mode, it needs `--yes` instead.
+ */
+async function logoutCommand(ctx: Context, args: string[]): Promise<number> {
+  const { values } = parse(args, { yes: { type: 'boolean' } }, false);
+  if (values.yes !== true) {
+    if (ctx.agentMode || !ctx.interactive()) {
+      throw new CliError('keys logout removes this Mac’s setup. Add --yes to confirm.', EXIT.usage);
+    }
+    const answer = await ctx.prompter.ask('Remove this Mac’s Keys setup? [y/N] ');
+    if (!['y', 'yes'].includes(answer.trim().toLowerCase())) {
+      ctx.say('Kept this Mac’s setup.');
+      return EXIT.locked;
+    }
   }
   const label = await logout(ctx);
   if (label === undefined) {
     ctx.say('Removed this Mac’s Keys files.');
-    return;
+    return EXIT.ok;
   }
   ctx.say(
     `Removed this Mac’s key and files. Also remove ${label} in Keys Settings, under Unlocking.`,
   );
+  return EXIT.ok;
 }
 
-async function version(ctx: Context) {
+async function version(ctx: Context, args: string[]) {
+  parse(args, {}, false);
   const build = await installedBuild(ctx.bundleDir);
   ctx.out(
     build
@@ -812,10 +848,9 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         await loginCommand(ctx, args);
         return EXIT.ok;
       case 'logout':
-        await logoutCommand(ctx, args);
-        return EXIT.ok;
+        return await logoutCommand(ctx, args);
       case AFTER_UPDATE_ARG:
-        await afterUpdate(ctx);
+        await afterUpdate(ctx, args);
         return EXIT.ok;
       case 'update':
         parse(args, {}, false);
@@ -823,7 +858,7 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
       case 'version':
       case '--version':
       case '-v':
-        await version(ctx);
+        await version(ctx, args);
         return EXIT.ok;
       case undefined:
       case 'help':
@@ -936,6 +971,7 @@ export function nodeContext(script: string, build: string): Context {
     out: (text) => process.stdout.write(text),
     outBytes: (bytes) => process.stdout.write(bytes),
     stdoutIsTTY: () => process.stdout.isTTY,
+    interactive: () => process.stdin.isTTY && process.stderr.isTTY,
     bundleDir: bundleDir(import.meta.url),
     exec: execCommand,
     now: () => Date.now(),

@@ -91,6 +91,9 @@ async function workerApp(): Promise<WorkerApp> {
 
 let dbCount = 0;
 
+/** The real setup's folder, which no test may touch. */
+const REAL_HOME = paths({}).home;
+
 /** A clock tests can set: unset fields follow the real clock and zone. */
 export interface TestClock {
   time?: number;
@@ -165,12 +168,19 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
 
   // The socket path must stay under macOS's 104-byte limit, so not the long scratch path.
   const home = await mkdtemp(join(tmpdir(), 'keys-cli-'));
-  const p = paths({ KEYS_HOME: home });
+  // Anything that reads `paths()` from the environment lands in the temp folder too.
+  process.env.KEYS_HOME = home;
+  const p = paths();
+  if (p.home !== home || p.home === REAL_HOME) {
+    throw new Error('Tests must run with KEYS_HOME set to a temp folder.');
+  }
+  let launches = 0;
   const enclave = new SoftwareEnclave();
   const clipboard = new MemoryClipboard();
   const agents: Agent[] = [];
   const output = { out: '', err: '', bytes: [] as Uint8Array[] };
   let tty = false;
+  let interactive = false;
   const answers: string[] = [];
   let stdin: string | undefined;
   const execs: { command: string[]; env: Record<string, string> }[] = [];
@@ -182,6 +192,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     enclave,
     fetcher,
     launch: async (identity) => {
+      launches += 1;
       const config = await requireConfig(p);
       const host = new TestHost(clock);
       const lock = lockSettings(config);
@@ -212,6 +223,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     out: (t) => (output.out += t),
     outBytes: (b) => output.bytes.push(b),
     stdoutIsTTY: () => tty,
+    interactive: () => interactive,
     bundleDir: home,
     prompter: {
       ask: (question) => {
@@ -250,6 +262,12 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     pipe: (text: string) => {
       stdin = text;
     },
+    /** How many times an agent was started. */
+    launches: () => launches,
+    /** Makes stdin and stderr terminals, so `logout` may ask. */
+    interactiveTerminal: (on: boolean) => {
+      interactive = on;
+    },
     /** Makes stdout a terminal, or a pipe again. */
     terminal: (on: boolean) => {
       tty = on;
@@ -265,6 +283,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
       await Promise.all(agents.map((a) => a.stop()));
       // The agent's last cache write can land mid-removal (ENOTEMPTY); rm retries then.
       await rm(home, { recursive: true, force: true, maxRetries: 3 });
+      delete process.env.KEYS_HOME;
     },
   };
 }

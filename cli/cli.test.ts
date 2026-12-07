@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
@@ -15,7 +15,7 @@ import { slotKey } from '../shared/objects';
 import { type AppVersion, FORMAT_BEFORE_VERSION_ENDPOINT, VAULT_FORMAT } from '../shared/version';
 import { APP_TOO_OLD } from './app-version';
 import { EXIT } from './errors';
-import { main } from './main';
+import { main, usageCommands } from './main';
 import { type TestClock, TEST_BUILD, URL_BASE, world } from './test/harness';
 
 const TOKEN = 'client-id.access\nclient-secret-value\n';
@@ -85,6 +85,47 @@ async function run(w: World, ...argv: string[]) {
   w.output.err = '';
   const code = await main(argv, w.ctx);
   return { code, out: w.output.out, err: w.output.err };
+}
+
+/** Every file under `dir`: its mode, size, change time and content hash. */
+async function snapshot(dir: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    const info = await stat(path);
+    const hash = entry.isFile()
+      ? createHash('sha256')
+          .update(await readFile(path))
+          .digest('hex')
+      : '';
+    files[path] = `${info.mode} ${info.size} ${info.mtimeMs} ${hash}`;
+  }
+  return files;
+}
+
+/** Set up and locked, with the agent gone, so nothing else writes to the folder. */
+async function settledAndLocked(): Promise<World> {
+  const w = await loggedIn();
+  await run(w, 'lock');
+  await expect
+    .poll(() =>
+      stat(w.paths.socket).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(false);
+  w.hosts.length = 0;
+  return w;
+}
+
+/** The folder didn't change, no agent started, nothing reached the server, nothing ran. */
+function expectUntouched(w: World, before: object, after: object) {
+  expect(after).toEqual(before);
+  expect(w.launches()).toBe(1);
+  expect(w.enclave.prompts).toBe(1);
+  expect(w.hosts).toEqual([]);
+  expect(w.execs).toEqual([]);
 }
 
 describe('keys login', () => {
@@ -895,7 +936,7 @@ describe('keys config', () => {
 describe('removing the CLI', () => {
   it('logout removes local files; the web removes the slot without counting it as a passkey', async () => {
     const w = await loggedIn();
-    const out = await run(w, 'logout');
+    const out = await run(w, 'logout', '--yes');
     expect(out.err).toContain('remove CLI on test in Keys Settings');
     expect((await run(w, 'status')).code).toBe(EXIT.setup);
     await w.web.refresh();
@@ -907,40 +948,110 @@ describe('removing the CLI', () => {
     await expect(w.web.removeSlot(passkey?.slotId ?? '')).rejects.toThrow(LastPasskeyError);
   });
 
-  it('--help on any command prints its usage and never runs it', async () => {
-    const w = await loggedIn();
-    const commands = ['show', 'get', 'verify', 'ls', 'search', 'env', 'run', 'set', 'rename'];
-    commands.push('kind', 'env-name', 'tag', 'untag', 'tags', 'tag-rename', 'tag-delete', 'gen');
-    commands.push('lock', 'status', 'config', 'login', 'logout', 'update');
+  it('keys <cmd> --help prints its usage and changes nothing, for every command', async () => {
+    const w = await settledAndLocked();
+    const before = await snapshot(w.paths.home);
+    const commands = [...usageCommands(), 'version', '-v'];
+    expect(commands).toEqual(expect.arrayContaining(['logout', 'config', 'run', '--version']));
     for (const command of commands) {
       for (const flag of ['--help', '-h']) {
         const out = await run(w, command, flag);
+        const shown = command.startsWith('-') || command === 'version' ? '--version' : command;
         expect(out.code, `${command} ${flag}`).toBe(EXIT.ok);
-        expect(out.out, `${command} ${flag}`).toMatch(new RegExp(`^Usage:\\n {2}${command}\\b`));
+        expect(out.out, `${command} ${flag}`).toMatch(new RegExp(`^Usage:\\n {2}${shown}\\b`));
       }
     }
-    // Still set up and unlocked: neither logout nor lock ran.
+    expectUntouched(w, before, await snapshot(w.paths.home));
+  });
+
+  it('keys <cmd> --bogus stops with exit 2 before doing anything, for every command', async () => {
+    const w = await settledAndLocked();
+    const before = await snapshot(w.paths.home);
+    const runs = [...usageCommands(), 'version', '-v'].map((command) => [command, '--bogus']);
+    runs.push(['run', '--tag', 'Splito', '--bogus', '--', 'echo', 'hi']);
+    runs.push(['get', 'Stripe', 'value', '--copy', '--bogus']);
+    runs.push(['logout', '--yes', '--bogus']);
+    for (const argv of runs) {
+      const out = await run(w, ...argv);
+      expect(out.code, argv.join(' ')).toBe(EXIT.usage);
+      expect(out.err, argv.join(' ')).toContain('--bogus');
+    }
+    expectUntouched(w, before, await snapshot(w.paths.home));
+  });
+
+  it('commands that take no words refuse extra ones before doing anything', async () => {
+    const w = await settledAndLocked();
+    const before = await snapshot(w.paths.home);
+    const runs = [
+      ['ls', 'Stripe'],
+      ['tags', 'x'],
+      ['gen', 'x'],
+      ['env', '--tag', 'Splito', 'x'],
+      ['run', '--tag', 'Splito', 'x', '--', 'echo'],
+      ['lock', 'now'],
+      ['status', 'now'],
+      ['logout', 'now'],
+      ['logout', '--yes', 'now'],
+      ['login', '--url', URL_BASE, 'x'],
+      ['update', 'now'],
+      ['--version', 'x'],
+      ['config', 'lock', 'day', 'x'],
+      ['show', 'Stripe', 'x'],
+      ['tag-delete', 'Splito', 'x'],
+    ];
+    for (const argv of runs) {
+      expect((await run(w, ...argv)).code, argv.join(' ')).toBe(EXIT.usage);
+    }
+    expectUntouched(w, before, await snapshot(w.paths.home));
+  });
+
+  it('run passes --help after -- to its command', async () => {
+    const w = await loggedIn();
+    const out = await run(w, 'run', '--tag', 'Splito', '--', 'sh', '-c', 'echo --help');
+    expect(out.code, out.err).toBe(EXIT.ok);
+    expect(out.out).toBe('');
+    expect(w.execs).toHaveLength(1);
+    expect(w.execs[0]?.command).toEqual(['sh', '-c', 'echo --help']);
+  });
+
+  it('logout without --yes refuses without a terminal and in agent mode, and keeps the setup', async () => {
+    const w = await loggedIn();
+    const refused = await run(w, 'logout');
+    expect(refused.code).toBe(EXIT.usage);
+    expect(refused.err).toContain('keys logout removes this Mac’s setup. Add --yes to confirm.');
+    w.interactiveTerminal(true);
+    w.ctx.agentMode = true;
+    const agent = await run(w, 'logout');
+    expect(agent.code).toBe(EXIT.usage);
+    expect(agent.err).toContain('Add --yes to confirm.');
     for (const path of [w.paths.config, w.paths.access, w.paths.enclaveKey, w.paths.socket]) {
       await expect(stat(path)).resolves.toBeDefined();
     }
+    w.ctx.agentMode = false;
     expect((await run(w, 'status')).err).toContain('Unlocked until');
-    expect(w.execs).toHaveLength(0);
-    // After `--`, --help belongs to run's command.
-    expect((await run(w, 'run', '--tag', 'Splito', '--', 'tool', '--help')).code).toBe(EXIT.ok);
-    expect(w.execs[0]?.command).toEqual(['tool', '--help']);
   });
 
-  it('logout, lock and status refuse extra words, and agents can’t log out', async () => {
+  it('logout in a terminal asks, and only y or yes goes ahead', async () => {
     const w = await loggedIn();
-    for (const command of ['logout', 'lock', 'status']) {
-      expect((await run(w, command, 'now')).code, command).toBe(EXIT.usage);
+    w.interactiveTerminal(true);
+    for (const answer of ['', 'n', 'no', 'yep']) {
+      w.answer(answer);
+      const kept = await run(w, 'logout');
+      expect(kept.code, answer).toBe(EXIT.locked);
+      expect(kept.err).toContain('Kept this Mac’s setup.');
+      await expect(stat(w.paths.config)).resolves.toBeDefined();
     }
+    w.answer(' YES ');
+    expect((await run(w, 'logout')).code).toBe(EXIT.ok);
+    expect((await run(w, 'status')).code).toBe(EXIT.setup);
+  });
+
+  it('logout --yes works in agent mode too', async () => {
+    const w = await loggedIn();
     w.ctx.agentMode = true;
-    const refused = await run(w, 'logout');
-    expect(refused.code).toBe(EXIT.usage);
-    expect(refused.err).toContain('Agents can’t run keys logout');
-    await expect(stat(w.paths.enclaveKey)).resolves.toBeDefined();
-    expect((await run(w, 'status')).err).toContain('Unlocked until');
+    const out = await run(w, 'logout', '--yes');
+    expect(out.code, out.err).toBe(EXIT.ok);
+    expect((await run(w, 'status')).code).toBe(EXIT.setup);
   });
 
   it('the locked web counts passkeys only', async () => {
