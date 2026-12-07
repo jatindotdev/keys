@@ -1,9 +1,16 @@
-import { chmod } from 'node:fs/promises';
+import { chmod, readFile } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
+import { basename } from 'node:path';
 
-import type { Session } from '@/vault/session';
+import { readExpiry, type ExpiryResult } from '@/core/expiry';
+import { firstVersion } from '@/core/import/plan';
+import { kind as kindDef, kindLabel } from '@/core/kinds';
+import type { CredentialVersion, FileRef, VaultDoc } from '@/core/model';
+import { recognizeFilesReport } from '@/core/recognize';
+import { FileTooLargeError, type Session } from '@/vault/session';
 import { OfflineError } from '@/vault/storage';
 
+import { MAX_OBJECT_BYTES } from '../shared/objects';
 import type { Clipboard } from './clipboard';
 import { CliError, EXIT, type ExitCode } from './errors';
 import { FILE_MODE, remove } from './files';
@@ -18,13 +25,24 @@ import {
 } from './protocol';
 import type { NodeHost } from './session';
 import {
+  addCredential,
   applyEdit,
+  attachName,
+  checkNewName,
   describe,
+  type Edit,
   type EditResult,
   envEntries,
+  type ExpiryUpdate,
+  fieldLabels,
   fileRef,
+  getNotes,
   getValue,
+  kindIdFor,
   listTags,
+  parseEnv,
+  readsExpiry,
+  requireCredential,
   search,
   setValue,
 } from './vault-ops';
@@ -73,8 +91,14 @@ export interface Agent {
   stop(): Promise<void>;
 }
 
+/** Plaintext bytes in a megabyte, for the size limit's message. */
+const MB = 1024 * 1024;
+
+const TOO_LARGE = `Keys keeps files up to ${MAX_OBJECT_BYTES / MB} MB.`;
+
 function failure(error: unknown): { message: string; code: ExitCode } {
   if (error instanceof CliError) return { message: error.message, code: error.code };
+  if (error instanceof FileTooLargeError) return { message: TOO_LARGE, code: EXIT.usage };
   if (error instanceof OfflineError) {
     return { message: 'Can’t reach Keys. Changes need a connection.', code: EXIT.failed };
   }
@@ -109,6 +133,25 @@ const lockedResponse: AgentResponse = {
   code: EXIT.locked,
   locked: true,
 };
+
+/** An expiry read from a credential as saved values: a date, or none when it never expires. */
+function expiryUpdate(result: ExpiryResult, suffix: string): ExpiryUpdate {
+  if (result.ok) return { expiresAt: result.date.toISOString(), expiresSource: result.source };
+  if (result.reason === 'never') return {};
+  throw new CliError(`${result.message}${suffix}`, EXIT.usage);
+}
+
+/** A local file for `attach` and `new --from`, within the size Keys stores. */
+async function readLocal(path: string): Promise<Uint8Array> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch {
+    throw new CliError(`Can’t read ${path}.`, EXIT.notFound);
+  }
+  if (bytes.byteLength > MAX_OBJECT_BYTES) throw new CliError(TOO_LARGE, EXIT.usage);
+  return new Uint8Array(bytes);
+}
 
 export async function startAgent(options: AgentOptions): Promise<Agent> {
   const { socketPath, session, host, clipboard } = options;
@@ -163,6 +206,193 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
     return v;
   }
 
+  /** Decrypted bytes of `files`, by name, for reading an expiry date. Kept in memory only. */
+  async function fileBytes(files: Record<string, FileRef>): Promise<Record<string, Uint8Array>> {
+    const entries = await Promise.all(
+      Object.entries(files).map(
+        async ([name, ref]) => [name, await session.readFile(ref.id)] as const,
+      ),
+    );
+    return Object.fromEntries(entries);
+  }
+
+  /**
+   * The expiry read again after a file change, as the editor does in "Read from
+   * the credential" mode; undefined when the credential's expiry isn't read.
+   * A date that can no longer be read stops the change, as it stops the editor's save.
+   */
+  async function reread(
+    v: VaultDoc,
+    current: CredentialVersion,
+    files: Record<string, FileRef>,
+    added: Record<string, Uint8Array> = {},
+  ): Promise<ExpiryUpdate | undefined> {
+    if (!readsExpiry(current)) return undefined;
+    const bytes = { ...(await fileBytes(files)), ...added };
+    const result = await readExpiry(current.kind, current.fields, bytes, v.customKinds);
+    return expiryUpdate(result, ' Nothing changed.');
+  }
+
+  /** Runs `edit` inside `Session.save`; a dry run first, so a no-op saves no new vault version. */
+  async function runEdit(edit: Edit): Promise<AgentResult> {
+    const dry = applyEdit(structuredClone(vault()), edit);
+    if (!dry.changed) return { op: 'edit', ...dry };
+    await options.beforeSave?.();
+    let result: EditResult | undefined;
+    await session.save((draft) => {
+      result = applyEdit(draft, edit);
+    });
+    if (!result) throw new CliError('Couldn’t save.');
+    return { op: 'edit', ...result };
+  }
+
+  async function attach(request: Extract<AgentRequest, { op: 'attach' }>): Promise<AgentResult> {
+    const v = vault();
+    const { current } = requireCredential(v, request.ref);
+    const name = attachName(v, request.ref, request.name);
+    const bytes = await readLocal(request.path);
+    const old = current.files[name];
+    if (old && old.size === bytes.byteLength) {
+      const same = Buffer.from(await session.readFile(old.id)).equals(Buffer.from(bytes));
+      if (same)
+        return { op: 'edit', changed: false, message: `${current.name} already has this ${name}.` };
+    }
+    const others = { ...current.files };
+    delete others[name];
+    const expiry = await reread(v, current, others, { [name]: bytes });
+    let file: FileRef | undefined;
+    const edit = (): Edit => ({
+      type: 'attach',
+      ref: request.ref,
+      name,
+      file: file ?? { id: '', size: bytes.byteLength },
+      ...(expiry ? { expiry } : {}),
+    });
+    // Checked first with a placeholder; the file is encrypted and stored only when the save goes ahead.
+    applyEdit(structuredClone(v), edit());
+    await options.beforeSave?.();
+    file = { id: await session.putFile(bytes), size: bytes.byteLength };
+    let result: EditResult | undefined;
+    await session.save((draft) => {
+      result = applyEdit(draft, edit());
+    });
+    if (!result) throw new CliError('Couldn’t save.');
+    return { op: 'edit', ...result };
+  }
+
+  async function detach(request: Extract<AgentRequest, { op: 'detach' }>): Promise<AgentResult> {
+    const v = vault();
+    const { current } = requireCredential(v, request.ref);
+    const { name } = fileRef(v, request.ref, request.file);
+    const others = { ...current.files };
+    delete others[name];
+    // Checked before the expiry is read, so a refused removal reads nothing.
+    applyEdit(structuredClone(v), { type: 'detach', ref: request.ref, file: name });
+    const expiry = await reread(v, current, others);
+    return runEdit({ type: 'detach', ref: request.ref, file: name, ...(expiry ? { expiry } : {}) });
+  }
+
+  async function readExpiryNow(ref: Extract<AgentRequest, { op: 'expiry-read' }>['ref']) {
+    const v = vault();
+    const { current } = requireCredential(v, ref);
+    const bytes = await fileBytes(current.files);
+    const update = expiryUpdate(
+      await readExpiry(current.kind, current.fields, bytes, v.customKinds),
+      '',
+    );
+    return runEdit(
+      update.expiresAt && update.expiresSource
+        ? { type: 'expiry', ref, date: update.expiresAt, source: update.expiresSource }
+        : { type: 'expiry', ref, source: 'manual', never: true },
+    );
+  }
+
+  async function create(request: Extract<AgentRequest, { op: 'new' }>): Promise<AgentResult> {
+    const v = vault();
+    const kindId = kindIdFor(v, request.kind);
+    const def = kindDef(kindId, v.customKinds);
+    const label = kindLabel(kindId, v.customKinds);
+    const name = checkNewName(v, request.name, request.env);
+    const environment = parseEnv(request.env);
+    let content: Parameters<typeof addCredential>[1];
+    let files: Record<string, Uint8Array> = {};
+    if (request.from !== undefined) {
+      if (request.value !== undefined) {
+        throw new CliError('Give the file or a value on stdin, not both.', EXIT.usage);
+      }
+      const bytes = await readLocal(request.from);
+      const fileName = basename(request.from);
+      // The web's Import: recognition fills the kind's fields and keeps the files it needs.
+      const report = await recognizeFilesReport([{ name: fileName, bytes }]);
+      const candidate = report.candidates[0];
+      if (!candidate) {
+        const reason = report.skipped[0]?.reason ?? 'it doesn’t look like a credential';
+        throw new CliError(`Keys didn’t take ${fileName}: ${reason}.`, EXIT.usage);
+      }
+      if (candidate.kind !== kindId) {
+        throw new CliError(
+          `${fileName} reads as a ${kindLabel(candidate.kind, v.customKinds)}, not a ${label}. Use --kind ${candidate.kind}.`,
+          EXIT.usage,
+        );
+      }
+      if (candidate.questions.length > 0) {
+        const asks = candidate.questions.map((q) => q.prompt).join(' ');
+        throw new CliError(
+          `${fileName} needs answers the CLI can’t take yet. ${asks} Use Import on the web.`,
+          EXIT.usage,
+        );
+      }
+      candidate.name = name;
+      if (environment) candidate.environment = environment;
+      files = candidate.files;
+      content = firstVersion(candidate, {}, []);
+    } else {
+      const main = def && !def.acceptsAnyField ? def.fields.find((f) => f.secret) : undefined;
+      const value = request.value?.replace(/\r?\n$/, '');
+      if (main && !value) {
+        throw new CliError(
+          `Pipe the ${main.label.toLowerCase()} in on stdin, or use --from <path>.`,
+          EXIT.usage,
+        );
+      }
+      if (!main && value) {
+        throw new CliError(`A ${label} has no secret to pipe in. Use --from <path>.`, EXIT.usage);
+      }
+      content = {
+        kind: kindId,
+        name,
+        tags: [],
+        notes: '',
+        fields: main && value ? { [main.key]: value } : {},
+        files: {},
+        env: {},
+        ...(environment ? { environment } : {}),
+      };
+    }
+    // Checked on a copy first, so nothing is stored for a credential that can't be added.
+    addCredential(structuredClone(v), content, request.tags);
+    await options.beforeSave?.();
+    const refs: Record<string, FileRef> = {};
+    for (const [fileName, bytes] of Object.entries(files)) {
+      // oxlint-disable-next-line no-await-in-loop
+      refs[fileName] = { id: await session.putFile(bytes), size: bytes.byteLength };
+    }
+    const saved = { ...content, files: refs };
+    let created: string[] = [];
+    await session.save((draft) => {
+      created = addCredential(draft, saved, request.tags);
+    });
+    const filled = fieldLabels(v, kindId, Object.keys(saved.fields));
+    const parts = [
+      `Added ${name}, a ${label}.`,
+      ...(request.from !== undefined && filled.length > 0 ? [`Filled ${filled.join(', ')}.`] : []),
+      ...(Object.keys(refs).length > 0 ? [`Attached ${Object.keys(refs).join(', ')}.`] : []),
+      ...(saved.expiresAt ? [`Expires ${saved.expiresAt.slice(0, 10)}.`] : []),
+      ...(created.length > 0 ? [`New tags: ${created.join(', ')}.`] : []),
+    ];
+    return { op: 'edit', changed: true, message: parts.join(' ') };
+  }
+
   async function handle(request: AgentRequest): Promise<AgentResult> {
     switch (request.op) {
       case 'status':
@@ -175,7 +405,11 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         return { op: 'show', detail: describe(vault(), request.ref) };
       case 'get': {
         await session.refresh();
-        return { op: 'get', ...getValue(vault(), request.ref, request.field) };
+        const v = vault();
+        const value = request.notes
+          ? getNotes(v, request.ref)
+          : getValue(v, request.ref, request.field);
+        return { op: 'get', ...value };
       }
       case 'file': {
         await session.refresh();
@@ -189,7 +423,9 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       case 'copy': {
         await session.refresh();
         const v = vault();
-        const { field, value } = getValue(v, request.ref, request.field);
+        const { field, value } = request.notes
+          ? getNotes(v, request.ref)
+          : getValue(v, request.ref, request.field);
         await clearClipboard();
         await clipboard.write(value);
         const seconds = v.settings.clipboardClearSeconds;
@@ -214,19 +450,21 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         if (!result) throw new CliError('Couldn’t save.');
         return { op: 'set', ...result };
       }
-      case 'edit': {
+      case 'edit':
         await session.refresh();
-        // A dry run first, so an edit with nothing to do saves no new vault version.
-        const dry = applyEdit(structuredClone(vault()), request.edit);
-        if (!dry.changed) return { op: 'edit', ...dry };
-        await options.beforeSave?.();
-        let result: EditResult | undefined;
-        await session.save((draft) => {
-          result = applyEdit(draft, request.edit);
-        });
-        if (!result) throw new CliError('Couldn’t save.');
-        return { op: 'edit', ...result };
-      }
+        return runEdit(request.edit);
+      case 'attach':
+        await session.refresh();
+        return attach(request);
+      case 'detach':
+        await session.refresh();
+        return detach(request);
+      case 'expiry-read':
+        await session.refresh();
+        return readExpiryNow(request.ref);
+      case 'new':
+        await session.refresh();
+        return create(request);
       case 'import': {
         await session.refresh();
         const { op: _op, ...importRequest } = request;

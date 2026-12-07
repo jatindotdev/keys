@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { basename, resolve as resolvePath } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { ENV_OFF, toDotenv } from '@/core/env';
 import { DEFAULT_PASSWORD_OPTIONS, generatePassword, type PasswordOptions } from '@/core/password';
 
+import { MAX_OBJECT_BYTES } from '../shared/objects';
 import { startAgent } from './agent';
 import { AGENT_REFUSAL, isAgentEnv, sha256Hex } from './agent-mode';
 import { checkAppReadsOurFormat } from './app-version';
@@ -72,6 +74,7 @@ const USAGE = `Usage: keys <command>
                          No values (--json)
   get <name> <field>     Print one value (--copy, --out <path>, --sha256)
   get <name> --file <f>  An attached file to stdout (--out <path>, --sha256)
+  get <name> --notes     The notes, a secret (--copy, --out <path>, --sha256)
   verify <name> <field> <path>  MATCH or DIFFERENT against a local file
                          (--file <f> in place of the field)
   ls                     List credentials, no values (--ids, --json)
@@ -84,6 +87,22 @@ const USAGE = `Usage: keys <command>
                          asks; --yes skips the question, --dry-run saves
                          nothing. --tag <t> (repeatable) for every item,
                          --env <e>, --no-folder-tags, --apple-purpose <p>
+  new <name> --kind <k>  Add a credential. --from <path> fills its fields
+                         from the file and attaches it, as Import does;
+                         else the secret comes from stdin (--tag t, --env e)
+  unset <name> <field>   Clear a field
+  notes <name>           Save notes read from stdin (--clear removes them)
+  expiry <name> <date>   Set the expiry, YYYY-MM-DD (--clear; --read reads
+                         it from the credential's files or value)
+  environment <name> <env>  production, staging, development or test
+                         (--clear)
+  attach <name> <path>   Attach a file, replacing one with the same name
+                         (--as <file> to name it). 25 MB at most
+  detach <name> <file>   Remove an attached file
+  file-rename <name> <file> <new>  Rename an attached file
+  delete <name>          Move to Recently deleted. Asks first; --yes
+                         confirms (agents may, as it can be restored)
+  restore <name>         Bring back a deleted credential
   rename <name> <new>    Rename a credential
   kind <name> <kind>     Change the kind, only if no field or file is lost
   env-name <name> <field> <VAR>  Set the env var a field goes in (--off
@@ -115,9 +134,11 @@ A <name> matches without case. --env narrows names shared across
 environments; --id <id> (from keys ls --ids) picks one exactly, in place
 of the name. --out writes a new 0600 file (--force replaces one).
 
+Secrets only come from stdin or files, never from arguments.
+
 Agent mode (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, any CODEX_* or KEYS_AGENT=1
-in the environment): secret values and files never print. get needs --copy,
---out or --sha256; env needs --out. Non-secret fields still print.
+in the environment): secret values, notes and files never print. get needs
+--copy, --out or --sha256; env needs --out. Non-secret fields still print.
 `;
 
 export interface Context extends LoginContext {
@@ -398,6 +419,7 @@ async function get(ctx: Context, args: string[]) {
     out: { type: 'string' },
     sha256: { type: 'boolean' },
     force: { type: 'boolean' },
+    notes: { type: 'boolean' },
   });
   const target = credentialRef(values, positionals);
   const [field, ...extra] = target?.rest ?? [];
@@ -406,6 +428,13 @@ async function get(ctx: Context, args: string[]) {
   }
   const to = destination(values);
   const file = str(values.file);
+  if (values.notes === true) {
+    if (field !== undefined || file !== undefined) {
+      throw new CliError('--notes takes no field and no --file.', EXIT.usage);
+    }
+    await getValueTo(ctx, { op: 'get', ref: target.ref, notes: true }, to);
+    return;
+  }
   if (file !== undefined) {
     if (field !== undefined || to.copy) {
       throw new CliError('--file takes no field and no --copy.', EXIT.usage);
@@ -419,14 +448,23 @@ async function get(ctx: Context, args: string[]) {
     if (shown.op === 'show') ctx.warn(detailText(shown.detail).trimEnd());
     throw new CliError(`Say which field: keys get ${refName(target.ref)} <field>.`, EXIT.usage);
   }
+  await getValueTo(ctx, { op: 'get', ref: target.ref, field }, to);
+}
+
+/** One value (a field or the notes) to the clipboard, a hash, a file or stdout. */
+async function getValueTo(
+  ctx: Context,
+  wanted: { op: 'get'; ref: CredentialRef; field?: string; notes?: true },
+  to: Destination,
+) {
   if (to.copy) {
-    const result = await request(ctx, { op: 'copy', ref: target.ref, field });
+    const result = await request(ctx, { ...wanted, op: 'copy' });
     if (result.op === 'copy') {
       ctx.say(`Copied ${result.field}. Clears in ${result.clearAfterSeconds} s.`);
     }
     return;
   }
-  const result = await request(ctx, { op: 'get', ref: target.ref, field });
+  const result = await request(ctx, wanted);
   if (result.op !== 'get') return;
   if (to.sha256) ctx.out(`${sha256Hex(result.value)}\n`);
   else if (to.out !== undefined) {
@@ -734,6 +772,203 @@ async function importCommand(ctx: Context, args: string[]): Promise<number> {
   return EXIT.ok;
 }
 
+/** A credential and exactly `count` words after it, else a usage error. */
+function refAnd(
+  values: { env?: unknown; id?: unknown },
+  positionals: string[],
+  count: number,
+  usage: string,
+): { ref: CredentialRef; words: string[] } {
+  const target = credentialRef(values, positionals);
+  if (!target || target.rest.length !== count || target.rest.some((w) => w === '')) {
+    throw new CliError(`Usage: ${usage}`, EXIT.usage);
+  }
+  return { ref: target.ref, words: target.rest };
+}
+
+/** `YYYY-MM-DD` as the web's date input saves it: midnight UTC that day. */
+function parseDay(typed: string): string {
+  const iso = `${typed}T00:00:00.000Z`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(typed) || Number.isNaN(Date.parse(iso))) {
+    throw new CliError(`${typed} isn’t a date. Example: keys expiry <name> 2027-11-18`, EXIT.usage);
+  }
+  const date = new Date(iso).toISOString();
+  if (date.slice(0, 10) !== typed) {
+    throw new CliError(`${typed} isn’t a date. Example: keys expiry <name> 2027-11-18`, EXIT.usage);
+  }
+  return date;
+}
+
+async function expiryCommand(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, {
+    ...REF_OPTIONS,
+    clear: { type: 'boolean' },
+    read: { type: 'boolean' },
+  });
+  const flags = [values.clear, values.read].filter(Boolean).length;
+  const usage = 'keys expiry <name> <YYYY-MM-DD>, or --clear or --read in place of the date';
+  if (flags > 1) throw new CliError(`Usage: ${usage}`, EXIT.usage);
+  const { ref, words } = refAnd(values, positionals, flags === 1 ? 0 : 1, usage);
+  if (values.read) {
+    const result = await request(ctx, { op: 'expiry-read', ref });
+    if (result.op === 'edit') ctx.say(result.message);
+    return;
+  }
+  const [typed] = words;
+  await edit(
+    ctx,
+    typed === undefined
+      ? { type: 'expiry', ref, source: 'manual' }
+      : { type: 'expiry', ref, date: parseDay(typed), source: 'manual' },
+  );
+}
+
+/** An absolute path to a readable local file within Keys' size limit, checked before unlocking. */
+async function localFile(path: string): Promise<string> {
+  const full = resolvePath(path);
+  let bytes: number;
+  try {
+    const info = await stat(full);
+    if (!info.isFile()) throw new Error('not a file');
+    bytes = info.size;
+  } catch {
+    throw new CliError(`Can’t read ${path}.`, EXIT.notFound);
+  }
+  if (bytes > MAX_OBJECT_BYTES) {
+    throw new CliError(`Keys keeps files up to ${MAX_OBJECT_BYTES / KIB / KIB} MB.`, EXIT.usage);
+  }
+  return full;
+}
+
+async function say(ctx: Context, wanted: Parameters<typeof request>[1]) {
+  const result = await request(ctx, wanted);
+  if (result.op === 'edit') ctx.say(result.message);
+}
+
+async function attach(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, { ...REF_OPTIONS, as: { type: 'string' } });
+  const { ref, words } = refAnd(values, positionals, 1, 'keys attach <name> <path> [--as <file>]');
+  const path = await localFile(words[0] ?? '');
+  await say(ctx, { op: 'attach', ref, path, name: str(values.as) ?? basename(path) });
+}
+
+async function detach(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, REF_OPTIONS);
+  const { ref, words } = refAnd(values, positionals, 1, 'keys detach <name> <file>');
+  await say(ctx, { op: 'detach', ref, file: words[0] ?? '' });
+}
+
+async function fileRenameCommand(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, REF_OPTIONS);
+  const { ref, words } = refAnd(
+    values,
+    positionals,
+    2,
+    'keys file-rename <name> <file> <new name>',
+  );
+  const [file = '', to = ''] = words;
+  await edit(ctx, { type: 'file-rename', ref, file, to });
+}
+
+async function unset(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, REF_OPTIONS);
+  const { ref, words } = refAnd(values, positionals, 1, 'keys unset <name> <field>');
+  await edit(ctx, { type: 'unset', ref, field: words[0] ?? '' });
+}
+
+async function notesCommand(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, { ...REF_OPTIONS, clear: { type: 'boolean' } });
+  const { ref } = refAnd(values, positionals, 0, 'echo notes | keys notes <name>, or --clear');
+  if (values.clear) {
+    await edit(ctx, { type: 'notes', ref, notes: '' });
+    return;
+  }
+  const typed = await ctx.readStdin();
+  if (typed === undefined) throw new CliError('Pipe the notes in on stdin.', EXIT.usage);
+  const notes = typed.replace(/\r?\n$/, '');
+  if (!notes.trim()) {
+    throw new CliError('The notes are empty. Use --clear to remove them.', EXIT.usage);
+  }
+  await edit(ctx, { type: 'notes', ref, notes });
+}
+
+async function environmentCommand(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, {
+    id: { type: 'string' },
+    clear: { type: 'boolean' },
+  });
+  const usage = 'keys environment <name> <env>, or --clear in place of <env>';
+  const { ref, words } = refAnd(values, positionals, values.clear ? 0 : 1, usage);
+  const [environment] = words;
+  await edit(ctx, { type: 'environment', ref, ...(environment ? { environment } : {}) });
+}
+
+async function newCommand(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(
+    args,
+    {
+      kind: { type: 'string' },
+      from: { type: 'string' },
+      tag: { type: 'string', multiple: true },
+      env: { type: 'string' },
+    },
+    true,
+  );
+  const [name, ...extra] = positionals;
+  if (extra.length > 0) throw new ArgsError('word', extra.join(' '));
+  const kind = str(values.kind);
+  if (!name?.trim() || kind === undefined) {
+    throw new CliError(
+      'Usage: keys new <name> --kind <kind> [--from <path>] [--tag t]... [--env e]',
+      EXIT.usage,
+    );
+  }
+  const fromPath = str(values.from);
+  const from = fromPath === undefined ? undefined : await localFile(fromPath);
+  const value = from === undefined ? await ctx.readStdin() : undefined;
+  await say(ctx, {
+    op: 'new',
+    name,
+    kind,
+    tags: values.tag ?? [],
+    ...(from === undefined ? {} : { from }),
+    ...(value === undefined ? {} : { value }),
+    ...(str(values.env) === undefined ? {} : { env: str(values.env) }),
+  });
+}
+
+/**
+ * Moves a credential to Recently deleted. Asks in a terminal; otherwise needs
+ * `--yes`. Agents may delete with `--yes`, since a deletion can be restored.
+ */
+async function deleteCommand(ctx: Context, args: string[]): Promise<number> {
+  const { values, positionals } = parse(args, { ...REF_OPTIONS, yes: { type: 'boolean' } });
+  const { ref } = refAnd(values, positionals, 0, 'keys delete <name> [--yes]');
+  if (values.yes !== true) {
+    if (ctx.agentMode || !ctx.interactive()) {
+      throw new CliError(
+        `keys delete moves ${refName(ref)} to Recently deleted. Add --yes to confirm.`,
+        EXIT.usage,
+      );
+    }
+    const answer = await ctx.prompter.ask(
+      `Delete ${refName(ref)}? It moves to Recently deleted. [y/N] `,
+    );
+    if (!['y', 'yes'].includes(answer.trim().toLowerCase())) {
+      ctx.say('Kept it.');
+      return EXIT.locked;
+    }
+  }
+  await edit(ctx, { type: 'delete', ref });
+  return EXIT.ok;
+}
+
+async function restore(ctx: Context, args: string[]) {
+  const { values, positionals } = parse(args, REF_OPTIONS);
+  const { ref } = refAnd(values, positionals, 0, 'keys restore <name>');
+  await edit(ctx, { type: 'restore', ref });
+}
+
 function wholeNumber(flag: string, value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const n = Number(value);
@@ -955,6 +1190,35 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         return EXIT.ok;
       case 'import':
         return await importCommand(ctx, args);
+      case 'new':
+        await newCommand(ctx, args);
+        return EXIT.ok;
+      case 'unset':
+        await unset(ctx, args);
+        return EXIT.ok;
+      case 'notes':
+        await notesCommand(ctx, args);
+        return EXIT.ok;
+      case 'expiry':
+        await expiryCommand(ctx, args);
+        return EXIT.ok;
+      case 'environment':
+        await environmentCommand(ctx, args);
+        return EXIT.ok;
+      case 'attach':
+        await attach(ctx, args);
+        return EXIT.ok;
+      case 'detach':
+        await detach(ctx, args);
+        return EXIT.ok;
+      case 'file-rename':
+        await fileRenameCommand(ctx, args);
+        return EXIT.ok;
+      case 'delete':
+        return await deleteCommand(ctx, args);
+      case 'restore':
+        await restore(ctx, args);
+        return EXIT.ok;
       case 'gen':
         gen(ctx, args);
         return EXIT.ok;

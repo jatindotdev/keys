@@ -971,6 +971,9 @@ describe('removing the CLI', () => {
     runs.push(['run', '--tag', 'Splito', '--bogus', '--', 'echo', 'hi']);
     runs.push(['get', 'Stripe', 'value', '--copy', '--bogus']);
     runs.push(['logout', '--yes', '--bogus']);
+    runs.push(['delete', 'Stripe', '--yes', '--bogus']);
+    runs.push(['new', 'X', '--kind', 'token', '--from', 'x.json', '--bogus']);
+    runs.push(['get', 'Stripe', '--notes', '--copy', '--bogus']);
     for (const argv of runs) {
       const out = await run(w, ...argv);
       expect(out.code, argv.join(' ')).toBe(EXIT.usage);
@@ -1001,6 +1004,21 @@ describe('removing the CLI', () => {
       ['config', 'lock', 'day', 'x'],
       ['show', 'Stripe', 'x'],
       ['tag-delete', 'Splito', 'x'],
+      ['new', 'X', 'y', '--kind', 'token'],
+      ['unset', 'Stripe', 'value', 'x'],
+      ['notes', 'Stripe', 'x'],
+      ['notes', 'Stripe', '--clear', 'x'],
+      ['expiry', 'Stripe', '2027-01-01', 'x'],
+      ['expiry', 'Stripe', '--clear', 'x'],
+      ['expiry', 'Stripe', '--read', 'x'],
+      ['environment', 'Stripe', 'production', 'x'],
+      ['environment', 'Stripe', '--clear', 'x'],
+      ['attach', 'Stripe', 'a', 'b'],
+      ['detach', 'Stripe', 'a', 'b'],
+      ['file-rename', 'Stripe', 'a', 'b', 'c'],
+      ['delete', 'Stripe', 'x'],
+      ['delete', 'Stripe', '--yes', 'x'],
+      ['restore', 'Stripe', 'x'],
     ];
     for (const argv of runs) {
       expect((await run(w, ...argv)).code, argv.join(' ')).toBe(EXIT.usage);

@@ -6,6 +6,7 @@ import {
   FILE_ENV_PREFIX,
   isValidEnvName,
 } from '@/core/env';
+import { fileNameError, missingSecret, removeFile, renameFile } from '@/core/files';
 import {
   changeKindFields,
   DEFAULT_KIND,
@@ -18,7 +19,14 @@ import {
   resolveKind,
 } from '@/core/kinds';
 import { appendVersion, currentVersion } from '@/core/merge';
-import type { Credential, CredentialVersion, Environment, VaultDoc } from '@/core/model';
+import type {
+  Credential,
+  CredentialVersion,
+  Environment,
+  ExpiresSource,
+  FileRef,
+  VaultDoc,
+} from '@/core/model';
 import { newId } from '@/core/model';
 import { rows, tagsOf } from '@/core/select';
 import { deleteTag, findTagByName, makeTag, tagCounts, tagNameError } from '@/core/tags';
@@ -73,13 +81,17 @@ export function search(vault: VaultDoc, query = '', now = new Date()): Summary[]
   ]).map((row) => summary(vault, row.id, row.current));
 }
 
-function live(vault: VaultDoc): { credential: Credential; current: CredentialVersion }[] {
+/** Live credentials, or with `deleted` the ones in Recently deleted. */
+function live(
+  vault: VaultDoc,
+  deleted = false,
+): { credential: Credential; current: CredentialVersion }[] {
   return Object.values(vault.credentials)
     .map((credential) => ({ credential, current: currentVersion(credential) }))
-    .filter(({ current }) => !current.deleted);
+    .filter(({ current }) => Boolean(current.deleted) === deleted);
 }
 
-function parseEnv(value: string | undefined): Environment | undefined {
+export function parseEnv(value: string | undefined): Environment | undefined {
   if (value === undefined) return undefined;
   const result = parseEnvironment(value);
   if (!result.ok) throw new CliError(result.message, EXIT.usage);
@@ -94,8 +106,9 @@ function parseEnv(value: string | undefined): Environment | undefined {
 export function findCredential(
   vault: VaultDoc,
   ref: CredentialRef,
+  deleted = false,
 ): { credential: Credential; current: CredentialVersion } | undefined {
-  const all = live(vault);
+  const all = live(vault, deleted);
   if (ref.id !== undefined) return all.find(({ credential }) => credential.id === ref.id);
   const name = ref.name ?? '';
   const environment = parseEnv(ref.env);
@@ -120,13 +133,26 @@ export function findCredential(
   return matches[0];
 }
 
-function requireCredential(vault: VaultDoc, ref: CredentialRef) {
+export function requireCredential(vault: VaultDoc, ref: CredentialRef) {
   const found = findCredential(vault, ref);
   if (found) return found;
   throw new CliError(
     ref.id === undefined
       ? `No credential called ${ref.name ?? ''}. Try keys search.`
       : `No credential has the id ${ref.id}. Try keys ls --ids.`,
+    EXIT.notFound,
+  );
+}
+
+/** A credential in Recently deleted, for `keys restore`. */
+function requireDeleted(vault: VaultDoc, ref: CredentialRef) {
+  const found = findCredential(vault, ref, true);
+  if (found) return found;
+  const what = ref.id === undefined ? (ref.name ?? '') : `the id ${ref.id}`;
+  throw new CliError(
+    findCredential(vault, ref)
+      ? `${what} isn’t deleted.`
+      : `Nothing in Recently deleted matches ${what}.`,
     EXIT.notFound,
   );
 }
@@ -275,6 +301,16 @@ export function getValue(
   };
 }
 
+/** A credential's notes, for `keys get --notes`. Notes may hold secrets, so they count as secret. */
+export function getNotes(
+  vault: VaultDoc,
+  ref: CredentialRef,
+): { field: string; value: string; secret: true } {
+  const { current } = requireCredential(vault, ref);
+  if (!current.notes) throw new CliError(`${current.name} has no notes.`, EXIT.notFound);
+  return { field: 'notes', value: current.notes, secret: true };
+}
+
 /** The object id of an attached file: its exact name, else its name without case. */
 export function fileRef(
   vault: VaultDoc,
@@ -397,7 +433,7 @@ export function setValue(
   return { created: true, field };
 }
 
-function kindIdFor(vault: VaultDoc, typed: string): string {
+export function kindIdFor(vault: VaultDoc, typed: string): string {
   const result = resolveKind(typed, vault.customKinds);
   if (result.ok) return result.kind.id;
   throw new CliError(result.message, EXIT.usage);
@@ -423,7 +459,26 @@ export type Edit =
   /** `name` undefined clears the credential's own entry; `ENV_OFF` turns the export off. */
   | { type: 'env-name'; ref: CredentialRef; target: EnvTarget; name?: string }
   | { type: 'tag-rename'; tag: string; to: string }
-  | { type: 'tag-delete'; tag: string };
+  | { type: 'tag-delete'; tag: string }
+  /** `date` (an ISO time) undefined clears the expiry. */
+  | { type: 'expiry'; ref: CredentialRef; date?: string; source: ExpiresSource; never?: true }
+  | { type: 'unset'; ref: CredentialRef; field: string }
+  /** An empty `notes` removes them. */
+  | { type: 'notes'; ref: CredentialRef; notes: string }
+  /** `environment` undefined clears it. */
+  | { type: 'environment'; ref: CredentialRef; environment?: string }
+  /** `expiry` is the date read again from the files after the change, when the credential reads it. */
+  | { type: 'attach'; ref: CredentialRef; name: string; file: FileRef; expiry?: ExpiryUpdate }
+  | { type: 'detach'; ref: CredentialRef; file: string; expiry?: ExpiryUpdate }
+  | { type: 'file-rename'; ref: CredentialRef; file: string; to: string }
+  | { type: 'delete'; ref: CredentialRef }
+  | { type: 'restore'; ref: CredentialRef };
+
+/** An expiry read again from a credential: a date, or none when it says it never expires. */
+export interface ExpiryUpdate {
+  expiresAt?: string;
+  expiresSource?: ExpiresSource;
+}
 
 /** A field (by key or label) or an attached file, for `keys env-name`. */
 export type EnvTarget = { field: string } | { file: string };
@@ -646,7 +701,303 @@ export function applyEdit(draft: VaultDoc, edit: Edit): EditResult {
       return renameTag(draft, edit.tag, edit.to);
     case 'tag-delete':
       return removeTag(draft, edit.tag);
+    case 'expiry':
+      return setExpiry(draft, edit);
+    case 'unset':
+      return unsetField(draft, edit.ref, edit.field);
+    case 'notes':
+      return setNotes(draft, edit.ref, edit.notes);
+    case 'environment':
+      return setEnvironment(draft, edit.ref, edit.environment);
+    case 'attach':
+      return attachFile(draft, edit);
+    case 'detach':
+      return detachFile(draft, edit);
+    case 'file-rename':
+      return fileRename(draft, edit.ref, edit.file, edit.to);
+    case 'delete':
+      return setDeleted(draft, edit.ref, true);
+    case 'restore':
+      return setDeleted(draft, edit.ref, false);
     default:
       throw new CliError('Unknown change.', EXIT.usage);
   }
+}
+
+type Content = Omit<CredentialVersion, 'versionId' | 'parents' | 'createdAt'>;
+
+/** The current version's content, to change and append as a new version. */
+function contentOf(current: CredentialVersion): Content {
+  const { versionId: _id, parents: _parents, createdAt: _created, ...rest } = current;
+  return structuredClone(rest);
+}
+
+/** `content` with its expiry replaced by `update` (none when it's empty). */
+function withExpiry(content: Content, update: ExpiryUpdate): Content {
+  const { expiresAt: _at, expiresSource: _source, ...rest } = content;
+  return {
+    ...rest,
+    ...(update.expiresAt ? { expiresAt: update.expiresAt } : {}),
+    ...(update.expiresAt && update.expiresSource ? { expiresSource: update.expiresSource } : {}),
+  };
+}
+
+/** Whether the credential's expiry is read from itself (the editor's "Read from the credential"). */
+export function readsExpiry(current: CredentialVersion): boolean {
+  return Boolean(current.expiresAt && current.expiresSource && current.expiresSource !== 'manual');
+}
+
+function day(iso: string | undefined): string {
+  return iso ? iso.slice(0, 10) : '';
+}
+
+/** What a re-read expiry says, for the end of a message. */
+function expiryNote(before: CredentialVersion, update: ExpiryUpdate | undefined): string {
+  if (!update) return '';
+  if (!update.expiresAt) return ' It says it never expires now, so it has no expiry.';
+  if (update.expiresAt === before.expiresAt) return '';
+  return ` Expiry read again: ${day(update.expiresAt)}.`;
+}
+
+function setExpiry(draft: VaultDoc, edit: Extract<Edit, { type: 'expiry' }>): EditResult {
+  const found = requireCredential(draft, edit.ref);
+  const { current } = found;
+  const name = current.name;
+  if (edit.date === undefined) {
+    if (!current.expiresAt) {
+      return {
+        changed: false,
+        message: edit.never
+          ? `${name} says it never expires. It has no expiry.`
+          : `${name} has no expiry.`,
+      };
+    }
+    appendVersion(found.credential, withExpiry(contentOf(current), {}));
+    return {
+      changed: true,
+      message: edit.never
+        ? `${name} says it never expires. Cleared its expiry.`
+        : `Cleared ${name}’s expiry.`,
+    };
+  }
+  if (current.expiresAt === edit.date && current.expiresSource === edit.source) {
+    return { changed: false, message: `${name} already expires ${day(edit.date)}.` };
+  }
+  appendVersion(
+    found.credential,
+    withExpiry(contentOf(current), { expiresAt: edit.date, expiresSource: edit.source }),
+  );
+  const how = edit.source === 'manual' ? '' : ' (read from the credential)';
+  return { changed: true, message: `${name} expires ${day(edit.date)}${how}.` };
+}
+
+function unsetField(draft: VaultDoc, ref: CredentialRef, typed: string): EditResult {
+  const found = requireCredential(draft, ref);
+  const { current } = found;
+  const def = kindDef(current.kind, draft.customKinds);
+  const key = resolveField(def, Object.keys(current.fields), typed);
+  if (key === undefined) throw new CliError(`${current.name} has no ${typed}.`, EXIT.notFound);
+  const label = fieldLabel(def, key);
+  if (!(key in current.fields)) {
+    return { changed: false, message: `${current.name}’s ${label} is already empty.` };
+  }
+  const fields = { ...current.fields };
+  delete fields[key];
+  const missing = missingSecret(def, fields, current.files);
+  if (missing) {
+    throw new CliError(
+      `${current.name} needs its ${missing.label.toLowerCase()}. Set a new one with keys set instead.`,
+      EXIT.usage,
+    );
+  }
+  const env = { ...current.env };
+  // An any-field kind's field is its own env var; a fixed field keeps its env name for later.
+  if (def?.acceptsAnyField || !def) delete env[key];
+  appendVersion(found.credential, { ...contentOf(current), fields, env });
+  return { changed: true, message: `Cleared ${current.name}’s ${label}.` };
+}
+
+function setNotes(draft: VaultDoc, ref: CredentialRef, notes: string): EditResult {
+  const found = requireCredential(draft, ref);
+  const { current } = found;
+  if (current.notes === notes) {
+    return {
+      changed: false,
+      message: notes
+        ? `${current.name}’s notes are already that.`
+        : `${current.name} has no notes.`,
+    };
+  }
+  appendVersion(found.credential, { ...contentOf(current), notes });
+  return {
+    changed: true,
+    message: notes ? `Saved ${current.name}’s notes.` : `Removed ${current.name}’s notes.`,
+  };
+}
+
+function setEnvironment(
+  draft: VaultDoc,
+  ref: CredentialRef,
+  typed: string | undefined,
+): EditResult {
+  const found = requireCredential(draft, ref);
+  const { current } = found;
+  const environment = parseEnv(typed);
+  if (current.environment === environment) {
+    return {
+      changed: false,
+      message: environment
+        ? `${current.name} is already ${environment}.`
+        : `${current.name} has no environment.`,
+    };
+  }
+  const { environment: _old, ...rest } = contentOf(current);
+  appendVersion(found.credential, { ...rest, ...(environment ? { environment } : {}) });
+  return {
+    changed: true,
+    message: environment
+      ? `${current.name} is ${environment} now.`
+      : `Cleared ${current.name}’s environment.`,
+  };
+}
+
+/** Checks a kind keeps files, as the editor shows its Files group only for those. */
+function requireFilesKind(vault: VaultDoc, current: CredentialVersion): void {
+  const def = kindDef(current.kind, vault.customKinds);
+  if (def && !def.files) {
+    throw new CliError(`A ${def.label} doesn’t keep files.`, EXIT.usage);
+  }
+}
+
+/** The name an attached file is saved under, checked as the web checks it. Same name replaces. */
+export function attachName(vault: VaultDoc, ref: CredentialRef, typed: string): string {
+  const { current } = requireCredential(vault, ref);
+  requireFilesKind(vault, current);
+  const name = typed.trim();
+  const same = Object.keys(current.files).find(
+    (n) => n.toLocaleLowerCase() === name.toLocaleLowerCase(),
+  );
+  const error = fileNameError(name, current.files, same);
+  if (error) throw new CliError(error, EXIT.usage);
+  return same ?? name;
+}
+
+function attachFile(draft: VaultDoc, edit: Extract<Edit, { type: 'attach' }>): EditResult {
+  const found = requireCredential(draft, edit.ref);
+  const { current } = found;
+  const name = attachName(draft, edit.ref, edit.name);
+  const replacing = name in current.files;
+  let content: Content = { ...contentOf(current), files: { ...current.files, [name]: edit.file } };
+  if (edit.expiry) content = withExpiry(content, edit.expiry);
+  appendVersion(found.credential, content);
+  const verb = replacing ? `Replaced ${name} on` : `Attached ${name} to`;
+  return { changed: true, message: `${verb} ${current.name}.${expiryNote(current, edit.expiry)}` };
+}
+
+function detachFile(draft: VaultDoc, edit: Extract<Edit, { type: 'detach' }>): EditResult {
+  const found = requireCredential(draft, edit.ref);
+  const { current } = found;
+  const name = fileName(current, edit.file);
+  const next = removeFile(current, name);
+  const def = kindDef(current.kind, draft.customKinds);
+  const missing = missingSecret(def, current.fields, next.files);
+  if (missing) {
+    throw new CliError(
+      `${current.name} needs its ${missing.label.toLowerCase()} or a file. Attach the new file first, or set the ${missing.label.toLowerCase()}.`,
+      EXIT.usage,
+    );
+  }
+  let content: Content = { ...contentOf(current), ...next };
+  if (edit.expiry) content = withExpiry(content, edit.expiry);
+  appendVersion(found.credential, content);
+  return {
+    changed: true,
+    message: `Removed ${name} from ${current.name}.${expiryNote(current, edit.expiry)}`,
+  };
+}
+
+function fileRename(draft: VaultDoc, ref: CredentialRef, file: string, to: string): EditResult {
+  const found = requireCredential(draft, ref);
+  const { current } = found;
+  const name = fileName(current, file);
+  let next;
+  try {
+    next = renameFile(current, name, to);
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : 'Can’t rename it.', EXIT.usage);
+  }
+  if (next === current) return { changed: false, message: `It’s already called ${name}.` };
+  appendVersion(found.credential, { ...contentOf(current), ...next });
+  return { changed: true, message: `Renamed ${name} to ${to.trim()} on ${current.name}.` };
+}
+
+/** Moves a credential to Recently deleted, or back, as the web's More menu does. */
+function setDeleted(draft: VaultDoc, ref: CredentialRef, deleted: boolean): EditResult {
+  const found = deleted ? requireCredential(draft, ref) : requireDeleted(draft, ref);
+  const { current } = found;
+  appendVersion(found.credential, { ...contentOf(current), deleted });
+  return {
+    changed: true,
+    message: deleted
+      ? `Deleted ${current.name}. It’s in Recently deleted; keys restore brings it back.`
+      : `Restored ${current.name}.`,
+  };
+}
+
+/** What `keys new` saves: its first version, made by `newCredential`. */
+export interface NewCredential {
+  name: string;
+  kind: string;
+  /** Tag names; missing ones are made as `keys tag` makes them. */
+  tags: string[];
+  env?: string;
+}
+
+/** The new credential's name, checked free: no live credential has it in that environment. */
+export function checkNewName(vault: VaultDoc, name: string, env: string | undefined): string {
+  const trimmed = name.trim();
+  if (!trimmed) throw new CliError('Give it a name.', EXIT.usage);
+  const environment = parseEnv(env);
+  const taken = live(vault).find(
+    ({ current }) =>
+      current.name.trim().toLocaleLowerCase() === trimmed.toLocaleLowerCase() &&
+      current.environment === environment,
+  );
+  if (taken) {
+    throw new CliError(
+      `${taken.current.name} exists${environment ? ` in ${environment}` : ''}. Pick another name.`,
+      EXIT.usage,
+    );
+  }
+  return trimmed;
+}
+
+/**
+ * Adds a credential with `content` as its first version, tagged with `tags` by
+ * name (missing tags made as the web makes them). Run inside `Session.save`.
+ */
+export function addCredential(draft: VaultDoc, content: Content, tags: string[]): string[] {
+  const ids: string[] = [];
+  const created: string[] = [];
+  for (const typed of tags) {
+    if (!typed.trim()) throw new CliError('A tag name can’t be blank.', EXIT.usage);
+    let tag = findTagByName(typed, draft.tags);
+    if (!tag) {
+      tag = makeTag(typed, draft.tags);
+      draft.tags.push(tag);
+      created.push(tag.name);
+    }
+    if (!ids.includes(tag.id)) ids.push(tag.id);
+  }
+  checkNewName(draft, content.name, content.environment);
+  const credential: Credential = { id: newId(), versions: [] };
+  draft.credentials[credential.id] = credential;
+  appendVersion(credential, { ...content, tags: ids }, []);
+  return created;
+}
+
+/** A kind's label and fields, for `keys new` messages. */
+export function fieldLabels(vault: VaultDoc, kindId: string, keys: string[]): string[] {
+  const def = kindDef(kindId, vault.customKinds);
+  return keys.map((key) => fieldLabel(def, key));
 }

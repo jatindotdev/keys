@@ -125,6 +125,18 @@ $ keys run --tag Lantern --env production -- npm start
 
 `keys import <folder>` reads files, folders and `.env` files the way the web's Import does. It shows the plan, names only, then asks.
 
+What it does:
+
+- **Read:** `show`, `ls`, `search`, `tags`, `get` (a field, `--file`, `--notes`), `verify`, `env`, `run`.
+- **Add:** `import <folder>` (above). `new <name> --kind <kind> --from <file>` fills one credential's fields from a file and attaches it, like Import. `set` saves one value from stdin.
+- **Edit:** `rename`, `kind`, `unset`, `notes`, `expiry` (a date, `--clear`, `--read`), `environment`, `env-name`, `tag`, `untag`.
+- **Files:** `attach` (adds or replaces), `detach`, `file-rename`.
+- **Delete:** `delete` moves to Recently deleted, `restore` brings it back.
+- **Tags:** `tag-rename`, `tag-delete`.
+- **Other:** `gen`, `lock`, `status`, `config`, `login`, `logout`, `update`.
+
+Secrets come only from stdin or files, never from arguments.
+
 Inside Claude Code or Codex (or with `KEYS_AGENT=1`) it won't print secret values. It can still copy them, write them to a file or pass them to a command. That guards against mistakes, not a hostile agent: [its limits](docs/security-model.md#agent-mode-and-its-limits). Every command: `keys --help`.
 
 ## Updating

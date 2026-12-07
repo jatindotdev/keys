@@ -11,6 +11,7 @@ import {
   ViewIcon,
   ViewOffIcon,
   MagicWand01Icon,
+  PencilEdit01Icon,
 } from '@hugeicons/core-free-icons';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -18,6 +19,7 @@ import { toast } from 'sonner';
 
 import { ENV_OFF, envNames, FILE_ENV_PREFIX, isValidEnvName, parseDotenv } from '@/core/env';
 import type { ExpiryResult } from '@/core/expiry';
+import { missingSecret, removeFile, renameFile } from '@/core/files';
 import {
   changeKindFields,
   customKindDef,
@@ -61,6 +63,7 @@ import { KindGlyph } from '../kind-glyph';
 import { TagPicker } from '../tags/tag-picker';
 import { setUi, useUi, type UiState } from '../ui-state';
 import { useVault } from '../vault-hooks';
+import { FileNameInput } from './file-name-input';
 import { formatBytes, formatDate } from './format';
 import { PasswordGenerator } from './password-generator';
 
@@ -509,10 +512,8 @@ function validate(draft: Draft, def: KindDef | undefined, read: ReadState): Erro
     }
   }
   // A credential needs its secret: the kind's first secret field, unless a file holds it.
-  const main = acceptsAny(def) ? undefined : def?.fields.find((f) => f.secret);
-  if (main && !draft.fields[main.key]?.trim() && Object.keys(draft.files).length === 0) {
-    errors[`field:${main.key}`] = `Add the ${main.label.toLowerCase()}.`;
-  }
+  const main = missingSecret(def, draft.fields, draft.files);
+  if (main) errors[`field:${main.key}`] = `Add the ${main.label.toLowerCase()}.`;
   for (const [key, name] of Object.entries(draft.env)) {
     if (name.trim() && !isValidEnvName(name.trim()))
       errors[`env:${key}`] = 'Use letters, digits and underscores.';
@@ -1315,6 +1316,8 @@ function FilesField({
   const [busy, setBusy] = useState<string[]>([]);
   /** Files that couldn't be stored, named in the group rather than in a toast over the sheet. */
   const [failed, setFailed] = useState<string[]>([]);
+  /** The file whose name is being edited in place. */
+  const [renaming, setRenaming] = useState<string>();
   const files = Object.entries(draft.files);
 
   async function add(list: FileList | null) {
@@ -1362,18 +1365,31 @@ function FilesField({
           {files.map(([name, file]) => (
             <li key={name} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3">
               <Icon icon={File01Icon} size="large" className="text-secondary" />
-              <span className="value min-w-0 flex-1 truncate text-primary">{name}</span>
+              {renaming === name ? (
+                <FileNameInput
+                  name={name}
+                  files={draft.files}
+                  onRename={(next) => {
+                    setDraft((d) => ({ ...d, ...renameFile(d, name, next) }));
+                    setRenaming(undefined);
+                  }}
+                  onCancel={() => setRenaming(undefined)}
+                />
+              ) : (
+                <span className="value min-w-0 flex-1 truncate text-primary">{name}</span>
+              )}
               <span className="tabular text-caption text-secondary">{formatBytes(file.size)}</span>
+              {renaming !== name && (
+                <IconButton
+                  icon={PencilEdit01Icon}
+                  label={`Rename ${name}`}
+                  onClick={() => setRenaming(name)}
+                />
+              )}
               <IconButton
                 icon={Delete02Icon}
                 label={`Remove ${name}`}
-                onClick={() =>
-                  setDraft((d) => {
-                    const next = { ...d.files };
-                    delete next[name];
-                    return { ...d, files: next };
-                  })
-                }
+                onClick={() => setDraft((d) => ({ ...d, ...removeFile(d, name) }))}
               />
             </li>
           ))}

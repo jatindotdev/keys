@@ -22,15 +22,34 @@ export type AgentRequest =
   | { op: 'status' }
   | { op: 'list'; query?: string }
   | { op: 'show'; ref: CredentialRef }
-  | { op: 'get'; ref: CredentialRef; field?: string }
-  | { op: 'copy'; ref: CredentialRef; field?: string }
+  /** `notes`: the credential's notes in place of a field. */
+  | { op: 'get'; ref: CredentialRef; field?: string; notes?: true }
+  | { op: 'copy'; ref: CredentialRef; field?: string; notes?: true }
   | { op: 'file'; ref: CredentialRef; file: string }
   | { op: 'env'; tag: string; env?: string }
   | { op: 'tags' }
   | ({ op: 'set' } & SetRequest)
   | { op: 'edit'; edit: Edit }
   | ({ op: 'import' } & ImportRequest)
+  /** The agent reads `path` (absolute) itself, so a large file never crosses the socket. */
+  | { op: 'attach'; ref: CredentialRef; path: string; name: string }
+  | { op: 'detach'; ref: CredentialRef; file: string }
+  | { op: 'expiry-read'; ref: CredentialRef }
+  | ({ op: 'new' } & NewRequest)
   | { op: 'lock' };
+
+/**
+ * `keys new`: with `from` (an absolute path) the file is recognised as the web's
+ * Import does; else `value` is the kind's main secret, from stdin.
+ */
+export interface NewRequest {
+  name: string;
+  kind: string;
+  from?: string;
+  value?: string;
+  tags: string[];
+  env?: string;
+}
 
 /**
  * A request as the client sends it: stamped with the client's build (`runningBuild`). An
@@ -91,6 +110,10 @@ const OPS: ReadonlySet<string> = new Set([
   'set',
   'edit',
   'import',
+  'attach',
+  'detach',
+  'expiry-read',
+  'new',
   'lock',
 ]);
 
