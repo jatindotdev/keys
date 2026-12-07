@@ -22,6 +22,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 - `pnpm dev`: Vite with the Worker in workerd and a local R2 (`.dev.vars` sets `DEV_SKIP_ACCESS=1`: `echo DEV_SKIP_ACCESS=1 > .dev.vars`). The Worker honours it only when neither `ACCESS_AUD` nor `ACCESS_TEAM_DOMAIN` is set and the request's hostname is `localhost` or `127.0.0.1` (`skipsAccess` in `worker/access.ts`), so open the dev server by one of those, not a LAN IP or another name; otherwise it's ignored, Access is required, and the Worker logs one warning. `vite dev` drops `deploy.local.json`'s `vars` for this (`vite.config.ts`); the build keeps them. No `.dev.vars.example` or `.env.example` in the repo: Deploy to Cloudflare would ask for each name in them as a secret.
 - `pnpm check`: typecheck, oxlint (type-aware), oxfmt check, tests. Run before every commit.
 - `pnpm build`.
+- `pnpm ship`: check, build, both wrangler dry runs, the commits going live, a y/N question, then `wrangler deploy` (`scripts/ship.ts`, `docs/deploy.md`). Agents run `pnpm ship --yes` only when Jatin asked to deploy.
 
 ## CLI
 

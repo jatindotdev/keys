@@ -42,6 +42,17 @@ keys get "Keys deploy config (deploy.local.json)" text --out deploy.local.json
 ## Each release
 
 ```sh
+pnpm ship
+```
+
+- Stops without `deploy.local.json`, and prints only whether each of its values is present.
+- Lists the commits going live since the last deploy (from the gitignored `.deployed-commit`; without it, the last 10). Warns about uncommitted changes and unpushed commits.
+- Asks `Deploy to <domain>? (y/N)`. `pnpm ship --yes` skips the question; with no terminal and no `--yes` it stops.
+- After deploying, prints the version id and saves the commit to `.deployed-commit`.
+
+What it runs (`scripts/ship.ts`), stopping at the first failure:
+
+```sh
 pnpm check
 pnpm build
 npx wrangler deploy --dry-run            # bindings: the bucket and both Access vars
@@ -49,7 +60,7 @@ npx wrangler triggers deploy --dry-run   # your custom domain
 npx wrangler deploy
 ```
 
-- `pnpm build` without `deploy.local.json` builds the generic config: no route, no vars. Check the dry run before deploying.
+- `pnpm build` without `deploy.local.json` builds the generic config: no route, no vars. `pnpm ship` stops on that build.
 - `GET /api/version` reports the deployed commit and vault format. The CLI reads it before it saves, so deploy the app before installing a CLI that writes a newer format.
 
 ## Settings worth checking

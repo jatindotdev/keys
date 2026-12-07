@@ -18,7 +18,8 @@
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
-    "cf-typegen": "wrangler types --strict-vars=false --env-interface Env worker/worker-configuration.d.ts"
+    "cf-typegen": "wrangler types --strict-vars=false --env-interface Env worker/worker-configuration.d.ts",
+    "ship": "node scripts/ship.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

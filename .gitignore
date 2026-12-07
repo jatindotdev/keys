@@ -8,3 +8,6 @@ dist/
 
 # A deployment's own account, domain and Access values (docs/deploy.md).
 deploy.local.json
+
+# The commit last deployed by pnpm ship.
+.deployed-commit
