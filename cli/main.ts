@@ -91,8 +91,8 @@ const USAGE = `Usage: keys <command>
   config day-end HH:MM   When the day ends, 24-hour (default 04:00)
   login --url <url>      Set up this Mac for the Keys at <url> (--label)
   logout                 Remove this Mac's key and files. Asks first;
-                         --yes confirms without asking (needed by agents
-                         and scripts)
+                         --yes confirms without asking (for scripts).
+                         Agents can't log out
   update                 Install the newest build
   --version              The installed build's commit
 
@@ -162,16 +162,51 @@ export function commandHelp(name: string): string | undefined {
   return lines.length > 0 ? `Usage:\n${lines.join('\n')}\n` : undefined;
 }
 
+/** An unknown option or an extra word. `main` words it with the command's name. */
+class ArgsError extends CliError {
+  constructor(
+    readonly problem: 'option' | 'word',
+    readonly what: string,
+  ) {
+    super(problem === 'option' ? `Unknown option ${what}.` : `Unexpected ${what}.`, EXIT.usage);
+  }
+
+  for(command: string): string {
+    const help = `See keys ${command} --help.`;
+    return this.problem === 'option'
+      ? `Unknown option ${this.what}. ${help}`
+      : `keys ${command} doesn't take ${this.what}. ${help}`;
+  }
+}
+
+/** The first option in `args` that `options` doesn't name, as typed. */
+function unknownOption(args: string[], options: Options): string | undefined {
+  const { tokens } = parseArgs({
+    args,
+    options,
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  const known = new Set(Object.keys(options));
+  for (const token of tokens) {
+    if (token.kind === 'option' && !known.has(token.name)) return token.rawName;
+  }
+  return undefined;
+}
+
 /** Flags for one command. Extra words are an error when `positionals` is false. */
 function parse<T extends Options>(args: string[], options: T, positionals = true) {
   let parsed;
   try {
     parsed = parseArgs({ args, options, allowPositionals: true, strict: true });
   } catch (error) {
+    const unknown = unknownOption(args, options);
+    if (unknown !== undefined) throw new ArgsError('option', unknown);
     throw new CliError(error instanceof Error ? error.message : 'Bad arguments.', EXIT.usage);
   }
   if (!positionals && parsed.positionals.length > 0) {
-    throw new CliError(`Unexpected ${parsed.positionals.join(' ')}.`, EXIT.usage);
+    throw new ArgsError('word', parsed.positionals.join(' '));
   }
   return parsed;
 }
@@ -685,7 +720,7 @@ async function configCommand(ctx: Context, args: string[]) {
     ctx.out(describeLock(lockSettings(config)));
     return;
   }
-  if (extra.length > 0) throw new CliError(`Unexpected ${extra.join(' ')}.`, EXIT.usage);
+  if (extra.length > 0) throw new ArgsError('word', extra.join(' '));
   let next: LockSettings;
   if (setting === 'lock') {
     if (!isLockMode(value)) {
@@ -748,13 +783,16 @@ async function loginCommand(ctx: Context, args: string[]) {
 }
 
 /**
- * Asks before removing this Mac's setup. Without a terminal, and always in
- * agent mode, it needs `--yes` instead.
+ * Asks before removing this Mac's setup; without a terminal it needs `--yes`
+ * instead. Agent mode always refuses: only a person logs out.
  */
 async function logoutCommand(ctx: Context, args: string[]): Promise<number> {
   const { values } = parse(args, { yes: { type: 'boolean' } }, false);
+  if (ctx.agentMode) {
+    throw new CliError('Agents can’t log out. Run keys logout yourself in a terminal.', EXIT.usage);
+  }
   if (values.yes !== true) {
-    if (ctx.agentMode || !ctx.interactive()) {
+    if (!ctx.interactive()) {
       throw new CliError('keys logout removes this Mac’s setup. Add --yes to confirm.', EXIT.usage);
     }
     const answer = await ctx.prompter.ask('Remove this Mac’s Keys setup? [y/N] ');
@@ -873,6 +911,10 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
     }
   } catch (caught) {
     const error = explain(caught);
+    if (error instanceof ArgsError) {
+      ctx.warn(error.for(command ?? ''));
+      return error.code;
+    }
     if (error instanceof CliError) {
       ctx.warn(error.message);
       return error.code;

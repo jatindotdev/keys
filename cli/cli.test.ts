@@ -974,7 +974,10 @@ describe('removing the CLI', () => {
     for (const argv of runs) {
       const out = await run(w, ...argv);
       expect(out.code, argv.join(' ')).toBe(EXIT.usage);
-      expect(out.err, argv.join(' ')).toContain('--bogus');
+      expect(out.err, argv.join(' ')).toContain(
+        `Unknown option --bogus. See keys ${argv[0]} --help.`,
+      );
+      expect(out.err, argv.join(' ')).not.toContain("'--'");
     }
     expectUntouched(w, before, await snapshot(w.paths.home));
   });
@@ -1002,6 +1005,15 @@ describe('removing the CLI', () => {
     for (const argv of runs) {
       expect((await run(w, ...argv)).code, argv.join(' ')).toBe(EXIT.usage);
     }
+    expect((await run(w, 'status', 'now')).err).toContain(
+      "keys status doesn't take now. See keys status --help.",
+    );
+    expect((await run(w, 'run', '--tag', 'Splito', 'x', '--', 'echo')).err).toContain(
+      "keys run doesn't take x. See keys run --help.",
+    );
+    expect((await run(w, 'config', 'lock', 'day', 'x')).err).toContain(
+      "keys config doesn't take x. See keys config --help.",
+    );
     expectUntouched(w, before, await snapshot(w.paths.home));
   });
 
@@ -1014,20 +1026,14 @@ describe('removing the CLI', () => {
     expect(w.execs[0]?.command).toEqual(['sh', '-c', 'echo --help']);
   });
 
-  it('logout without --yes refuses without a terminal and in agent mode, and keeps the setup', async () => {
+  it('logout without --yes refuses without a terminal, and keeps the setup', async () => {
     const w = await loggedIn();
     const refused = await run(w, 'logout');
     expect(refused.code).toBe(EXIT.usage);
     expect(refused.err).toContain('keys logout removes this Mac’s setup. Add --yes to confirm.');
-    w.interactiveTerminal(true);
-    w.ctx.agentMode = true;
-    const agent = await run(w, 'logout');
-    expect(agent.code).toBe(EXIT.usage);
-    expect(agent.err).toContain('Add --yes to confirm.');
     for (const path of [w.paths.config, w.paths.access, w.paths.enclaveKey, w.paths.socket]) {
       await expect(stat(path)).resolves.toBeDefined();
     }
-    w.ctx.agentMode = false;
     expect((await run(w, 'status')).err).toContain('Unlocked until');
   });
 
@@ -1046,12 +1052,22 @@ describe('removing the CLI', () => {
     expect((await run(w, 'status')).code).toBe(EXIT.setup);
   });
 
-  it('logout --yes works in agent mode too', async () => {
+  it('agents can never log out, even with --yes or in a terminal, and the setup stays', async () => {
     const w = await loggedIn();
+    w.interactiveTerminal(true);
     w.ctx.agentMode = true;
-    const out = await run(w, 'logout', '--yes');
-    expect(out.code, out.err).toBe(EXIT.ok);
-    expect((await run(w, 'status')).code).toBe(EXIT.setup);
+    for (const argv of [['logout'], ['logout', '--yes']]) {
+      const out = await run(w, ...argv);
+      expect(out.code, argv.join(' ')).toBe(EXIT.usage);
+      expect(out.err, argv.join(' ')).toContain(
+        'Agents can’t log out. Run keys logout yourself in a terminal.',
+      );
+    }
+    for (const path of [w.paths.config, w.paths.access, w.paths.enclaveKey, w.paths.socket]) {
+      await expect(stat(path)).resolves.toBeDefined();
+    }
+    w.ctx.agentMode = false;
+    expect((await run(w, 'status')).err).toContain('Unlocked until');
   });
 
   it('the locked web counts passkeys only', async () => {
