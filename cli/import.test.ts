@@ -193,6 +193,9 @@ describe('keys import', () => {
       ].toSorted((a, b) => String(a[1]).localeCompare(String(b[1]))),
     );
     expect(fromCli).toEqual(await comparable(web.web));
+    // The Apple key's Key ID comes from its AuthKey_<id>.p8 name, as on the web.
+    const apple = fromCli.credentials.find((c) => c.kind === 'apple.p8');
+    expect(apple?.fields).toMatchObject({ key_id: 'ABCDE12345', purpose: 'app-store-connect' });
   });
 
   it('--dry-run prints the plan and saves nothing', async () => {

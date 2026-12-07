@@ -20,6 +20,8 @@ const ONE_LINE_TAIL = 8;
  * and hold the eye to peek (it hides again on release); a click toggles, for
  * keyboards. Multi-line values (keys, certificates) show as a block.
  */
+// @action credential.reveal
+// @action credential.copy
 export function SecretValue({
   value,
   label,

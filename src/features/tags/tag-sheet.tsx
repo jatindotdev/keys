@@ -44,6 +44,7 @@ export function TagSheet() {
 }
 
 /** Opens the delete confirmation for a tag, shared by the sheet and the settings list. */
+// @action tag.delete
 export function DeleteTagConfirm({
   tag,
   open,
@@ -90,6 +91,9 @@ export function DeleteTagConfirm({
   );
 }
 
+// @action tag.new
+// @action tag.rename
+// @action tag.appearance
 function TagForm({ open, onClose, tagId }: { open: boolean; onClose: () => void; tagId?: string }) {
   const vault = useVault();
   const { session } = useSession();

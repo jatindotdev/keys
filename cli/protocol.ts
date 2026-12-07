@@ -51,6 +51,8 @@ export interface NewRequest {
   value?: string;
   tags: string[];
   env?: string;
+  /** With `from`: what an Apple `.p8` key is for (an `ApplePurpose` id), as Import asks. */
+  applePurpose?: string;
 }
 
 /**

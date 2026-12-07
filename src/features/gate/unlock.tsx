@@ -49,6 +49,7 @@ function passkeyFailure(cause: unknown): string {
  * vault for it): the icon settles, the column fades, and the screen lets every click and key
  * through to the vault from the first frame.
  */
+// @action unlock
 export function Unlock({
   passkeys,
   hasRecovery,

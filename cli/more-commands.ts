@@ -79,18 +79,27 @@ const EMPTY_VIEW: Record<ListView, string> = {
 };
 
 /** `keys ls --expiring` and the other views: the web's rules and order, no values. */
-export async function listView(ctx: Context, view: ListView, ids: boolean, json: boolean) {
+export async function listView(
+  ctx: Context,
+  view: ListView,
+  ids: boolean,
+  json: boolean,
+  environment?: string,
+) {
   const result = await request(ctx, { op: 'view', view });
   if (result.op !== 'view') return;
+  const items = environment
+    ? result.items.filter((item) => item.environment === environment)
+    : result.items;
   if (json) {
-    ctx.out(`${JSON.stringify(result.items, null, 2)}\n`);
+    ctx.out(`${JSON.stringify(items, null, 2)}\n`);
     return;
   }
-  if (result.items.length === 0) {
-    ctx.say(EMPTY_VIEW[view]);
+  if (items.length === 0) {
+    ctx.say(environment ? `${EMPTY_VIEW[view].slice(0, -1)} in ${environment}.` : EMPTY_VIEW[view]);
     return;
   }
-  const lines = result.items.map((item) => [
+  const lines = items.map((item) => [
     ...(ids ? [item.id] : []),
     item.name,
     item.kind,

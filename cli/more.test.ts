@@ -183,6 +183,38 @@ describe('keys ls views', () => {
     const w = await loggedIn();
     expect((await run(w, 'ls', '--conflicts')).err).toContain('Nothing was edited in two places.');
   });
+
+  it('filters by environment with --env, like the web’s filter, in ls, search and the views', async () => {
+    const w = await loggedIn([
+      {
+        kind: 'token',
+        name: 'Staging Stripe',
+        environment: 'staging',
+        notes: '',
+        fields: { value: 'e' },
+        files: {},
+        expiresAt: new Date(Date.now() + 5 * DAY_MS).toISOString(),
+      },
+    ]);
+    const prod = await run(w, 'ls', '--env', 'prod');
+    expect(prod.code, prod.err).toBe(EXIT.ok);
+    expect(prod.out).toMatch(/^Stripe\s+API key or token\s+Splito\s+production/);
+    expect(prod.out).not.toContain('Database');
+    expect(prod.out).not.toContain('Staging');
+    noValues(prod.out + prod.err);
+
+    const json = JSON.parse((await run(w, 'ls', '--env', 'staging', '--json')).out);
+    expect(json.map((s: { name: string }) => s.name)).toEqual(['Staging Stripe']);
+    expect((await run(w, 'search', 'stripe', '--env', 'staging')).out).not.toMatch(/^Stripe\s/m);
+    expect((await run(w, 'ls', '--expiring', '--env', 'staging')).out).toContain('Staging Stripe');
+    expect((await run(w, 'ls', '--expiring', '--env', 'production')).err).toContain(
+      'Nothing expires soon in production.',
+    );
+    expect((await run(w, 'ls', '--env', 'test')).err).toContain('Nothing is set to test.');
+    const wrong = await run(w, 'ls', '--env', 'moon');
+    expect(wrong.code).toBe(EXIT.usage);
+    expect(wrong.err).toContain('isn’t an environment');
+  });
 });
 
 describe('keys history and revert', () => {

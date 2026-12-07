@@ -6,7 +6,13 @@ import {
   FILE_ENV_PREFIX,
   isValidEnvName,
 } from '@/core/env';
-import { fileNameError, missingSecret, removeFile, renameFile } from '@/core/files';
+import {
+  appleKeyIdFromFileName,
+  fileNameError,
+  missingSecret,
+  removeFile,
+  renameFile,
+} from '@/core/files';
 import { providerLabel } from '@/core/history';
 import {
   changeKindFields,
@@ -882,6 +888,9 @@ function requireFilesKind(vault: VaultDoc, current: CredentialVersion): void {
   }
 }
 
+/** The kind whose `key_id` field an `AuthKey_<id>.p8` name fills. */
+const APPLE_KEY_KIND = 'apple.p8';
+
 /** The name an attached file is saved under, checked as the web checks it. Same name replaces. */
 export function attachName(vault: VaultDoc, ref: CredentialRef, typed: string): string {
   const { current } = requireCredential(vault, ref);
@@ -901,10 +910,18 @@ function attachFile(draft: VaultDoc, edit: Extract<Edit, { type: 'attach' }>): E
   const name = attachName(draft, edit.ref, edit.name);
   const replacing = name in current.files;
   let content: Content = { ...contentOf(current), files: { ...current.files, [name]: edit.file } };
+  // As the web editor: an Apple key's empty Key ID comes from its AuthKey_<id>.p8 name.
+  const keyId = current.kind === APPLE_KEY_KIND ? appleKeyIdFromFileName(name) : undefined;
+  const fillKeyId = keyId !== undefined && !current.fields.key_id;
+  if (fillKeyId) content = { ...content, fields: { ...content.fields, key_id: keyId } };
   if (edit.expiry) content = withExpiry(content, edit.expiry);
   appendVersion(found.credential, content);
   const verb = replacing ? `Replaced ${name} on` : `Attached ${name} to`;
-  return { changed: true, message: `${verb} ${current.name}.${expiryNote(current, edit.expiry)}` };
+  const keyNote = fillKeyId ? ` Key ID ${keyId}, from the file name.` : '';
+  return {
+    changed: true,
+    message: `${verb} ${current.name}.${keyNote}${expiryNote(current, edit.expiry)}`,
+  };
 }
 
 function detachFile(draft: VaultDoc, edit: Extract<Edit, { type: 'detach' }>): EditResult {

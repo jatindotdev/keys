@@ -53,6 +53,7 @@ export function HistorySheet() {
   return <HistoryBody key={shown.count} id={shown.id} open={Boolean(history)} />;
 }
 
+// @action history.list
 function HistoryBody({ id, open }: { id: string; open: boolean }) {
   const vault = useVault();
   const { session } = useSession();
@@ -89,6 +90,8 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
    * Appends `content` as the newest version. Its parents are every head, so
    * restoring or keeping a version also settles an edit made in two places.
    */
+  // @action history.restore
+  // @action history.keep-one
   async function append(content: VersionContent, message: string) {
     try {
       await session.save((draft) => {
@@ -277,6 +280,7 @@ function Changes({
 }
 
 /** Two versions field by field, older on the left; rows that differ are marked. Secret values stay hidden until shown. */
+// @action history.compare
 function Compare({
   left,
   right,

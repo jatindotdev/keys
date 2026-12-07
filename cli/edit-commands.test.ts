@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { makeCertificate } from '@/core/expiry/test-fixtures';
+import { makeCertificate, privateKeyPem } from '@/core/expiry/test-fixtures';
 import { firstVersion } from '@/core/import/plan';
 import { currentVersion } from '@/core/merge';
 import type { CredentialVersion, VaultDoc } from '@/core/model';
@@ -196,6 +196,55 @@ describe('keys new', () => {
     });
     expect(version?.expiresAt?.slice(0, 10)).toBe(soon.toISOString().slice(0, 10));
   });
+
+  it('an Apple .p8 takes --apple-purpose, and its Key ID comes from an AuthKey_ name', async () => {
+    const w = await loggedIn();
+    const p8 = await makeCertificate('apple', new Date(Date.now() + 30 * DAY_MS));
+    const pem = await privateKeyPem(p8.keys);
+    const path = await local(w, 'AuthKey_ABCDE12345.p8', pem);
+
+    const asks = await run(w, 'new', 'ASC', '--kind', 'apple.p8', '--from', path);
+    expect(asks.code).toBe(EXIT.usage);
+    expect(asks.err).toContain('--apple-purpose app-store-connect');
+    const bad = await run(
+      w,
+      'new',
+      'ASC',
+      '--kind',
+      'apple.p8',
+      '--from',
+      path,
+      '--apple-purpose',
+      'x',
+    );
+    expect(bad.code).toBe(EXIT.usage);
+    expect(
+      (await run(w, 'new', 'ASC', '--kind', 'apple.p8', '--apple-purpose', 'push-notifications'))
+        .code,
+    ).toBe(EXIT.usage);
+
+    const made = await run(
+      w,
+      'new',
+      'ASC',
+      '--kind',
+      'apple.p8',
+      '--from',
+      path,
+      '--apple-purpose',
+      'app-store-connect',
+    );
+    expect(made.code, made.err).toBe(EXIT.ok);
+    expect(made.err).toContain('Key ID');
+    expect(made.out + made.err).not.toContain('PRIVATE KEY');
+    const { version } = await web(w, 'ASC');
+    expect(version).toMatchObject({
+      kind: 'apple.p8',
+      name: 'ASC',
+      fields: { key_id: 'ABCDE12345', purpose: 'app-store-connect' },
+    });
+    expect(Object.keys(version?.files ?? {})).toEqual(['AuthKey_ABCDE12345.p8']);
+  });
 });
 
 describe('files', () => {
@@ -258,6 +307,37 @@ describe('files', () => {
     expect(Object.keys(state.version?.files ?? {})).toEqual(['site.pem']);
     expect(state.version?.env).toEqual({});
     expect((await run(w, 'detach', 'Site', 'nope')).code).toBe(EXIT.notFound);
+  });
+
+  it('attaching an AuthKey_<id>.p8 fills an Apple key’s empty Key ID, as the editor does', async () => {
+    const w = await loggedIn();
+    const p8 = await makeCertificate('apple', new Date(Date.now() + 30 * DAY_MS));
+    const pem = await privateKeyPem(p8.keys);
+    const plain = await local(w, 'key.p8', pem);
+    const made = await run(
+      w,
+      'new',
+      'Push key',
+      '--kind',
+      'apple.p8',
+      '--from',
+      plain,
+      '--apple-purpose',
+      'push-notifications',
+    );
+    expect(made.code, made.err).toBe(EXIT.ok);
+    expect((await web(w, 'Push key')).version?.fields.key_id).toBeUndefined();
+
+    const named = await local(w, 'AuthKey_ZYXWV98765.p8', pem);
+    const attached = await run(w, 'attach', 'Push key', named);
+    expect(attached.code, attached.err).toBe(EXIT.ok);
+    expect(attached.err).toContain('Key ID ZYXWV98765, from the file name.');
+    expect((await web(w, 'Push key')).version?.fields.key_id).toBe('ZYXWV98765');
+
+    // A Key ID already set is kept.
+    const other = await local(w, 'AuthKey_AAAAA11111.p8', pem);
+    expect((await run(w, 'attach', 'Push key', other)).err).not.toContain('Key ID');
+    expect((await web(w, 'Push key')).version?.fields.key_id).toBe('ZYXWV98765');
   });
 
   it('refuses a kind without files, a missing path, and removing the only secret', async () => {

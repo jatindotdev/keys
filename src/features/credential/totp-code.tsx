@@ -14,6 +14,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
  * The current one-time code, with a ring that empties as it runs out. The ring
  * moves linearly, since it measures time.
  */
+// @action credential.totp
 export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfterSeconds: number }) {
   const totp = useMemo(() => parseTotp(seed), [seed]);
   const [now, setNow] = useState(() => Date.now());

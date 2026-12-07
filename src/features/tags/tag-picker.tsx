@@ -23,6 +23,7 @@ const CREATE_PREFIX = 'create:';
  * name no tag has offers "New tag: <name>", which `onCreate` turns into a pending tag the
  * caller saves with the rest of its form (`addPendingTags` in `src/core/tags.ts`).
  */
+// @action tag.new-while-assigning
 export function TagPicker({
   value,
   onChange,

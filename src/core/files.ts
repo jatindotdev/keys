@@ -32,6 +32,17 @@ export function fileNameError(
   return clash ? 'Another file has this name.' : undefined;
 }
 
+/** `AuthKey_<id>.p8`: Apple's download name carries the key's ten-character id. */
+const APPLE_KEY_FILE = /^AuthKey_([A-Z0-9]{10})\.p8$/;
+
+/**
+ * The Apple key id in a `.p8` file's name (`AuthKey_<id>.p8`), or undefined. The web
+ * editor and `keys attach` fill an empty Key ID with it.
+ */
+export function appleKeyIdFromFileName(name: string): string | undefined {
+  return APPLE_KEY_FILE.exec(name)?.[1];
+}
+
 /** The parts of a version a file rename touches. */
 export interface FilesAndEnv {
   files: Record<string, FileRef>;

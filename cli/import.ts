@@ -186,7 +186,10 @@ export function parseImportEnv(value: string | undefined): Environment | undefin
 }
 
 /** Answers what the CLI can answer without a secret: the Apple key's purpose. */
-async function answerKnown(c: Candidate, purpose: ApplePurpose | undefined): Promise<Candidate> {
+export async function answerKnown(
+  c: Candidate,
+  purpose: ApplePurpose | undefined,
+): Promise<Candidate> {
   const question = c.questions.find((q) => q.kind === 'apple-purpose');
   if (!question || !purpose) return c;
   return answerQuestion(c, question, purpose);

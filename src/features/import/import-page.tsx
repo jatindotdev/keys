@@ -153,6 +153,7 @@ export function ImportPage() {
   }
 
   /** Reads and recognises in folder-sized batches, yielding between them so the page stays responsive. */
+  // @action file.recognise
   async function read(listing: Listing) {
     const total = listing.files.length;
     stopReading.current = false;
@@ -181,6 +182,7 @@ export function ImportPage() {
     setStage({ kind: 'review' });
   }
 
+  // @action import.paste
   async function readPasted(text: string) {
     try {
       const candidates = await recognizeText(text);
@@ -198,6 +200,8 @@ export function ImportPage() {
   }
 
   /** Encrypts each chosen candidate's files, then adds every credential in one save. */
+  // @action credential.new-from-file
+  // @action import.files
   async function runImport() {
     const picked = chosen;
     if (picked.length === 0) return;
@@ -437,6 +441,7 @@ function Progress({
 }
 
 /** Sets the non-standard `webkitdirectory` attribute React doesn't type. */
+// @action import.folder
 function folderPicker(input: HTMLInputElement | null) {
   input?.setAttribute('webkitdirectory', '');
 }

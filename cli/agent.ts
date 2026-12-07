@@ -6,7 +6,7 @@ import { readExpiry, type ExpiryResult } from '@/core/expiry';
 import { firstVersion } from '@/core/import/plan';
 import { kind as kindDef, kindLabel } from '@/core/kinds';
 import type { CredentialVersion, FileRef, VaultDoc } from '@/core/model';
-import { recognizeFilesReport } from '@/core/recognize';
+import { APPLE_PURPOSES, recognizeFilesReport } from '@/core/recognize';
 import { FileTooLargeError, type Session } from '@/vault/session';
 import { OfflineError } from '@/vault/storage';
 
@@ -15,7 +15,7 @@ import { handleMore, isMoreRequest } from './agent-more';
 import type { Clipboard } from './clipboard';
 import { CliError, EXIT, type ExitCode } from './errors';
 import { FILE_MODE, remove } from './files';
-import { runImport } from './import';
+import { answerKnown, parseApplePurpose, runImport } from './import';
 import { dayEndAfter, type LockSettings } from './lock';
 import {
   type AgentRequest,
@@ -325,14 +325,21 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       const fileName = basename(request.from);
       // The web's Import: recognition fills the kind's fields and keeps the files it needs.
       const report = await recognizeFilesReport([{ name: fileName, bytes }]);
-      const candidate = report.candidates[0];
-      if (!candidate) {
+      const found = report.candidates[0];
+      if (!found) {
         const reason = report.skipped[0]?.reason ?? 'it doesn’t look like a credential';
         throw new CliError(`Keys didn’t take ${fileName}: ${reason}.`, EXIT.usage);
       }
+      const candidate = await answerKnown(found, parseApplePurpose(request.applePurpose));
       if (candidate.kind !== kindId) {
         throw new CliError(
           `${fileName} reads as a ${kindLabel(candidate.kind, v.customKinds)}, not a ${label}. Use --kind ${candidate.kind}.`,
+          EXIT.usage,
+        );
+      }
+      if (candidate.questions.some((q) => q.kind === 'apple-purpose')) {
+        throw new CliError(
+          `Say what ${fileName} is for with --apple-purpose ${APPLE_PURPOSES.map((p) => p.id).join(', ')}.`,
           EXIT.usage,
         );
       }

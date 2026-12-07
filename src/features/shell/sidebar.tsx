@@ -116,6 +116,11 @@ function Group({
 }
 
 /** The desktop sidebar: views, tags, and the vault's own actions. */
+// @action tag.list
+// @action find.expiring
+// @action find.rotation
+// @action find.conflicts
+// @action find.deleted
 export function Sidebar() {
   const vault = useVault();
   const { session } = useSession();

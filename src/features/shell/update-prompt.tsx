@@ -36,6 +36,7 @@ function activated(registration: ServiceWorkerRegistration | undefined) {
  * code: pages load from the network first, so after a normal reload it usually
  * runs the new version already.
  */
+// @action update
 export function UpdatePrompt() {
   const { snapshot } = useSession();
   const unlocked = snapshot.status.kind === 'unlocked';

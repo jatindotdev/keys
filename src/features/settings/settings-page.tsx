@@ -174,6 +174,9 @@ export function SettingsPage() {
   const vault = useVault();
   const { session } = useSession();
 
+  // @action settings.auto-lock
+  // @action settings.clipboard
+  // @action settings.expiry-warning
   function saveSetting<K extends keyof VaultSettings>(key: K, value: VaultSettings[K]) {
     session
       .save((draft) => {
@@ -248,6 +251,8 @@ export function SettingsPage() {
   );
 }
 
+// @action slots.list
+// @action recovery.when
 function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   const { session } = useSession();
   const passkeys = vault.slots.filter((s) => s.type === 'passkey');
@@ -258,6 +263,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   const onlyOne = passkeys.length <= 1;
   const arrived = useArrived([...passkeys, ...clis].map((s) => s.slotId));
 
+  // @action slots.remove
   async function remove(slotId: string, label: string) {
     try {
       await session.removeSlot(slotId);
@@ -338,6 +344,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
  * Names a new passkey, then hands over to the browser's passkey prompts. The
  * sheet stays open while they're up, so a cancelled prompt can be tried again.
  */
+// @action slots.add-passkey
 function AddPasskeySheet({
   open,
   onOpenChange,
@@ -404,6 +411,7 @@ function AddPasskeySheet({
   );
 }
 
+// @action settings.theme
 function AppearanceGroup() {
   const theme = useThemePreference();
   return (
@@ -432,6 +440,7 @@ function DataGroup({ vault }: { vault: VaultDoc }) {
     credentials.flatMap((c) => c.versions.flatMap((v) => Object.values(v.files).map((f) => f.id))),
   ).size;
 
+  // @action backup
   async function exportBackup() {
     setExporting(true);
     try {
@@ -542,6 +551,7 @@ function TagsGroup({ vault }: { vault: VaultDoc }) {
   );
 }
 
+// @action version
 function AboutGroup() {
   return (
     <Group title="About">

@@ -19,7 +19,7 @@ import { toast } from 'sonner';
 
 import { ENV_OFF, envNames, FILE_ENV_PREFIX, isValidEnvName, parseDotenv } from '@/core/env';
 import type { ExpiryResult } from '@/core/expiry';
-import { missingSecret, removeFile, renameFile } from '@/core/files';
+import { appleKeyIdFromFileName, missingSecret, removeFile, renameFile } from '@/core/files';
 import {
   changeKindFields,
   customKindDef,
@@ -93,9 +93,6 @@ interface FieldRow {
 }
 
 /** Everything the form edits, as the inputs hold it (strings, not parsed values). */
-/** `AuthKey_<id>.p8`: Apple's download name carries the key's ten-character id. */
-const APPLE_KEY_FILE = /^AuthKey_([A-Z0-9]{10})\.p8$/;
-
 interface Draft {
   kind: string;
   name: string;
@@ -132,6 +129,7 @@ function acceptsAny(def: KindDef | undefined): boolean {
   return !def || def.acceptsAnyField;
 }
 
+// @action credential.new
 function emptyDraft(kindId: string, def: KindDef | undefined): Draft {
   return {
     kind: kindId,
@@ -178,6 +176,8 @@ function draftFrom(v: CredentialVersion, def: KindDef | undefined): Draft {
 }
 
 /** The fields as they'll be saved: single-line values trimmed (pasted tokens carry stray spaces), empty ones dropped. */
+// @action credential.field.edit
+// @action credential.field.clear
 function savedFields(
   draft: Draft,
   def: KindDef | undefined,
@@ -208,6 +208,12 @@ function envKeys(draft: Draft, def: KindDef | undefined): { key: string; label: 
   ];
 }
 
+// @action credential.rename
+// @action credential.environment
+// @action credential.notes.write
+// @action credential.expiry.set
+// @action credential.rotation
+// @action tag.assign
 function buildVersion(
   draft: Draft,
   def: KindDef | undefined,
@@ -327,6 +333,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
     else closeEditor();
   }
 
+  // @action credential.kind
   function pickKind(kindId: string, byPointer: boolean) {
     const next = kindOf(kindId, custom);
     setFade(byPointer);
@@ -1036,6 +1043,7 @@ function PasswordField({
 }
 
 /** Free key and value rows, for `.env` bundles and kinds this build doesn't know. */
+// @action credential.rows
 function FieldRows({
   draft,
   setDraft,
@@ -1142,6 +1150,7 @@ interface ProviderOption {
  * names it (when the name is empty or still the last suggestion) and gives the
  * main value its env name through `envNames`.
  */
+// @action credential.provider
 function ProviderField({
   draft,
   setDraft,
@@ -1296,6 +1305,7 @@ function ProviderField({
 }
 
 /** Attached files: dropped or picked, encrypted and stored right away, so saving stays quick. */
+// @action file.remove
 function FilesField({
   draft,
   setDraft,
@@ -1321,6 +1331,9 @@ function FilesField({
     await Promise.all(Array.from(list ?? []).map((file) => addOne(file)));
   }
 
+  // @action file.attach
+  // @action file.replace
+  // @action file.apple-key-id
   async function addOne(file: File) {
     onUpload(1);
     setFailed((f) => f.filter((name) => name !== file.name));
@@ -1332,7 +1345,7 @@ function FilesField({
       const ref: FileRef = file.type
         ? { id, size: bytes.byteLength, type: file.type }
         : { id, size: bytes.byteLength };
-      const appleKeyId = APPLE_KEY_FILE.exec(file.name)?.[1];
+      const appleKeyId = appleKeyIdFromFileName(file.name);
       setDraft((d) => ({
         ...d,
         files: { ...d.files, [file.name]: ref },
@@ -1439,6 +1452,7 @@ function FilesField({
 const fileBytes = new Map<string, Uint8Array>();
 
 /** No expiry, a date by hand, or a date read from the credential itself. */
+// @action credential.expiry.read
 function ExpiryField({
   draft,
   update,
@@ -1580,6 +1594,8 @@ function contentKey(draft: Draft, nonce: number): string {
  * use anyway, worked out as if every field were filled, so it shows before the
  * value is typed.
  */
+// @action file.env-name
+// @action env-name.set
 function EnvField({
   draft,
   update,

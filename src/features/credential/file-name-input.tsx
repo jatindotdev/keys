@@ -9,6 +9,7 @@ import { TextInput } from '@/ui/field';
  * the field saves a valid name or cancels. Names follow `fileNameError`, the
  * rule `keys file-rename` uses too.
  */
+// @action file.rename
 export function FileNameInput({
   name,
   files,

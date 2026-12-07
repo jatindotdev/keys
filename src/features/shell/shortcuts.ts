@@ -28,6 +28,7 @@ export function useShortcuts() {
         setUi({ palette: !getUi().palette });
       } else if (mod && event.shiftKey && key === 'l') {
         event.preventDefault();
+        // @action lock
         session.lock();
       } else if (
         !mod &&

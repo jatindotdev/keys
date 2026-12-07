@@ -36,6 +36,9 @@ const STRENGTH_TONES: Record<StrengthLabel, string> = {
  * so what's shown always matches the options; "Use" hands it to the editor. Nothing here animates: the
  * slider moves with arrow keys, and keyboard changes stay instant.
  */
+// @action password.characters
+// @action password.passphrase
+// @action password.options
 export function PasswordGenerator({
   onUse,
 }: {

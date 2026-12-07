@@ -78,6 +78,9 @@ export function ListLayout() {
   );
 }
 
+// @action find.search
+// @action find.all
+// @action find.environment
 function CredentialList({ selectedId }: { selectedId: string | undefined }) {
   'use no memo'; // TanStack Virtual returns fresh functions each render; React Compiler must not cache them.
   const vault = useVault();
@@ -99,6 +102,8 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
   const title = tags.length > 0 ? tags.map((t) => t.name).join(' + ') : VIEW_TITLES[view];
 
   /** The `.env` for the tag filter (and environment), copied like any secret. */
+  // @action dotenv.tag
+  // @action dotenv.all
   function copyEnv() {
     const out = exportDotenvFor(vault, { tags: search.tags ?? [], environment: search.env });
     if (!out.text) {

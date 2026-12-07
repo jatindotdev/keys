@@ -88,6 +88,9 @@ function Row({
 }
 
 /** One credential: its values (hidden), files, env names, expiry, rotation and notes. */
+// @action credential.show
+// @action credential.notes.read
+// @action credential.copy-name
 export function CredentialDetail({ id }: { id: string }) {
   const vault = useVault();
   const { session, snapshot } = useSession();
@@ -134,6 +137,8 @@ export function CredentialDetail({ id }: { id: string }) {
   const changedAt = lastChanged(credential, (key) => secretKeys(v.kind, key));
   const rotateUrl = provCred?.rotateUrl ?? prov?.console;
 
+  // @action credential.delete
+  // @action credential.restore
   async function remove(deleted: boolean) {
     await session.save((draft) => {
       const target = draft.credentials[id];
@@ -145,6 +150,7 @@ export function CredentialDetail({ id }: { id: string }) {
     });
   }
 
+  // @action file.download
   async function downloadFile(name: string, fileId: string, type?: string) {
     try {
       const bytes = await session.readFile(fileId);
@@ -161,6 +167,7 @@ export function CredentialDetail({ id }: { id: string }) {
     }
   }
 
+  // @action dotenv.one
   function copyDotenv() {
     const entries = env
       .map(({ field, name }) => ({ key: name, value: v.fields[field] ?? '' }))
@@ -202,6 +209,7 @@ export function CredentialDetail({ id }: { id: string }) {
               env.length > 0
                 ? { label: 'Copy as .env', icon: Copy01Icon, onSelect: copyDotenv }
                 : null,
+              // @action credential.open-provider
               rotateUrl
                 ? {
                     label: `Open ${prov?.name ?? 'provider'}`,

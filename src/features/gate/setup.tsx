@@ -65,6 +65,7 @@ export function Setup() {
   const [deviceName, setDeviceName] = useState(guessDeviceName);
   const [error, setError] = useState<string>();
 
+  // @action setup
   async function create() {
     setError(undefined);
     setStep({ kind: 'working' });

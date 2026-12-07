@@ -105,7 +105,9 @@ const USAGE = `Usage: keys <command>
   ls                     List credentials, no values (--ids, --json)
                          --expiring, --rotation (due), --conflicts
                          (edited in two places) or --deleted: the web's views
+                         --env <e>: only that environment
   search <words>         Find by name, kind, tag (tag:x) or env, no values
+                         (--env <e>: only that environment)
   env --tag <t>          Print .env lines for a tag (--env to narrow, --out)
                          env <name> for one credential; env alone for all
   run --tag <t> -- <cmd> Run a command with those values as env vars
@@ -117,7 +119,9 @@ const USAGE = `Usage: keys <command>
                          --env <e>, --no-folder-tags, --apple-purpose <p>
   new <name> --kind <k>  Add a credential. --from <path> fills its fields
                          from the file and attaches it, as Import does;
-                         else the secret comes from stdin (--tag t, --env e)
+                         else the secret comes from stdin (--tag t, --env e).
+                         An Apple .p8 needs --apple-purpose <p>; its Key ID
+                         comes from an AuthKey_<id>.p8 name
   unset <name> <field>   Clear a field
   notes <name>           Save notes read from stdin (--clear removes them)
   expiry <name> <date>   Set the expiry, YYYY-MM-DD (--clear; --read reads
@@ -125,7 +129,8 @@ const USAGE = `Usage: keys <command>
   environment <name> <env>  production, staging, development or test
                          (--clear)
   attach <name> <path>   Attach a file, replacing one with the same name
-                         (--as <file> to name it). 25 MB at most
+                         (--as <file> to name it). 25 MB at most. An
+                         AuthKey_<id>.p8 fills an Apple key's empty Key ID
   detach <name> <file>   Remove an attached file
   file-rename <name> <file> <new>  Rename an attached file
   delete <name>          Move to Recently deleted. Asks first; --yes
@@ -241,20 +246,38 @@ function table(items: Summary[], withIds: boolean, now = Date.now()): string {
 async function list(ctx: Context, args: string[], query?: string) {
   const { values, positionals } = parse(
     args,
-    { ids: { type: 'boolean' }, json: { type: 'boolean' }, ...(query === '' ? VIEW_OPTIONS : {}) },
+    {
+      ids: { type: 'boolean' },
+      json: { type: 'boolean' },
+      env: { type: 'string' },
+      ...(query === '' ? VIEW_OPTIONS : {}),
+    },
     query === undefined,
   );
+  // The web's environment filter: only credentials set to that environment.
+  const environment = parseImportEnv(str(values.env));
   const view = chosenView(values);
   if (view !== undefined) {
-    await listView(ctx, view, values.ids === true, values.json === true);
+    await listView(ctx, view, values.ids === true, values.json === true, environment);
     return;
   }
   const q = query ?? positionals.join(' ');
   const result = await request(ctx, { op: 'list', query: q });
   if (result.op !== 'list') return;
-  if (values.json) ctx.out(`${JSON.stringify(result.items, null, 2)}\n`);
-  else if (result.items.length === 0) ctx.say(q ? `Nothing matches ${q}.` : 'The vault is empty.');
-  else ctx.out(table(result.items, values.ids === true));
+  const items = environment
+    ? result.items.filter((s) => s.environment === environment)
+    : result.items;
+  if (values.json) ctx.out(`${JSON.stringify(items, null, 2)}\n`);
+  else if (items.length === 0) ctx.say(emptyList(q, environment));
+  else ctx.out(table(items, values.ids === true));
+}
+
+function emptyList(query: string, environment: string | undefined): string {
+  if (query)
+    return environment
+      ? `Nothing in ${environment} matches ${query}.`
+      : `Nothing matches ${query}.`;
+  return environment ? `Nothing is set to ${environment}.` : 'The vault is empty.';
 }
 
 const KIB = 1024;
@@ -843,6 +866,7 @@ async function newCommand(ctx: Context, args: string[]) {
       from: { type: 'string' },
       tag: { type: 'string', multiple: true },
       env: { type: 'string' },
+      'apple-purpose': { type: 'string' },
     },
     true,
   );
@@ -851,11 +875,16 @@ async function newCommand(ctx: Context, args: string[]) {
   const kind = str(values.kind);
   if (!name?.trim() || kind === undefined) {
     throw new CliError(
-      'Usage: keys new <name> --kind <kind> [--from <path>] [--tag t]... [--env e]',
+      'Usage: keys new <name> --kind <kind> [--from <path> [--apple-purpose p]] [--tag t]... [--env e]',
       EXIT.usage,
     );
   }
   const fromPath = str(values.from);
+  const applePurpose = str(values['apple-purpose']);
+  parseApplePurpose(applePurpose);
+  if (applePurpose !== undefined && fromPath === undefined) {
+    throw new CliError('--apple-purpose goes with --from <path>.', EXIT.usage);
+  }
   const from = fromPath === undefined ? undefined : await localFile(fromPath);
   const value = from === undefined ? await ctx.readStdin() : undefined;
   await say(ctx, {
@@ -866,6 +895,7 @@ async function newCommand(ctx: Context, args: string[]) {
     ...(from === undefined ? {} : { from }),
     ...(value === undefined ? {} : { value }),
     ...(str(values.env) === undefined ? {} : { env: str(values.env) }),
+    ...(applePurpose === undefined ? {} : { applePurpose }),
   });
 }
 
