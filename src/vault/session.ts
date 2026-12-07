@@ -742,15 +742,22 @@ export class Session implements VaultSession {
   }
 
   async exportBackup(): Promise<Blob> {
-    const { storage } = this.options;
-    const objects = await storage.list('');
-    const entries = await Promise.all(
-      objects.map(async (object) => ({
-        name: object.key,
-        bytes: await storage.get(object.key),
-        modified: new Date(object.uploaded),
-      })),
-    );
-    return new Blob([tar(entries)], { type: 'application/x-tar' });
+    return new Blob([await backupTar(this.options.storage)], { type: 'application/x-tar' });
   }
+}
+
+/**
+ * The encrypted backup: every stored object as is, in one tar (Settings' Export and
+ * `keys backup`). Ciphertext only, so it needs no unlock.
+ */
+export async function backupTar(storage: ObjectStorage): Promise<Uint8Array<ArrayBuffer>> {
+  const objects = await storage.list('');
+  const entries = await Promise.all(
+    objects.map(async (object) => ({
+      name: object.key,
+      bytes: await storage.get(object.key),
+      modified: new Date(object.uploaded),
+    })),
+  );
+  return tar(entries);
 }

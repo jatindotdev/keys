@@ -7,6 +7,7 @@ import {
   isValidEnvName,
 } from '@/core/env';
 import { fileNameError, missingSecret, removeFile, renameFile } from '@/core/files';
+import { providerLabel } from '@/core/history';
 import {
   changeKindFields,
   DEFAULT_KIND,
@@ -28,6 +29,7 @@ import type {
   VaultDoc,
 } from '@/core/model';
 import { newId } from '@/core/model';
+import { rotateUrl } from '@/core/providers';
 import { rows, tagsOf } from '@/core/select';
 import { deleteTag, findTagByName, makeTag, tagCounts, tagNameError } from '@/core/tags';
 
@@ -157,6 +159,13 @@ function requireDeleted(vault: VaultDoc, ref: CredentialRef) {
   );
 }
 
+/** The provider's label and where to rotate it, as the web's detail shows them. */
+function providerInfo(v: CredentialVersion): { provider?: string; providerUrl?: string } {
+  const label = providerLabel(v);
+  const url = rotateUrl(v.provider, v.providerCredential);
+  return { ...(label ? { provider: label } : {}), ...(url ? { providerUrl: url } : {}) };
+}
+
 function fieldLabel(def: KindDef | undefined, key: string): string {
   return def?.fields.find((f) => f.key === key)?.label ?? key;
 }
@@ -205,6 +214,9 @@ export interface Detail {
   tags: string[];
   environment?: Environment;
   expiresAt?: string;
+  /** The provider and its credential ("Stripe secret key"), and where to rotate it. */
+  provider?: string;
+  providerUrl?: string;
   /** Characters in the notes; the notes themselves may hold secrets. */
   notesLength: number;
   /** The kind's fields in its order, then any others the credential has. */
@@ -256,6 +268,7 @@ export function describe(vault: VaultDoc, ref: CredentialRef): Detail {
     tags: tagsOf(current, vault.tags).map((t) => t.name),
     ...(current.environment ? { environment: current.environment } : {}),
     ...(current.expiresAt ? { expiresAt: current.expiresAt } : {}),
+    ...providerInfo(current),
     notesLength: current.notes.length,
     fields: keys.map((key) => ({
       key,

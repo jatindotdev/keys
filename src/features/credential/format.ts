@@ -1,3 +1,5 @@
+export { everyDays } from '@/core/history';
+
 /** Bytes in a kibibyte, for file sizes. */
 const KIB = 1024;
 
@@ -21,12 +23,6 @@ export function relativeDays(days: number): string {
   if (days === 1) return 'tomorrow';
   if (days === -1) return 'yesterday';
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
-}
-
-/** "every day", "every 90 days": a rotation interval. `start` capitalises it to open a line. */
-export function everyDays(days: number, start = false): string {
-  const every = start ? 'Every' : 'every';
-  return days === 1 ? `${every} day` : `${every} ${days} days`;
 }
 
 export function formatDateTime(iso: string): string {

@@ -99,3 +99,54 @@ export function addPendingTags(draft: VaultDoc, pending: readonly Tag[]): Map<st
   }
   return ids;
 }
+
+/**
+ * Every icon id a tag can pick, in the chooser's order: the ids of `TAG_ICON_GROUPS`
+ * (`src/features/tags/tag-icons.ts`, which holds the glyphs). A test keeps the two equal.
+ */
+export const TAG_ICON_IDS: readonly string[] = [
+  'folder',
+  'tag',
+  'star',
+  'flag',
+  'home',
+  'briefcase',
+  'rocket',
+  'test',
+  'app',
+  'store',
+  'game',
+  'mail',
+  'globe',
+  'browser',
+  'link',
+  'webhook',
+  'server',
+  'terminal',
+  'code',
+  'container',
+  'git',
+  'cloud',
+  'cloud-upload',
+  'cloud-server',
+  'database',
+  'chart',
+  'analytics',
+  'drive',
+  'money',
+  'card',
+  'wallet',
+  'cart',
+  'brain',
+  'sparkles',
+  'robot',
+  'chat',
+  'laptop',
+  'desktop',
+  'tablet',
+  'watch',
+  'key',
+  'lock',
+  'shield',
+  'fingerprint',
+];

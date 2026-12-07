@@ -127,13 +127,15 @@ $ keys run --tag Lantern --env production -- npm start
 
 What it does:
 
-- **Read:** `show`, `ls`, `search`, `tags`, `get` (a field, `--file`, `--notes`), `verify`, `env`, `run`.
+- **Read:** `show`, `ls`, `search`, `tags`, `get` (a field, `--file`, `--notes`), `verify`, `env` (a tag, one credential or all), `run`, `totp`.
+- **Views:** `ls --expiring`, `--rotation`, `--conflicts`, `--deleted`, as the web's sidebar.
+- **History:** `history` lists versions and what changed (names, no values). `revert` makes an old version the newest, and settles an edit made in two places.
 - **Add:** `import <folder>` (above). `new <name> --kind <kind> --from <file>` fills one credential's fields from a file and attaches it, like Import. `set` saves one value from stdin.
-- **Edit:** `rename`, `kind`, `unset`, `notes`, `expiry` (a date, `--clear`, `--read`), `environment`, `env-name`, `tag`, `untag`.
+- **Edit:** `rename`, `kind`, `unset`, `notes`, `expiry` (a date, `--clear`, `--read`), `environment`, `provider`, `rotate`, `env-name`, `tag`, `untag`.
 - **Files:** `attach` (adds or replaces), `detach`, `file-rename`.
 - **Delete:** `delete` moves to Recently deleted, `restore` brings it back.
-- **Tags:** `tag-rename`, `tag-delete`.
-- **Other:** `gen`, `lock`, `status`, `config`, `login`, `logout`, `update`.
+- **Tags:** `tag-new`, `tag-edit` (icon, colour), `tag-rename`, `tag-delete`.
+- **Other:** `gen` (every web generator option), `slots`, `backup` (the encrypted backup), `lock`, `status`, `config`, `login`, `logout`, `update`.
 
 Secrets come only from stdin or files, never from arguments.
 

@@ -1,10 +1,8 @@
 import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve as resolvePath } from 'node:path';
-import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { ENV_OFF, toDotenv } from '@/core/env';
-import { DEFAULT_PASSWORD_OPTIONS, generatePassword, type PasswordOptions } from '@/core/password';
 
 import { MAX_OBJECT_BYTES } from '../shared/objects';
 import { startAgent } from './agent';
@@ -21,10 +19,20 @@ import {
   request,
 } from './client';
 import { macClipboard } from './clipboard';
+import {
+  ArgsError,
+  columns,
+  type Context,
+  credentialRef,
+  parse,
+  REF_OPTIONS,
+  refName,
+  str,
+  writeOut,
+} from './command-kit';
 import { lockSettings, readAccess, readConfig, requireConfig, writeConfig } from './config';
 import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
-import { writePrivate } from './files';
 import {
   absolutePaths,
   type ImportRequest,
@@ -41,7 +49,22 @@ import {
   parseDayEnd,
   systemTimeZone,
 } from './lock';
-import { defaultLabel, type LoginContext, login, logout } from './login';
+import { defaultLabel, login, logout } from './login';
+import {
+  backupCommand,
+  chosenView,
+  genCommand,
+  historyCommand,
+  listView,
+  providerCommand,
+  revertCommand,
+  rotateCommand,
+  scopedEnv,
+  slotsCommand,
+  tagAppearance,
+  totpCommand,
+  VIEW_OPTIONS,
+} from './more-commands';
 import { paths } from './paths';
 import {
   bundleDir,
@@ -68,6 +91,8 @@ import type { CredentialRef, Detail, Edit, EnvInfo, Summary, TagInfo } from './v
  * can audit and tidy the vault without seeing a secret.
  */
 
+export type { Context } from './command-kit';
+
 const USAGE = `Usage: keys <command>
 
   show <name>            Kind, tags, fields set or empty, files, env names.
@@ -78,8 +103,11 @@ const USAGE = `Usage: keys <command>
   verify <name> <field> <path>  MATCH or DIFFERENT against a local file
                          (--file <f> in place of the field)
   ls                     List credentials, no values (--ids, --json)
+                         --expiring, --rotation (due), --conflicts
+                         (edited in two places) or --deleted: the web's views
   search <words>         Find by name, kind, tag (tag:x) or env, no values
   env --tag <t>          Print .env lines for a tag (--env to narrow, --out)
+                         env <name> for one credential; env alone for all
   run --tag <t> -- <cmd> Run a command with those values as env vars
   set <name> <field>     Save a value read from stdin (--kind for a new one)
   import <path>...       Import files, folders and .env files as the web
@@ -113,7 +141,24 @@ const USAGE = `Usage: keys <command>
   tags                   List tags with their counts (--json)
   tag-rename <old> <new> Rename a tag
   tag-delete <tag>       Delete a tag and take it off every credential
-  gen                    New password (--length n, --words n, --no-symbols)
+  tag-new <tag>          Make a tag (--icon i, --colour c)
+  tag-edit <tag>         Change a tag's --icon or --colour
+  history <name>         Versions, newest first: when and what changed.
+                         Field names only, no values (--json)
+  revert <name> <version>  Make a version from keys history the newest.
+                         Also keeps one of two edits made in two places
+  rotate <name> <days>   Remind to rotate every 30, 60, 90, 180 or 365
+                         days (--off)
+  provider <name> <p>    Set the provider: stripe, or stripe/secret-key
+                         when it has several (--clear)
+  totp <name>            The current one-time code (--copy)
+  slots                  What unlocks the vault: passkeys, Macs, the
+                         recovery key. No keys (--json)
+  backup --out <path>    The encrypted backup, as Settings' Export
+  gen                    New password (--length n, --no-letters,
+                         --no-digits, --no-symbols, --avoid-look-alikes)
+                         or passphrase (--words n, --separator s,
+                         --capitalize, --digit)
   lock                   Lock now
   status                 Locked or unlocked, and this Mac's setup
   config                 How long an unlock lasts on this Mac
@@ -138,32 +183,9 @@ Secrets only come from stdin or files, never from arguments.
 
 Agent mode (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, any CODEX_* or KEYS_AGENT=1
 in the environment): secret values, notes and files never print. get needs
---copy, --out or --sha256; env needs --out. Non-secret fields still print.
+--copy, --out or --sha256; env needs --out; totp needs --copy. Non-secret
+fields still print.
 `;
-
-export interface Context extends LoginContext {
-  /**
-   * A coding agent runs this (`isAgentEnv`): no secret value or file byte may
-   * be printed, only copied, written to a 0600 file, or hashed.
-   */
-  agentMode: boolean;
-  out: (text: string) => void;
-  /** Raw bytes to stdout: an attached file. */
-  outBytes: (bytes: Uint8Array) => void;
-  /** Whether stdout is a terminal, where file bytes are refused without --force. */
-  stdoutIsTTY: () => boolean;
-  /** The folder holding the running `keys.mjs` and its helper. */
-  bundleDir: string;
-  /** Runs `keys run`'s command; resolves with the exit code to pass on. */
-  exec: (command: string[], env: Record<string, string>) => Promise<number>;
-  /** Whether stdin and stderr are both terminals, so a question can be asked. */
-  interactive: () => boolean;
-  /** The clock and time zone `keys status` shows the lock time in. */
-  now: () => number;
-  timeZone: () => string;
-}
-
-type Options = NonNullable<ParseArgsConfig['options']>;
 
 /** Whether `--help` or `-h` comes before any `--` (after it, the words are `run`'s command). */
 function asksForHelp(args: string[]): boolean {
@@ -195,59 +217,6 @@ export function commandHelp(name: string): string | undefined {
   return lines.length > 0 ? `Usage:\n${lines.join('\n')}\n` : undefined;
 }
 
-/** An unknown option or an extra word. `main` words it with the command's name. */
-class ArgsError extends CliError {
-  constructor(
-    readonly problem: 'option' | 'word',
-    readonly what: string,
-  ) {
-    super(problem === 'option' ? `Unknown option ${what}.` : `Unexpected ${what}.`, EXIT.usage);
-  }
-
-  for(command: string): string {
-    const help = `See keys ${command} --help.`;
-    return this.problem === 'option'
-      ? `Unknown option ${this.what}. ${help}`
-      : `keys ${command} doesn't take ${this.what}. ${help}`;
-  }
-}
-
-/** The first option in `args` that `options` doesn't name, as typed. */
-function unknownOption(args: string[], options: Options): string | undefined {
-  const { tokens } = parseArgs({
-    args,
-    options,
-    allowPositionals: true,
-    strict: false,
-    tokens: true,
-  });
-  const known = new Set(Object.keys(options));
-  for (const token of tokens) {
-    if (token.kind === 'option' && !known.has(token.name)) return token.rawName;
-  }
-  return undefined;
-}
-
-/** Flags for one command. Extra words are an error when `positionals` is false. */
-function parse<T extends Options>(args: string[], options: T, positionals = true) {
-  let parsed;
-  try {
-    parsed = parseArgs({ args, options, allowPositionals: true, strict: true });
-  } catch (error) {
-    const unknown = unknownOption(args, options);
-    if (unknown !== undefined) throw new ArgsError('option', unknown);
-    throw new CliError(error instanceof Error ? error.message : 'Bad arguments.', EXIT.usage);
-  }
-  if (!positionals && parsed.positionals.length > 0) {
-    throw new ArgsError('word', parsed.positionals.join(' '));
-  }
-  return parsed;
-}
-
-function str(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
 function expiry(iso: string | undefined, now: number): string {
   if (!iso) return '';
   const day = iso.slice(0, 10);
@@ -272,49 +241,20 @@ function table(items: Summary[], withIds: boolean, now = Date.now()): string {
 async function list(ctx: Context, args: string[], query?: string) {
   const { values, positionals } = parse(
     args,
-    { ids: { type: 'boolean' }, json: { type: 'boolean' } },
+    { ids: { type: 'boolean' }, json: { type: 'boolean' }, ...(query === '' ? VIEW_OPTIONS : {}) },
     query === undefined,
   );
+  const view = chosenView(values);
+  if (view !== undefined) {
+    await listView(ctx, view, values.ids === true, values.json === true);
+    return;
+  }
   const q = query ?? positionals.join(' ');
   const result = await request(ctx, { op: 'list', query: q });
   if (result.op !== 'list') return;
   if (values.json) ctx.out(`${JSON.stringify(result.items, null, 2)}\n`);
   else if (result.items.length === 0) ctx.say(q ? `Nothing matches ${q}.` : 'The vault is empty.');
   else ctx.out(table(result.items, values.ids === true));
-}
-
-/** Flags every command that names a credential takes. */
-const REF_OPTIONS = { env: { type: 'string' }, id: { type: 'string' } } as const;
-
-/**
- * The credential a command names, and the words after it. With `--id`, the
- * first word isn't a name, so every word is left for the command.
- */
-function credentialRef(
-  values: { env?: unknown; id?: unknown },
-  positionals: string[],
-): { ref: CredentialRef; rest: string[] } | undefined {
-  const env = str(values.env);
-  const id = str(values.id);
-  if (id !== undefined) return { ref: { id, ...(env ? { env } : {}) }, rest: positionals };
-  const [name, ...rest] = positionals;
-  if (name === undefined) return undefined;
-  return { ref: { name, ...(env ? { env } : {}) }, rest };
-}
-
-/** Aligned columns, two spaces apart, no trailing spaces. */
-function columns(lines: string[][], indent = ''): string {
-  const widths = lines[0]?.map((_, i) => Math.max(...lines.map((l) => (l[i] ?? '').length))) ?? [];
-  return lines
-    .map(
-      (l) =>
-        indent +
-        l
-          .map((cell, i) => cell.padEnd(widths[i] ?? 0))
-          .join('  ')
-          .trimEnd(),
-    )
-    .join('\n');
 }
 
 const KIB = 1024;
@@ -343,6 +283,8 @@ function detailText(d: Detail, now = Date.now()): string {
     ['tags', d.tags.join(', ') || 'none'],
     ['environment', d.environment ?? 'none'],
     ['expiry', expiry(d.expiresAt, now) || 'none'],
+    ...(d.provider ? [['provider', d.provider]] : []),
+    ...(d.providerUrl ? [['rotate at', d.providerUrl]] : []),
     ['notes', d.notesLength > 0 ? `${d.notesLength} characters` : 'none'],
   ];
   const fields = d.fields.map((f) => [
@@ -393,22 +335,6 @@ function destination(values: Record<string, unknown>): Destination {
     throw new CliError('Pick one of --copy, --out and --sha256.', EXIT.usage);
   }
   return d;
-}
-
-/** Writes to a new 0600 file; replaces an existing one only with `force`. */
-async function writeOut(path: string, data: string | Uint8Array, force: boolean) {
-  try {
-    await writePrivate(path, data, { createOnly: !force });
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
-      throw new CliError(`${path} exists. Add --force to replace it.`, EXIT.usage);
-    }
-    throw error;
-  }
-}
-
-function refName(ref: CredentialRef): string {
-  return ref.id === undefined ? (ref.name ?? '') : `--id ${ref.id}`;
 }
 
 async function get(ctx: Context, args: string[]) {
@@ -637,22 +563,28 @@ async function envFor(ctx: Context, values: Record<string, unknown>) {
   return result.entries;
 }
 
+/** `keys env --tag t`, `keys env <name>` for one credential, or `keys env` for every one. */
 async function envCommand(ctx: Context, args: string[]) {
-  const { values } = parse(
-    args,
-    {
-      tag: { type: 'string' },
-      env: { type: 'string' },
-      out: { type: 'string' },
-      force: { type: 'boolean' },
-    },
-    false,
-  );
+  const { values, positionals } = parse(args, {
+    ...REF_OPTIONS,
+    tag: { type: 'string' },
+    out: { type: 'string' },
+    force: { type: 'boolean' },
+  });
+  const named = credentialRef(values, positionals);
+  if ((named?.rest.length ?? 0) > 0) throw new ArgsError('word', named?.rest.join(' ') ?? '');
+  if (named && values.tag !== undefined) {
+    throw new CliError('Use a name or --tag, not both.', EXIT.usage);
+  }
   const out = str(values.out);
   if (out === undefined && ctx.agentMode) {
     throw new CliError('Agents can’t print values. Use --out <path>.', EXIT.usage);
   }
-  const text = toDotenv(await envFor(ctx, values));
+  const entries =
+    values.tag === undefined
+      ? await scopedEnv(ctx, named?.ref, named ? undefined : str(values.env))
+      : await envFor(ctx, values);
+  const text = toDotenv(entries);
   if (out === undefined) {
     ctx.out(text);
     return;
@@ -969,32 +901,6 @@ async function restore(ctx: Context, args: string[]) {
   await edit(ctx, { type: 'restore', ref });
 }
 
-function wholeNumber(flag: string, value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const n = Number(value);
-  if (!Number.isInteger(n) || n <= 0) {
-    throw new CliError(`--${flag} takes a whole number.`, EXIT.usage);
-  }
-  return n;
-}
-
-function gen(ctx: Context, args: string[]) {
-  const { values } = parse(
-    args,
-    { length: { type: 'string' }, words: { type: 'string' }, 'no-symbols': { type: 'boolean' } },
-    false,
-  );
-  const words = wholeNumber('words', str(values.words));
-  const length = wholeNumber('length', str(values.length));
-  const options: PasswordOptions = {
-    ...DEFAULT_PASSWORD_OPTIONS,
-    ...(words === undefined ? {} : { mode: 'passphrase' as const, words }),
-    ...(length === undefined ? {} : { length }),
-    ...(values['no-symbols'] ? { symbols: false } : {}),
-  };
-  ctx.out(`${generatePassword(options)}\n`);
-}
-
 async function status(ctx: Context, args: string[]) {
   parse(args, {}, false);
   const config = await readConfig(ctx.paths);
@@ -1220,7 +1126,32 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         await restore(ctx, args);
         return EXIT.ok;
       case 'gen':
-        gen(ctx, args);
+        genCommand(ctx, args);
+        return EXIT.ok;
+      case 'tag-new':
+      case 'tag-edit':
+        await tagAppearance(ctx, command, args);
+        return EXIT.ok;
+      case 'history':
+        await historyCommand(ctx, args);
+        return EXIT.ok;
+      case 'revert':
+        await revertCommand(ctx, args);
+        return EXIT.ok;
+      case 'rotate':
+        await rotateCommand(ctx, args);
+        return EXIT.ok;
+      case 'provider':
+        await providerCommand(ctx, args);
+        return EXIT.ok;
+      case 'totp':
+        await totpCommand(ctx, args);
+        return EXIT.ok;
+      case 'slots':
+        await slotsCommand(ctx, args);
+        return EXIT.ok;
+      case 'backup':
+        await backupCommand(ctx, args);
         return EXIT.ok;
       case 'lock':
         await lock(ctx, args);

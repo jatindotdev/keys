@@ -46,6 +46,7 @@ import {
 } from '@/core/model';
 import { estimateStrength, type PasswordOptions, type StrengthLabel } from '@/core/password';
 import { credentialsWithShape, provider, providerCredential, lowerFirst } from '@/core/providers';
+import { DEFAULT_ROTATION_DAYS, ROTATION_DAYS } from '@/core/rotation';
 import { addPendingTags } from '@/core/tags';
 import { cn } from '@/lib/cn';
 import { MOD_KEY } from '@/lib/media';
@@ -66,10 +67,6 @@ import { useVault } from '../vault-hooks';
 import { FileNameInput } from './file-name-input';
 import { formatBytes, formatDate } from './format';
 import { PasswordGenerator } from './password-generator';
-
-/** The rotation reminder intervals offered, in days. */
-const ROTATION_DAYS = [30, 60, 90, 180, 365] as const;
-const DEFAULT_ROTATION_DAYS = 90;
 
 /** How long typing rests before Keys reads the expiry date again, so it doesn't parse on every key. */
 const EXPIRY_READ_DELAY_MS = 400;

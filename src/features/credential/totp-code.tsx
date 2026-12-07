@@ -1,6 +1,6 @@
-import { TOTP, URI } from 'otpauth';
 import { useEffect, useMemo, useState } from 'react';
 
+import { parseTotp } from '@/core/totp';
 import { copySecret } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
 import { CopyButton } from '@/ui/copy-button';
@@ -10,24 +10,12 @@ const MS_PER_SECOND = 1000;
 const RING_RADIUS = 8;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-function parse(seed: string): TOTP | undefined {
-  try {
-    if (seed.startsWith('otpauth://')) {
-      const parsed = URI.parse(seed);
-      return parsed instanceof TOTP ? parsed : undefined;
-    }
-    return new TOTP({ secret: seed.replace(/\s+/g, '') });
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * The current one-time code, with a ring that empties as it runs out. The ring
  * moves linearly, since it measures time.
  */
 export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfterSeconds: number }) {
-  const totp = useMemo(() => parse(seed), [seed]);
+  const totp = useMemo(() => parseTotp(seed), [seed]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), MS_PER_SECOND);

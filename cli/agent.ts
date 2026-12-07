@@ -11,6 +11,7 @@ import { FileTooLargeError, type Session } from '@/vault/session';
 import { OfflineError } from '@/vault/storage';
 
 import { MAX_OBJECT_BYTES } from '../shared/objects';
+import { handleMore, isMoreRequest } from './agent-more';
 import type { Clipboard } from './clipboard';
 import { CliError, EXIT, type ExitCode } from './errors';
 import { FILE_MODE, remove } from './files';
@@ -393,7 +394,27 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
     return { op: 'edit', changed: true, message: parts.join(' ') };
   }
 
+  /** Copies `value`, clears it after the vault's clipboard time, and stays up until then. */
+  async function copyValue(value: string, seconds: number): Promise<number> {
+    await clearClipboard();
+    await clipboard.write(value);
+    const timer = setTimeout(() => void clearClipboard(), seconds * 1000);
+    copied = { value, timer };
+    // Stay up until the clipboard is cleared, even past the idle limit.
+    deadline = Math.max(deadline, host.now() + seconds * 1000);
+    return seconds;
+  }
+
   async function handle(request: AgentRequest): Promise<AgentResult> {
+    if (isMoreRequest(request)) {
+      return handleMore(request, {
+        session,
+        vault,
+        now: () => host.now(),
+        copy: (value) => copyValue(value, vault().settings.clipboardClearSeconds),
+        ...(options.beforeSave ? { beforeSave: options.beforeSave } : {}),
+      });
+    }
     switch (request.op) {
       case 'status':
         return status();
@@ -426,13 +447,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         const { field, value } = request.notes
           ? getNotes(v, request.ref)
           : getValue(v, request.ref, request.field);
-        await clearClipboard();
-        await clipboard.write(value);
-        const seconds = v.settings.clipboardClearSeconds;
-        const timer = setTimeout(() => void clearClipboard(), seconds * 1000);
-        copied = { value, timer };
-        // Stay up until the clipboard is cleared, even past the idle limit.
-        deadline = Math.max(deadline, host.now() + seconds * 1000);
+        const seconds = await copyValue(value, v.settings.clipboardClearSeconds);
         return { op: 'copy', field, clearAfterSeconds: seconds };
       }
       case 'env': {

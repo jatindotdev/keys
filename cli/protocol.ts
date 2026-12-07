@@ -1,5 +1,6 @@
 import type { DotenvEntry } from '@/core/env';
 
+import { MORE_OPS, type MoreRequest, type MoreResult } from './agent-more';
 import type { ExitCode } from './errors';
 import type { ImportRequest, ImportResult } from './import';
 import type { LockMode } from './lock';
@@ -36,7 +37,8 @@ export type AgentRequest =
   | { op: 'detach'; ref: CredentialRef; file: string }
   | { op: 'expiry-read'; ref: CredentialRef }
   | ({ op: 'new' } & NewRequest)
-  | { op: 'lock' };
+  | { op: 'lock' }
+  | MoreRequest;
 
 /**
  * `keys new`: with `from` (an absolute path) the file is recognised as the web's
@@ -84,7 +86,8 @@ export type AgentResult =
   | { op: 'set'; created: boolean; field: string }
   | ({ op: 'edit' } & EditResult)
   | ({ op: 'import' } & ImportResult)
-  | { op: 'lock' };
+  | { op: 'lock' }
+  | MoreResult;
 
 export type AgentResponse =
   | { ok: true; result: AgentResult; syncError?: string }
@@ -115,6 +118,7 @@ const OPS: ReadonlySet<string> = new Set([
   'expiry-read',
   'new',
   'lock',
+  ...MORE_OPS,
 ]);
 
 /** A shape check: requests come only from the CLI itself, through the private socket. */

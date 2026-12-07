@@ -3,10 +3,21 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { ENV_OFF, FILE_ENV_PREFIX } from '@/core/env';
+import {
+  contentOf,
+  describeChanges,
+  everyDays,
+  newestFirst,
+  providerLabel,
+  restoreVersion,
+  same,
+  sameContent,
+  type VersionContent,
+  versionTitle,
+} from '@/core/history';
 import { kind, kindLabel, ENVIRONMENT_LABELS } from '@/core/kinds';
-import { appendVersion, currentVersion, heads } from '@/core/merge';
-import type { Credential, CredentialVersion, VaultDoc } from '@/core/model';
-import { lowerFirst, providerCredential, providerName } from '@/core/providers';
+import { currentVersion, heads } from '@/core/merge';
+import type { CredentialVersion, VaultDoc } from '@/core/model';
 import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { Checkbox } from '@/ui/checkbox';
@@ -19,43 +30,10 @@ import { useSession } from '@/vault/react';
 
 import { setUi, useUi } from '../ui-state';
 import { useSecretKeys, useVault } from '../vault-hooks';
-import { everyDays, formatBytes, formatDate, formatDateTime } from './format';
+import { formatBytes, formatDate, formatDateTime } from './format';
 
 /** How many versions can be compared at once: side by side. */
 const COMPARE_COUNT = 2;
-
-type VersionContent = Omit<CredentialVersion, 'versionId' | 'parents' | 'createdAt'>;
-
-/** A version's content without its identity, to append as a new version. */
-function contentOf(v: CredentialVersion): VersionContent {
-  const {
-    versionId: _versionId,
-    parents: _parents,
-    createdAt: _createdAt,
-    ...content
-  } = structuredClone(v);
-  return content;
-}
-
-function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-/** Whether two versions hold the same content, ignoring when and from what they were made. */
-function sameContent(a: CredentialVersion, b: CredentialVersion): boolean {
-  return same(
-    { ...contentOf(a), deleted: Boolean(a.deleted) },
-    { ...contentOf(b), deleted: Boolean(b.deleted) },
-  );
-}
-
-/** Newest first, ties broken by id so every device lists them alike. */
-function newestFirst(c: Credential): CredentialVersion[] {
-  return c.versions.toSorted(
-    (a, b) =>
-      Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.versionId < b.versionId ? 1 : -1),
-  );
-}
 
 function closeHistory() {
   setUi({ history: undefined });
@@ -116,11 +94,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
       await session.save((draft) => {
         const target = draft.credentials[id];
         if (!target) return;
-        appendVersion(
-          target,
-          content,
-          heads(target).map((v) => v.versionId),
-        );
+        restoreVersion(target, content);
       });
       setSelected([]);
       toast.success(message);
@@ -234,7 +208,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
                         onChange={(on) => toggle(v.versionId, on)}
                         label={`Compare version ${credential.versions.length - credential.versions.indexOf(v)} from ${formatDateTime(v.createdAt)}`}
                       />
-                      <span className="font-medium text-primary">{title(v, byId)}</span>
+                      <span className="font-medium text-primary">{versionTitle(v, byId)}</span>
                       {isCurrent && <Tag tone="accent">Current</Tag>}
                       {isTip && !isCurrent && <Tag tone="warning">Other edit</Tag>}
                       <span className="tabular ml-auto text-caption text-secondary">
@@ -275,103 +249,6 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
   );
 }
 
-function title(v: CredentialVersion, byId: Map<string, CredentialVersion>): string {
-  const parent = v.parents[0] ? byId.get(v.parents[0]) : undefined;
-  if (v.parents.length === 0) return 'Created';
-  if (v.parents.length > 1) return 'Kept one of two edits';
-  if (v.deleted && !parent?.deleted) return 'Deleted';
-  if (!v.deleted && parent?.deleted) return 'Restored';
-  return 'Edited';
-}
-
-/** What a version changed from the one it was made from, in words. Secret values never appear. */
-function describe(
-  prev: CredentialVersion | undefined,
-  v: CredentialVersion,
-  vault: VaultDoc,
-): string[] {
-  const custom = vault.customKinds;
-  const tagName = (id: string) => vault.tags.find((t) => t.id === id)?.name ?? 'a deleted tag';
-  const list = (ids: string[]) => ids.map(tagName).join(', ');
-  if (!prev) {
-    return [`${kindLabel(v.kind, custom)}${v.tags.length ? ` in ${list(v.tags)}` : ''}.`];
-  }
-  const out: string[] = [];
-  if (prev.name !== v.name) out.push(`Renamed from “${prev.name}” to “${v.name}”.`);
-  if (prev.kind !== v.kind) out.push(`Kind changed to ${kindLabel(v.kind, custom)}.`);
-  if (prev.provider !== v.provider || prev.providerCredential !== v.providerCredential) {
-    out.push(v.provider ? `Provider set to ${providerLabel(v)}.` : 'Provider removed.');
-  }
-  const tagged = v.tags.filter((id) => !prev.tags.includes(id));
-  const untagged = prev.tags.filter((id) => !v.tags.includes(id));
-  if (tagged.length > 0) out.push(`Added to ${list(tagged)}.`);
-  if (untagged.length > 0) out.push(`Removed from ${list(untagged)}.`);
-  if (prev.environment !== v.environment) {
-    out.push(
-      v.environment
-        ? `Environment set to ${ENVIRONMENT_LABELS[v.environment]}.`
-        : 'Environment removed.',
-    );
-  }
-  const def = kind(v.kind, custom);
-  const fieldLabel = (key: string) => def?.fields.find((f) => f.key === key)?.label ?? key;
-  const changed: string[] = [];
-  const added: string[] = [];
-  const removed: string[] = [];
-  for (const key of new Set([...Object.keys(prev.fields), ...Object.keys(v.fields)])) {
-    const before = prev.fields[key];
-    const after = v.fields[key];
-    if (before === after) continue;
-    if (!before) added.push(fieldLabel(key));
-    else if (!after) removed.push(fieldLabel(key));
-    else changed.push(fieldLabel(key));
-  }
-  if (changed.length) out.push(`Changed ${joinList(changed)}.`);
-  if (added.length) out.push(`Added ${joinList(added)}.`);
-  if (removed.length) out.push(`Removed ${joinList(removed)}.`);
-  for (const name of new Set([...Object.keys(prev.files), ...Object.keys(v.files)])) {
-    const before = prev.files[name];
-    const after = v.files[name];
-    if (before?.id === after?.id) continue;
-    out.push(
-      !before
-        ? `Added the file ${name}.`
-        : !after
-          ? `Removed the file ${name}.`
-          : `Replaced the file ${name}.`,
-    );
-  }
-  if (prev.expiresAt !== v.expiresAt) {
-    out.push(v.expiresAt ? `Expiry set to ${formatDate(v.expiresAt)}.` : 'Expiry removed.');
-  }
-  if (prev.rotateEveryDays !== v.rotateEveryDays) {
-    out.push(
-      v.rotateEveryDays
-        ? `Rotation reminder ${everyDays(v.rotateEveryDays)}.`
-        : 'Rotation reminder off.',
-    );
-  }
-  if (!same(prev.env, v.env)) out.push('Env names changed.');
-  if (prev.notes !== v.notes) out.push(v.notes ? 'Notes changed.' : 'Notes removed.');
-  return out;
-}
-
-/** `a`, `a and b`, `a, b and c`. */
-function joinList(items: readonly string[]): string {
-  if (items.length <= 1) return items[0] ?? '';
-  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-}
-
-function providerLabel(v: CredentialVersion): string {
-  if (!v.provider) return '';
-  const credential = v.providerCredential
-    ? providerCredential(v.provider, v.providerCredential)
-    : undefined;
-  return credential
-    ? `${providerName(v.provider)} ${lowerFirst(credential.label)}`
-    : providerName(v.provider);
-}
-
 function Changes({
   version,
   byId,
@@ -382,10 +259,10 @@ function Changes({
   vault: VaultDoc;
 }) {
   const prev = version.parents[0] ? byId.get(version.parents[0]) : undefined;
-  const lines = describe(prev, version, vault);
+  const lines = describeChanges(prev, version, vault, formatDate);
   // A delete or restore changes nothing else; its title already says what happened.
   if (lines.length === 0)
-    return title(version, byId) === 'Edited' ? (
+    return versionTitle(version, byId) === 'Edited' ? (
       <p className="text-callout text-secondary">No changes.</p>
     ) : null;
   return (
