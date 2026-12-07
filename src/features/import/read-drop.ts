@@ -1,3 +1,4 @@
+import { MAX_FILES, SKIPPED_FOLDERS } from '@/core/import/plan';
 import { MAX_FILE_BYTES, type DroppedFile, type Skipped } from '@/core/recognize';
 
 /**
@@ -6,21 +7,6 @@ import { MAX_FILE_BYTES, type DroppedFile, type Skipped } from '@/core/recognize
  * listed first (cheap) and their bytes read later, in batches, so a big folder
  * never freezes the page.
  */
-
-/** Folders that never hold credentials worth importing and can hold thousands of files. */
-const SKIPPED_FOLDERS = new Set([
-  '.git',
-  'node_modules',
-  '.DS_Store',
-  '__MACOSX',
-  '.next',
-  'dist',
-  'build',
-  'Pods',
-]);
-
-/** More files than this in one drop is almost surely the wrong folder; the rest are left out. */
-export const MAX_FILES = 5000;
 
 /** A file found but not read yet. */
 export interface PendingFile {
@@ -118,32 +104,6 @@ export function listPicked(files: FileList): Listing {
 /** Whether a drag carries files (and not text or a link from the page). */
 export function hasFiles(data: DataTransfer | null): boolean {
   return Boolean(data && Array.from(data.types).includes('Files'));
-}
-
-/**
- * Splits files into batches that keep each folder together, so siblings (a key
- * and its `.pub`, a certificate and its key) are recognised in the same pass.
- * A folder bigger than `size` becomes a batch of its own.
- */
-export function batchByFolder(files: PendingFile[], size: number): PendingFile[][] {
-  const folders = new Map<string, PendingFile[]>();
-  for (const f of files) {
-    const folder = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
-    const list = folders.get(folder) ?? [];
-    list.push(f);
-    folders.set(folder, list);
-  }
-  const batches: PendingFile[][] = [];
-  let current: PendingFile[] = [];
-  for (const group of folders.values()) {
-    if (current.length > 0 && current.length + group.length > size) {
-      batches.push(current);
-      current = [];
-    }
-    current.push(...group);
-  }
-  if (current.length > 0) batches.push(current);
-  return batches;
 }
 
 /** Reads a batch's bytes. */

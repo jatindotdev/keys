@@ -123,6 +123,8 @@ Stripe secret key's Token now goes in STRIPE_API_KEY.
 $ keys run --tag Lantern --env production -- npm start
 ```
 
+`keys import <folder>` reads files, folders and `.env` files the way the web's Import does. It shows the plan, names only, then asks.
+
 Inside Claude Code or Codex (or with `KEYS_AGENT=1`) it won't print secret values. It can still copy them, write them to a file or pass them to a command. That guards against mistakes, not a hostile agent: [its limits](docs/security-model.md#agent-mode-and-its-limits). Every command: `keys --help`.
 
 ## Updating

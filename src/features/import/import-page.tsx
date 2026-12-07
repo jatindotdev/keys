@@ -9,15 +9,34 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { appendVersion, currentVersion } from '@/core/merge';
-import { newId, type CredentialVersion, type FileRef, type Tag } from '@/core/model';
+import {
+  folderDefaults,
+  folderOf,
+  groupByFolder,
+  groupChoice,
+  NO_CHOICES,
+  rowChoice,
+  sameTags,
+  type FolderGroup,
+  type TagChoices,
+} from '@/core/import/folder-tags';
+import {
+  addImported,
+  BATCH_FILES,
+  batchByFolder,
+  clashes as nameClashes,
+  dedupeAgainst,
+  type PreparedImport,
+  tagsToCreate,
+  takenNames as takenNamesIn,
+} from '@/core/import/plan';
+import type { FileRef, Tag } from '@/core/model';
 import {
   recognizeFilesReport,
   recognizeText,
   type Candidate,
   type Skipped,
 } from '@/core/recognize';
-import { addPendingTags } from '@/core/tags';
 import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { Checkbox } from '@/ui/checkbox';
@@ -28,20 +47,6 @@ import { useSession } from '@/vault/react';
 import { TagPicker } from '../tags/tag-picker';
 import { useVault } from '../vault-hooks';
 import {
-  folderDefaults,
-  folderOf,
-  groupByFolder,
-  groupChoice,
-  isSuggested,
-  newTagsInUse,
-  NO_CHOICES,
-  rowChoice,
-  sameTags,
-  type FolderGroup,
-  type TagChoices,
-} from './folder-tags';
-import {
-  batchByFolder,
   hasFiles,
   listDrop,
   listPicked,
@@ -50,12 +55,6 @@ import {
   type Listing,
 } from './read-drop';
 import { ReviewRow, type ReviewItem } from './review-row';
-
-/**
- * Files recognised per pass. Small enough that a pass never blocks input for
- * long, large enough that a whole folder of siblings usually lands together.
- */
-const BATCH_FILES = 40;
 
 type Stage =
   | { kind: 'pick' }
@@ -70,21 +69,6 @@ function toItem(candidate: Candidate): ReviewItem {
   return { candidate, include: true, nameEdited: false, clashChoice: 'skip' };
 }
 
-/** Renames repeats among the new candidates and those already in review (" 2", " 3"). */
-function dedupeAgainst(existing: ReviewItem[], incoming: Candidate[]): Candidate[] {
-  const seen = new Map<string, number>();
-  for (const item of existing) {
-    const key = item.candidate.name.toLowerCase();
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-  }
-  return incoming.map((c) => {
-    const key = c.name.toLowerCase();
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    return n > 1 ? { ...c, name: `${c.name} ${n}` } : c;
-  });
-}
-
 /** Whether an item goes in when Import is pressed. */
 function willImport(item: ReviewItem, clash: boolean): boolean {
   return (
@@ -93,30 +77,6 @@ function willImport(item: ReviewItem, clash: boolean): boolean {
     item.candidate.name.trim() !== '' &&
     !(clash && item.clashChoice === 'skip')
   );
-}
-
-/** The new credential's first version, from a reviewed candidate and its stored files. */
-function firstVersion(
-  c: Candidate,
-  files: Record<string, FileRef>,
-  tags: string[],
-): Omit<CredentialVersion, 'versionId' | 'parents' | 'createdAt'> {
-  const v: Omit<CredentialVersion, 'versionId' | 'parents' | 'createdAt'> = {
-    kind: c.kind,
-    name: c.name.trim(),
-    tags,
-    notes: '',
-    fields: c.fields,
-    files,
-    env: c.env,
-    importedFrom: c.source,
-  };
-  if (c.provider) v.provider = c.provider;
-  if (c.providerCredential) v.providerCredential = c.providerCredential;
-  if (c.environment) v.environment = c.environment;
-  if (c.expiresAt) v.expiresAt = c.expiresAt;
-  if (c.expiresSource) v.expiresSource = c.expiresSource;
-  return v;
 }
 
 /**
@@ -157,22 +117,10 @@ export function ImportPage() {
    * Names already used by credentials with exactly the same tags (lowercased, keyed by
    * the sorted tag ids), for clash flags. A new tag has no credentials yet, so never clashes.
    */
-  const takenNames = useMemo(() => {
-    const byTags = new Map<string, Set<string>>();
-    for (const credential of Object.values(vault.credentials)) {
-      const v = currentVersion(credential);
-      if (v.deleted) continue;
-      const key = tagSetKey(v.tags);
-      const names = byTags.get(key) ?? new Set<string>();
-      names.add(v.name.trim().toLowerCase());
-      byTags.set(key, names);
-    }
-    return byTags;
-  }, [vault.credentials]);
+  const takenNames = useMemo(() => takenNamesIn(vault), [vault]);
 
   const clashes = (item: ReviewItem) =>
-    takenNames.get(tagSetKey(choiceOf(item)))?.has(item.candidate.name.trim().toLowerCase()) ??
-    false;
+    nameClashes(takenNames, item.candidate.name, choiceOf(item));
   const needAnswer = items.filter((i) => i.include && i.candidate.questions.length > 0).length;
   const chosen = items.filter((i) => willImport(i, clashes(i)));
   const allIncluded = items.length > 0 && items.every((i) => i.include);
@@ -194,7 +142,13 @@ export function ImportPage() {
   const accepting = stage.kind === 'pick' || stage.kind === 'review';
 
   function add(candidates: Candidate[], newSkips: Skipped[]) {
-    setItems((current) => [...current, ...dedupeAgainst(current, candidates).map(toItem)]);
+    setItems((current) => [
+      ...current,
+      ...dedupeAgainst(
+        current.map((i) => i.candidate.name),
+        candidates,
+      ).map(toItem),
+    ]);
     setSkipped((current) => [...current, ...newSkips]);
   }
 
@@ -248,15 +202,10 @@ export function ImportPage() {
     const picked = chosen;
     if (picked.length === 0) return;
     const pickedChoices = picked.map(choiceOf);
-    // Suggested tags get real ids now; typed ones already have them.
-    const creating = newTagsInUse(newTags, pickedChoices).map((t) => ({
-      from: t.id,
-      tag: { ...t, id: isSuggested(t.id) ? newId() : t.id },
-    }));
-    const realId = new Map(creating.map((c) => [c.from, c.tag.id]));
+    const toCreate = tagsToCreate(newTags, pickedChoices);
     setStage({ kind: 'importing', done: 0, total: picked.length });
     try {
-      const prepared: { candidate: Candidate; files: Record<string, FileRef> }[] = [];
+      const prepared: PreparedImport[] = [];
       for (const [index, item] of picked.entries()) {
         const files: Record<string, FileRef> = {};
         for (const [name, bytes] of Object.entries(item.candidate.files)) {
@@ -264,30 +213,13 @@ export function ImportPage() {
           // oxlint-disable-next-line no-await-in-loop
           files[name] = { id: await session.putFile(bytes), size: bytes.length };
         }
-        prepared.push({ candidate: item.candidate, files });
+        prepared.push({ candidate: item.candidate, files, tags: pickedChoices[index] ?? [] });
         setStage({ kind: 'importing', done: index + 1, total: picked.length });
       }
-      const resolved = pickedChoices.map((choice) => choice.map((id) => realId.get(id) ?? id));
       let created = 0;
       let saved: string[][] = [];
       await session.save((draft) => {
-        // On a conflict this runs again on the newer vault; a tag made there under the
-        // same name in the meantime is reused rather than doubled.
-        const before = draft.tags.length;
-        const ids = addPendingTags(
-          draft,
-          creating.map((c) => c.tag),
-        );
-        created = draft.tags.length - before;
-        const known = new Set(draft.tags.map((t) => t.id));
-        saved = resolved.map((choice) => [
-          ...new Set(choice.map((id) => ids.get(id) ?? id).filter((id) => known.has(id))),
-        ]);
-        for (const [index, { candidate, files }] of prepared.entries()) {
-          const credential = { id: newId(), versions: [] };
-          appendVersion(credential, firstVersion(candidate, files, saved[index] ?? []), []);
-          draft.credentials[credential.id] = credential;
-        }
+        ({ created, saved } = addImported(draft, prepared, toCreate));
       });
       // The tags every imported credential shares, for "Added to" and "Show them".
       const shared = (saved[0] ?? []).filter((id) => saved.every((choice) => choice.includes(id)));
@@ -923,9 +855,4 @@ function TagChoicePicker({
       )}
     </span>
   );
-}
-
-/** Tag ids in a stable order, as one key. */
-function tagSetKey(ids: readonly string[]): string {
-  return ids.toSorted().join('\n');
 }

@@ -24,6 +24,13 @@ import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
 import { writePrivate } from './files';
 import {
+  absolutePaths,
+  type ImportRequest,
+  parseApplePurpose,
+  parseImportEnv,
+  planText,
+} from './import';
+import {
   dayEndLabel,
   DEFAULT_LOCK,
   isLockMode,
@@ -72,6 +79,11 @@ const USAGE = `Usage: keys <command>
   env --tag <t>          Print .env lines for a tag (--env to narrow, --out)
   run --tag <t> -- <cmd> Run a command with those values as env vars
   set <name> <field>     Save a value read from stdin (--kind for a new one)
+  import <path>...       Import files, folders and .env files as the web
+                         does. Prints the plan (names, never values), then
+                         asks; --yes skips the question, --dry-run saves
+                         nothing. --tag <t> (repeatable) for every item,
+                         --env <e>, --no-folder-tags, --apple-purpose <p>
   rename <name> <new>    Rename a credential
   kind <name> <kind>     Change the kind, only if no field or file is lost
   env-name <name> <field> <VAR>  Set the env var a field goes in (--off
@@ -652,6 +664,76 @@ async function set(ctx: Context, args: string[]) {
   }
 }
 
+/**
+ * `keys import <path>...`: prints the plan, then asks in a terminal. Without one, or in
+ * agent mode, it needs `--yes` (or `--dry-run`), checked before anything is read.
+ */
+async function importCommand(ctx: Context, args: string[]): Promise<number> {
+  const { values, positionals } = parse(args, {
+    tag: { type: 'string', multiple: true },
+    env: { type: 'string' },
+    'no-folder-tags': { type: 'boolean' },
+    'apple-purpose': { type: 'string' },
+    'dry-run': { type: 'boolean' },
+    yes: { type: 'boolean' },
+  });
+  if (positionals.length === 0) {
+    throw new CliError('Usage: keys import <path>... [--tag t] [--dry-run] [--yes]', EXIT.usage);
+  }
+  const dryRun = values['dry-run'] === true;
+  const yes = values.yes === true;
+  if (dryRun && yes) throw new CliError('Pick one of --dry-run and --yes.', EXIT.usage);
+  const env = str(values.env);
+  const applePurpose = str(values['apple-purpose']);
+  parseImportEnv(env);
+  parseApplePurpose(applePurpose);
+  const tagNames = (values.tag ?? []).map((t) => t.trim());
+  if (tagNames.some((t) => t === '')) throw new CliError('--tag takes a tag name.', EXIT.usage);
+  const asks = !dryRun && !yes;
+  if (asks && (ctx.agentMode || !ctx.interactive())) {
+    throw new CliError(
+      'keys import saves to your vault. Add --yes to import, or --dry-run to see the plan.',
+      EXIT.usage,
+    );
+  }
+  const base: ImportRequest = {
+    paths: await absolutePaths(positionals),
+    tags: tagNames,
+    ...(env === undefined ? {} : { env }),
+    folderTags: values['no-folder-tags'] !== true,
+    ...(applePurpose === undefined ? {} : { applePurpose }),
+    dryRun: dryRun || asks,
+  };
+  const plan = await request(ctx, { op: 'import', ...base });
+  if (plan.op !== 'import') throw new CliError('Unexpected answer from the agent.');
+  ctx.out(planText(plan));
+  const count = plan.items.filter((i) => i.status === 'import').length;
+  if (dryRun) return EXIT.ok;
+  if (count === 0) {
+    ctx.say('Nothing to import.');
+    return EXIT.ok;
+  }
+  let result = plan;
+  if (asks) {
+    const credentials = count === 1 ? '1 credential' : `${count} credentials`;
+    const answer = await ctx.prompter.ask(`Import ${credentials}? [y/N] `);
+    if (!['y', 'yes'].includes(answer.trim().toLowerCase())) {
+      ctx.say('Imported nothing.');
+      return EXIT.locked;
+    }
+    const saved = await request(ctx, { op: 'import', ...base, dryRun: false });
+    if (saved.op !== 'import') throw new CliError('Unexpected answer from the agent.');
+    result = saved;
+  }
+  const made = result.newTags.length;
+  ctx.say(
+    `Imported ${result.imported === 1 ? '1 credential' : `${result.imported} credentials`}.${
+      made > 0 ? ` ${made === 1 ? '1 new tag' : `${made} new tags`}.` : ''
+    }`,
+  );
+  return EXIT.ok;
+}
+
 function wholeNumber(flag: string, value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const n = Number(value);
@@ -871,6 +953,8 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
       case 'set':
         await set(ctx, args);
         return EXIT.ok;
+      case 'import':
+        return await importCommand(ctx, args);
       case 'gen':
         gen(ctx, args);
         return EXIT.ok;

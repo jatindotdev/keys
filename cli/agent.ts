@@ -7,6 +7,7 @@ import { OfflineError } from '@/vault/storage';
 import type { Clipboard } from './clipboard';
 import { CliError, EXIT, type ExitCode } from './errors';
 import { FILE_MODE, remove } from './files';
+import { runImport } from './import';
 import { dayEndAfter, type LockSettings } from './lock';
 import {
   type AgentRequest,
@@ -225,6 +226,14 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         });
         if (!result) throw new CliError('Couldn’t save.');
         return { op: 'edit', ...result };
+      }
+      case 'import': {
+        await session.refresh();
+        const { op: _op, ...importRequest } = request;
+        return {
+          op: 'import',
+          ...(await runImport(session, vault, importRequest, options.beforeSave)),
+        };
       }
       case 'lock':
         return { op: 'lock' };

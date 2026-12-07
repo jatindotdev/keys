@@ -1,6 +1,7 @@
 import type { DotenvEntry } from '@/core/env';
 
 import type { ExitCode } from './errors';
+import type { ImportRequest, ImportResult } from './import';
 import type { LockMode } from './lock';
 import type {
   CredentialRef,
@@ -28,6 +29,7 @@ export type AgentRequest =
   | { op: 'tags' }
   | ({ op: 'set' } & SetRequest)
   | { op: 'edit'; edit: Edit }
+  | ({ op: 'import' } & ImportRequest)
   | { op: 'lock' };
 
 /**
@@ -62,6 +64,7 @@ export type AgentResult =
   | { op: 'tags'; tags: TagInfo[] }
   | { op: 'set'; created: boolean; field: string }
   | ({ op: 'edit' } & EditResult)
+  | ({ op: 'import' } & ImportResult)
   | { op: 'lock' };
 
 export type AgentResponse =
@@ -87,6 +90,7 @@ const OPS: ReadonlySet<string> = new Set([
   'tags',
   'set',
   'edit',
+  'import',
   'lock',
 ]);
 
