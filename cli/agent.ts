@@ -7,6 +7,7 @@ import { OfflineError } from '@/vault/storage';
 import type { Clipboard } from './clipboard';
 import { CliError, EXIT, type ExitCode } from './errors';
 import { FILE_MODE, remove } from './files';
+import { dayEndAfter, type LockSettings } from './lock';
 import {
   type AgentRequest,
   type AgentResponse,
@@ -29,14 +30,20 @@ import {
 
 /**
  * The session agent: after one unlock, a background process holds the vault
- * key (inside `Session`) in memory and answers requests on a unix socket. It
- * exits 10 minutes after the last request, on `keys lock`, or when the vault's
- * own auto-lock fires, whichever is first. Nothing decrypted is written to disk;
- * the ciphertext cache is.
+ * key (inside `Session`) in memory and answers requests on a unix socket. When
+ * it locks depends on the lock mode (`LockSettings`):
+ * - `day`: when the day ends (`dayEndAfter`, by the wall clock in the current
+ *   zone). Idle time never locks it; its `Session` must be made with `idleLock: false`.
+ * - `idle`: `AGENT_IDLE_MS` after the last request, or when the vault's own
+ *   auto-lock fires.
+ * Both also lock on `keys lock`. Nothing decrypted is written to disk; the
+ * ciphertext cache is.
  */
 
-/** How long the agent stays unlocked after its last request. */
+/** Idle mode: how long the agent stays unlocked after its last request. */
 export const AGENT_IDLE_MS = 10 * 60_000;
+/** How often the agent checks whether it should lock. */
+const TICK_MS = 1000;
 
 /** Keeps the socket's backlog of half-written requests from growing without bound. */
 const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -48,12 +55,14 @@ export interface AgentOptions {
   session: Session;
   host: NodeHost;
   clipboard: Clipboard;
+  lock: LockSettings;
   /**
    * Runs before every save and throws to stop it: the CLI checks that the deployed
    * app reads the vault format it writes (`checkAppReadsOurFormat`).
    */
   beforeSave?: () => Promise<void>;
   idleMs?: number;
+  tickMs?: number;
   /** Called once, after the agent has stopped and the clipboard is cleared. */
   onExit?: () => void;
 }
@@ -93,10 +102,20 @@ const staleResponse: AgentResponse = {
   stale: true,
 };
 
+const lockedResponse: AgentResponse = {
+  ok: false,
+  message: 'Keys locked. Run the command again to unlock.',
+  code: EXIT.locked,
+  locked: true,
+};
+
 export async function startAgent(options: AgentOptions): Promise<Agent> {
   const { socketPath, session, host, clipboard } = options;
   const idleMs = options.idleMs ?? AGENT_IDLE_MS;
-  let deadline = host.now() + idleMs;
+  const dayMode = options.lock.mode === 'day';
+  const unlockedAt = host.now();
+  /** Idle mode's deadline; each request pushes it out. */
+  let deadline = unlockedAt + idleMs;
   let stopping: Promise<void> | undefined;
   /** The value this agent put on the clipboard, until it clears it. */
   let copied: { value: string; timer: NodeJS.Timeout } | undefined;
@@ -114,14 +133,22 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
     }
   }
 
+  /** When the agent locks. Day mode works it out in the current zone on each call. */
+  const locksAt = () =>
+    dayMode ? dayEndAfter(unlockedAt, options.lock.dayEnd, host.timeZone()) : deadline;
+  const expired = () => host.now() >= locksAt();
+
   const status = (): AgentResult => {
     const snap = session.getSnapshot();
+    const at = locksAt();
     return {
       op: 'status',
       status: {
         version: snap.version,
         savedAt: snap.vault?.savedAt,
-        locksInMs: Math.max(0, deadline - host.now()),
+        locksInMs: Math.max(0, at - host.now()),
+        mode: options.lock.mode,
+        ...(dayMode ? { locksAt: at } : {}),
         ...(snap.sync.kind === 'error' || snap.sync.kind === 'offline'
           ? { syncError: snap.sync.kind === 'error' ? snap.sync.message : 'Offline.' }
           : {}),
@@ -216,6 +243,12 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         socket.end(`${JSON.stringify(staleResponse)}\n`);
         return;
       }
+      // A Mac that slept past the day end may get a request before the ticker runs.
+      if (dayMode && expired()) {
+        socket.end(`${JSON.stringify(lockedResponse)}\n`);
+        void stop();
+        return;
+      }
       request = parsed;
       host.touch();
       deadline = Math.max(deadline, host.now() + idleMs);
@@ -263,13 +296,13 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
     return stopping;
   }
 
-  // The vault's own auto-lock (its `autoLockMinutes`) ends the agent too.
+  // The session locking (in idle mode, the vault's own `autoLockMinutes`) ends the agent too.
   const unsubscribe = session.subscribe(() => {
     if (session.getSnapshot().status.kind !== 'unlocked') void stop();
   });
   const ticker = setInterval(() => {
-    if (host.now() >= deadline) void stop();
-  }, 1000);
+    if (expired()) void stop();
+  }, options.tickMs ?? TICK_MS);
   ticker.unref();
 
   if (await isListening(socketPath)) {

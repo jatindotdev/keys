@@ -24,7 +24,12 @@ const RP = 'localhost';
 const MINUTE = 60_000;
 let dbCount = 0;
 
-function device(storage: MemoryStorage, passkeys = new FakePasskeys(), cache?: CiphertextCache) {
+function device(
+  storage: MemoryStorage,
+  passkeys = new FakePasskeys(),
+  cache?: CiphertextCache,
+  idleLock?: boolean,
+) {
   const host = new FakeHost();
   const session = new Session({
     storage,
@@ -34,6 +39,7 @@ function device(storage: MemoryStorage, passkeys = new FakePasskeys(), cache?: C
     rpId: RP,
     host,
     recoveryLogN: TEST_SCRYPT_LOG_N,
+    idleLock,
   });
   return { session, host, passkeys };
 }
@@ -357,6 +363,17 @@ describe('refresh and auto-lock', () => {
     host.advance(IDLE_CHECK_INTERVAL_MS * 2);
     expect(session.getSnapshot().status.kind).toBe('locked');
     expect(session.getSnapshot().vault).toBeUndefined();
+  });
+
+  it('never locks for idle time with idleLock off', async () => {
+    const storage = new MemoryStorage();
+    const { session, host } = device(storage, undefined, undefined, false);
+    await session.start();
+    await session.setup('MacBook');
+    host.advance(10 * 60 * MINUTE);
+    host.sleep(10 * 60 * MINUTE);
+    host.focus();
+    expect(session.getSnapshot().status.kind).toBe('unlocked');
   });
 
   it('locks as soon as a tab hidden past the limit comes back', async () => {

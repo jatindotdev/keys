@@ -1,5 +1,6 @@
 import { CliError, EXIT } from './errors';
 import { readJson, writePrivate } from './files';
+import { DEFAULT_LOCK, isLockMode, type LockMode, type LockSettings, parseDayEnd } from './lock';
 import type { Paths } from './paths';
 
 /** What `keys login` set up on this Mac. */
@@ -9,6 +10,15 @@ export interface Config {
   slotId: string;
   /** Its name in Settings, e.g. "CLI on studio-mac". */
   label: string;
+  /** When an unlock ends (`keys config lock`); unset means `DEFAULT_LOCK.mode`. */
+  lock?: LockMode;
+  /** When the day ends in day mode, `HH:MM` (`keys config day-end`). */
+  dayEnd?: string;
+}
+
+/** This Mac's lock settings, with the defaults filled in. */
+export function lockSettings(config: Config): LockSettings {
+  return { mode: config.lock ?? DEFAULT_LOCK.mode, dayEnd: config.dayEnd ?? DEFAULT_LOCK.dayEnd };
 }
 
 /** The Cloudflare Access service token the CLI sends with every request. */
@@ -30,7 +40,15 @@ export async function readConfig(p: Paths): Promise<Config | undefined> {
     typeof value.slotId === 'string' &&
     typeof value.label === 'string'
   ) {
-    return { url: value.url, slotId: value.slotId, label: value.label };
+    const dayEnd = typeof value.dayEnd === 'string' ? parseDayEnd(value.dayEnd) : undefined;
+    return {
+      url: value.url,
+      slotId: value.slotId,
+      label: value.label,
+      // A setting that doesn't read falls back to its default.
+      ...(isLockMode(value.lock) ? { lock: value.lock } : {}),
+      ...(dayEnd ? { dayEnd } : {}),
+    };
   }
   throw new CliError(`${p.config} is damaged. Run keys logout, then keys login.`, EXIT.setup);
 }

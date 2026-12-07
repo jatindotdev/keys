@@ -1,6 +1,7 @@
 import type { DotenvEntry } from '@/core/env';
 
 import type { ExitCode } from './errors';
+import type { LockMode } from './lock';
 import type {
   CredentialRef,
   Detail,
@@ -39,8 +40,11 @@ export type StampedRequest = AgentRequest & { build?: string };
 export interface AgentStatus {
   version?: number;
   savedAt?: string;
-  /** Milliseconds until the agent locks, unless used again. */
+  /** Milliseconds until the agent locks (in idle mode, unless used again). */
   locksInMs: number;
+  mode?: LockMode;
+  /** Day mode: when the agent locks, epoch milliseconds. */
+  locksAt?: number;
   /** Reads come from the cached copy: the server couldn't be reached or refused. */
   syncError?: string;
 }
@@ -62,7 +66,15 @@ export type AgentResult =
 
 export type AgentResponse =
   | { ok: true; result: AgentResult; syncError?: string }
-  | { ok: false; message: string; code: ExitCode; stale?: true };
+  | {
+      ok: false;
+      message: string;
+      code: ExitCode;
+      /** The agent is from another build and did nothing. */
+      stale?: true;
+      /** The day ended before this request (the Mac slept past it): the agent is locking. */
+      locked?: true;
+    };
 
 const OPS: ReadonlySet<string> = new Set([
   'status',

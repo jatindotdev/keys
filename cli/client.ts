@@ -170,16 +170,21 @@ export async function unlock(ctx: ClientContext): Promise<void> {
  */
 export async function lockAgent(socketPath: string): Promise<boolean> {
   if (!(await ask(socketPath, { op: 'lock' }))) return false;
+  await socketGone(socketPath);
+  return true;
+}
+
+/** Waits up to `LOCK_WAIT_MS` for a locking agent to remove its socket. */
+async function socketGone(socketPath: string): Promise<void> {
   const deadline = Date.now() + LOCK_WAIT_MS;
   while (Date.now() < deadline) {
     try {
       await stat(socketPath);
     } catch {
-      return true;
+      return;
     }
     await sleep(LOCK_POLL_MS);
   }
-  return true;
 }
 
 /** An agent from another build: it refused the request, or doesn't know the op (an older one). */
@@ -190,7 +195,8 @@ function isStale(response: AgentResponse): boolean {
 /**
  * Sends a request, unlocking first when no agent is running. An agent from
  * another build (left running by `keys update`) does nothing with it: it is
- * locked, and the request is sent once more after a new unlock.
+ * locked, and the request is sent once more after a new unlock. So is a
+ * request that reached an agent whose day had already ended.
  */
 export async function request(ctx: ClientContext, req: AgentRequest): Promise<AgentResult> {
   const stamped: StampedRequest = { ...req, build: ctx.build };
@@ -198,6 +204,9 @@ export async function request(ctx: ClientContext, req: AgentRequest): Promise<Ag
   if (response && isStale(response)) {
     await lockAgent(ctx.paths.socket);
     ctx.warn('Keys was running an older build. Locked it, so this unlocks the new one.');
+    response = undefined;
+  } else if (response && !response.ok && response.locked) {
+    await socketGone(ctx.paths.socket);
     response = undefined;
   }
   if (!response) {

@@ -11,7 +11,8 @@ import { VERSION_PATH } from '../../shared/version';
 import { type Agent, startAgent } from '../agent';
 import { checkAppReadsOurFormat } from '../app-version';
 import type { Clipboard } from '../clipboard';
-import { readAccess, requireConfig } from '../config';
+import { lockSettings, readAccess, requireConfig } from '../config';
+import { systemTimeZone } from '../lock';
 import type { Context } from '../main';
 import { paths } from '../paths';
 import { remoteFetch, remoteStorage } from '../remote';
@@ -90,7 +91,30 @@ async function workerApp(): Promise<WorkerApp> {
 
 let dbCount = 0;
 
-export async function world({ idleMs }: { idleMs?: number } = {}) {
+/** A clock tests can set: unset fields follow the real clock and zone. */
+export interface TestClock {
+  time?: number;
+  zone?: string;
+}
+
+/** The agent's host on the test clock. */
+class TestHost extends NodeHost {
+  constructor(private readonly clock: TestClock) {
+    super();
+  }
+  override now() {
+    return this.clock.time ?? Date.now();
+  }
+  override timeZone() {
+    return this.clock.zone ?? systemTimeZone();
+  }
+}
+
+/** How often test agents check whether to lock, so tests needn't wait a second. */
+const TEST_TICK_MS = 10;
+
+export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: number } = {}) {
+  const clock: TestClock = {};
   const { store, bucket } = memoryBucket();
   const app = await workerApp();
   const bindings = {
@@ -159,11 +183,13 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     fetcher,
     launch: async (identity) => {
       const config = await requireConfig(p);
-      const host = new NodeHost();
+      const host = new TestHost(clock);
+      const lock = lockSettings(config);
       const session = cliSession(
         remoteStorage(config.url, await readAccess(p), fetcher),
         p.cache,
         host,
+        { idleLock: lock.mode === 'idle' },
       );
       await session.unlockWithSlot(() => Promise.resolve(identity));
       const access = await readAccess(p);
@@ -174,6 +200,8 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
           session,
           host,
           clipboard,
+          lock,
+          tickMs: tickMs ?? TEST_TICK_MS,
           beforeSave: () => checkAppReadsOurFormat(remoteFetch(config.url, access, fetcher)),
           idleMs,
         }),
@@ -202,6 +230,8 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
       execs.push({ command, env });
       return Promise.resolve(0);
     },
+    now: () => clock.time ?? Date.now(),
+    timeZone: () => clock.zone ?? systemTimeZone(),
   };
 
   return {
@@ -211,6 +241,7 @@ export async function world({ idleMs }: { idleMs?: number } = {}) {
     paths: p,
     enclave,
     clipboard,
+    clock,
     clientIds,
     hosts,
     execs,

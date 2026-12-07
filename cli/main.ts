@@ -19,10 +19,19 @@ import {
   request,
 } from './client';
 import { macClipboard } from './clipboard';
-import { readAccess, readConfig, requireConfig } from './config';
+import { lockSettings, readAccess, readConfig, requireConfig, writeConfig } from './config';
 import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
 import { writePrivate } from './files';
+import {
+  dayEndLabel,
+  DEFAULT_LOCK,
+  isLockMode,
+  type LockSettings,
+  lockTimeLabel,
+  parseDayEnd,
+  systemTimeZone,
+} from './lock';
 import { defaultLabel, type LoginContext, login, logout } from './login';
 import { paths } from './paths';
 import {
@@ -76,6 +85,10 @@ const USAGE = `Usage: keys <command>
   gen                    New password (--length n, --words n, --no-symbols)
   lock                   Lock now
   status                 Locked or unlocked, and this Mac's setup
+  config                 How long an unlock lasts on this Mac
+  config lock day|idle   day: unlocked until the day ends (the default).
+                         idle: locks after 10 minutes without use
+  config day-end HH:MM   When the day ends, 24-hour (default 04:00)
   login --url <url>      Set up this Mac for the Keys at <url> (--label)
   logout                 Remove this Mac's key and files
   update                 Install the newest build
@@ -105,6 +118,9 @@ export interface Context extends LoginContext {
   bundleDir: string;
   /** Runs `keys run`'s command; resolves with the exit code to pass on. */
   exec: (command: string[], env: Record<string, string>) => Promise<number>;
+  /** The clock and time zone `keys status` shows the lock time in. */
+  now: () => number;
+  timeZone: () => string;
 }
 
 type Options = NonNullable<ParseArgsConfig['options']>;
@@ -600,11 +616,62 @@ async function status(ctx: Context) {
     return EXIT.ok;
   }
   const s = response.result.status;
-  const minutes = Math.max(1, Math.ceil(s.locksInMs / 60_000));
+  const until =
+    s.locksAt === undefined
+      ? `Unlocked. Locks in ${Math.max(1, Math.ceil(s.locksInMs / MINUTE_MS))} min.`
+      : `Unlocked until ${lockTimeLabel(s.locksAt, ctx.now(), ctx.timeZone())}.`;
   const saved = s.savedAt ? `, saved ${s.savedAt.slice(0, 10)}` : '';
-  ctx.say(`Unlocked. Locks in ${minutes} min. Vault version ${s.version ?? '?'}${saved}. ${where}`);
+  ctx.say(`${until} Vault version ${s.version ?? '?'}${saved}. ${where}`);
   if (s.syncError) ctx.warn(`Can’t reach Keys right now. ${s.syncError}`);
   return EXIT.ok;
+}
+
+const MINUTE_MS = 60_000;
+const CONFIG_USAGE = 'Use keys config lock day|idle, or keys config day-end 04:00.';
+
+function describeLock(settings: LockSettings): string {
+  const dayEnd = dayEndLabel(settings.dayEnd);
+  return settings.mode === 'day'
+    ? `Lock: day. Stays unlocked until the day ends at ${dayEnd}.\n`
+    : `Lock: idle. Locks after 10 minutes without use.\nDay ends at ${dayEnd} (used in day mode).\n`;
+}
+
+/** `keys config`: shows or changes this Mac's lock settings. A change locks a running agent. */
+async function configCommand(ctx: Context, args: string[]) {
+  const config = await requireConfig(ctx.paths);
+  const [setting, value, ...extra] = args;
+  if (setting === undefined) {
+    ctx.out(describeLock(lockSettings(config)));
+    return;
+  }
+  if (extra.length > 0) throw new CliError(`Unexpected ${extra.join(' ')}.`, EXIT.usage);
+  let next: LockSettings;
+  if (setting === 'lock') {
+    if (!isLockMode(value)) {
+      throw new CliError(
+        'keys config lock takes day or idle. Example: keys config lock day',
+        EXIT.usage,
+      );
+    }
+    next = { ...lockSettings(config), mode: value };
+  } else if (setting === 'day-end') {
+    const dayEnd = value === undefined ? undefined : parseDayEnd(value);
+    if (!dayEnd) {
+      throw new CliError(
+        `keys config day-end takes a 24-hour time. Example: keys config day-end ${DEFAULT_LOCK.dayEnd}`,
+        EXIT.usage,
+      );
+    }
+    next = { ...lockSettings(config), dayEnd };
+  } else {
+    throw new CliError(`Unknown setting ${setting}. ${CONFIG_USAGE}`, EXIT.usage);
+  }
+  const current = lockSettings(config);
+  if (next.mode !== current.mode || next.dayEnd !== current.dayEnd) {
+    await writeConfig(ctx.paths, { ...config, lock: next.mode, dayEnd: next.dayEnd });
+    if (await lockAgent(ctx.paths.socket)) ctx.say('Locked so the new setting applies.');
+  }
+  ctx.out(describeLock(next));
 }
 
 async function lock(ctx: Context) {
@@ -632,7 +699,9 @@ async function loginCommand(ctx: Context, args: string[]) {
   if (!URL.canParse(url)) throw new CliError(`${url} isn’t a URL.`, EXIT.usage);
   const label = str(values.label)?.trim() || defaultLabel();
   await login(ctx, url, label);
-  ctx.say(`Set up. This Mac shows as ${label} in Settings. Keys stays unlocked for 10 minutes.`);
+  ctx.say(
+    `Set up. This Mac shows as ${label} in Settings. Keys stays unlocked until ${dayEndLabel(DEFAULT_LOCK.dayEnd)}.`,
+  );
 }
 
 async function logoutCommand(ctx: Context) {
@@ -706,6 +775,9 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         return EXIT.ok;
       case 'status':
         return await status(ctx);
+      case 'config':
+        await configCommand(ctx, args);
+        return EXIT.ok;
       case 'login':
         await loginCommand(ctx, args);
         return EXIT.ok;
@@ -772,7 +844,10 @@ async function agentProcess(): Promise<void> {
     const config = await requireConfig(p);
     const access = await readAccess(p);
     const host = new NodeHost();
-    const session = cliSession(remoteStorage(config.url, access), p.cache, host);
+    const settings = lockSettings(config);
+    const session = cliSession(remoteStorage(config.url, access), p.cache, host, {
+      idleLock: settings.mode === 'idle',
+    });
     await session.unlockWithSlot(() => Promise.resolve(identity));
     await startAgent({
       socketPath: p.socket,
@@ -780,6 +855,7 @@ async function agentProcess(): Promise<void> {
       session,
       host,
       clipboard: macClipboard,
+      lock: settings,
       beforeSave: () => checkAppReadsOurFormat(remoteFetch(config.url, access)),
       onExit: () => process.exit(EXIT.ok),
     });
@@ -832,6 +908,8 @@ export function nodeContext(script: string, build: string): Context {
     stdoutIsTTY: () => process.stdout.isTTY,
     bundleDir: bundleDir(import.meta.url),
     exec: execCommand,
+    now: () => Date.now(),
+    timeZone: () => systemTimeZone(),
   };
 }
 

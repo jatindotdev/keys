@@ -99,8 +99,13 @@ It never sees a credential's name, value, notes or a file's contents.
 ## The CLI
 
 - **Unlocking:** one Touch ID prompt opens this Mac's slot (`cli/client.ts`). A background agent then holds the vault key in memory and answers on a socket (`cli/agent.ts`).
-  - It locks 10 minutes after its last request, on `keys lock`, or on the vault's own auto-lock.
-  - Each request restarts the 10 minutes, so a CLI in steady use stays unlocked with no new prompt. There's no maximum, and it doesn't lock when the screen locks or the Mac sleeps. Run `keys lock` when you step away.
+  - How long it stays unlocked is set per Mac with `keys config` (`cli/lock.ts`). It always locks on `keys lock` and after `keys update`.
+  - **Day mode (the default):** unlocked until the day ends, 4:00 am unless set with `keys config day-end`. An unlock less than an hour before then lasts until the next one.
+    - The vault key stays in memory until then, even when the CLI is idle. Any process running as you can use it until the day ends.
+    - It goes by the wall clock in the current time zone. A Mac that sleeps past the day end locks on wake, before it answers anything.
+    - It ignores the vault's auto-lock setting. The web app's auto-lock is unchanged.
+    - It doesn't lock when the screen locks. Run `keys lock` when you step away, or switch to idle mode.
+  - **Idle mode** (`keys config lock idle`): locks 10 minutes after the last request, or on the vault's own auto-lock. Each request restarts the 10 minutes, with no maximum.
   - The socket is `0600` in a `0700` folder (`cli/files.ts`, `cli/paths.ts`). Any process running as you can use it while it's unlocked.
 - **Local files** (`~/Library/Application Support/Keys/`, all `0600`):
   - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can delete slots, add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.

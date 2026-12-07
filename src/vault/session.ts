@@ -135,6 +135,11 @@ export interface SessionOptions {
   host: SessionHost;
   /** scrypt work factor for new recovery wraps. Tests lower it; never lower it in the app. */
   recoveryLogN?: number;
+  /**
+   * Whether the session locks itself after `autoLockMinutes` without input
+   * (default true). The CLI agent in day mode passes false and keeps its own deadline.
+   */
+  idleLock?: boolean;
 }
 
 function encodeVault(vault: VaultDoc): Uint8Array {
@@ -547,6 +552,7 @@ export class Session implements VaultSession {
   private checkIdle(): boolean {
     const vault = this.snapshot.vault;
     if (!vault) return false;
+    if (this.options.idleLock === false) return true;
     const limit = vault.settings.autoLockMinutes * MS_PER_MINUTE;
     if (this.options.host.now() - this.lastInput >= limit) {
       this.lock();

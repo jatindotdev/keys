@@ -16,7 +16,7 @@ import { type AppVersion, FORMAT_BEFORE_VERSION_ENDPOINT, VAULT_FORMAT } from '.
 import { APP_TOO_OLD } from './app-version';
 import { EXIT } from './errors';
 import { main } from './main';
-import { TEST_BUILD, URL_BASE, world } from './test/harness';
+import { type TestClock, TEST_BUILD, URL_BASE, world } from './test/harness';
 
 const TOKEN = 'client-id.access\nclient-secret-value\n';
 const STRIPE = 'sk_test_51NcCLIexample000000000000';
@@ -32,8 +32,13 @@ afterEach(async () => {
 });
 
 /** A web device makes the vault with a passkey and two credentials, then the CLI logs in. */
-async function loggedIn(idleMs?: number): Promise<World & { recoveryKey: string }> {
-  const w = await world({ idleMs });
+async function loggedIn(
+  idleMs?: number,
+  clock: TestClock = {},
+  tickMs?: number,
+): Promise<World & { recoveryKey: string }> {
+  const w = await world({ idleMs, tickMs });
+  Object.assign(w.clock, clock);
   current = w;
   const { recoveryKey } = await w.web.setup('MacBook');
   await w.web.save((draft: VaultDoc) => {
@@ -100,7 +105,7 @@ describe('keys login', () => {
     // Every request carried the service token.
     expect(w.clientIds.length).toBeGreaterThan(0);
     expect(w.clientIds.every((id) => id === 'client-id.access')).toBe(true);
-    expect((await run(w, 'status')).err).toContain('Unlocked.');
+    expect((await run(w, 'status')).err).toContain('Unlocked until');
   });
 
   it('refuses a wrong recovery key, and a refused service token', async () => {
@@ -747,9 +752,16 @@ describe('the session agent', () => {
     expect((await run(w, '__after-update')).err).toBe('');
   });
 
-  it('stops by itself once idle', async () => {
-    const w = await loggedIn(10);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+  it('in idle mode, says when it locks and stops by itself once idle', async () => {
+    const w = await loggedIn(60_000);
+    await run(w, 'config', 'lock', 'idle');
+    await run(w, 'tags');
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked\. Locks in 1 min\./);
+    await run(w, 'lock');
+    w.clock.time = Date.now();
+    await run(w, 'tags');
+    w.clock.time += 60_000;
+    await ticks();
     expect((await run(w, 'status')).err).toContain('Locked.');
   });
 
@@ -760,6 +772,111 @@ describe('the session agent', () => {
     const result = await run(w, 'get', 'Stripe', 'value');
     expect(result.code).toBe(EXIT.locked);
     expect(result.err).toContain('cancelled');
+  });
+});
+
+/** Lets the test agents' 10 ms ticker run a few times. */
+const ticks = () => new Promise((resolve) => setTimeout(resolve, 50));
+const HOUR = 60 * 60_000;
+const IST_10AM = { time: Date.parse('2026-12-07T10:00:00+05:30'), zone: 'Asia/Kolkata' };
+
+describe('day mode', () => {
+  it('stays unlocked until 04:00 the next day, however long it’s idle', async () => {
+    const w = await loggedIn(undefined, { ...IST_10AM });
+    expect((await run(w, 'status')).err).toMatch(
+      /^Unlocked until 4:00 am IST \(Tue 8 Dec\)\. Vault version/,
+    );
+    w.clock.time = IST_10AM.time + 17 * HOUR + 59 * 60_000;
+    await ticks();
+    expect((await run(w, 'get', 'Stripe', 'value')).out).toBe(`${STRIPE}\n`);
+    expect(w.enclave.prompts).toBe(1);
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 4:00 am IST\. /);
+    w.clock.time = IST_10AM.time + 18 * HOUR;
+    await ticks();
+    expect((await run(w, 'status')).err).toContain('Locked.');
+  });
+
+  it('an unlock at 03:30 lasts until 04:00 the day after', async () => {
+    const w = await loggedIn(undefined, {
+      time: Date.parse('2026-12-07T03:30:00+05:30'),
+      zone: 'Asia/Kolkata',
+    });
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 4:00 am IST \(Tue 8 Dec\)\./);
+  });
+
+  it('after sleeping past the day end, locks before serving a request', async () => {
+    // A ticker that never runs in the test: the request arrives first, as after a wake.
+    const w = await loggedIn(undefined, { ...IST_10AM }, HOUR);
+    w.clock.time = IST_10AM.time + 30 * HOUR;
+    const got = await run(w, 'get', 'Stripe', 'value');
+    expect(got.out).toBe(`${STRIPE}\n`);
+    // Served by a new agent after a new unlock, not the one that slept.
+    expect(w.enclave.prompts).toBe(2);
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 4:00 am IST \(Wed 9 Dec\)\./);
+  });
+
+  it('a time zone change counts from the new local time', async () => {
+    const w = await loggedIn(undefined, { ...IST_10AM });
+    w.clock.zone = 'Europe/London';
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 4:00 am GMT \(Tue 8 Dec\)\./);
+    // Past 04:00 in India, but not yet in London.
+    w.clock.time = Date.parse('2026-12-08T03:59:00Z');
+    await ticks();
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 4:00 am GMT\./);
+    w.clock.time = Date.parse('2026-12-08T04:00:00Z');
+    await ticks();
+    expect((await run(w, 'status')).err).toContain('Locked.');
+  });
+
+  it('takes a custom day end', async () => {
+    const w = await loggedIn(undefined, { ...IST_10AM });
+    const set = await run(w, 'config', 'day-end', '23:30');
+    expect(set.err).toBe('Locked so the new setting applies.\n');
+    await run(w, 'tags');
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 11:30 pm IST\. /);
+  });
+});
+
+describe('keys config', () => {
+  it('shows the defaults', async () => {
+    const w = await loggedIn();
+    expect((await run(w, 'config')).out).toBe(
+      'Lock: day. Stays unlocked until the day ends at 4:00 am.\n',
+    );
+  });
+
+  it('changes a setting and locks a running agent; no change locks nothing', async () => {
+    const w = await loggedIn();
+    const idle = await run(w, 'config', 'lock', 'idle');
+    expect(idle.code).toBe(EXIT.ok);
+    expect(idle.err).toBe('Locked so the new setting applies.\n');
+    expect(idle.out).toBe(
+      'Lock: idle. Locks after 10 minutes without use.\nDay ends at 4:00 am (used in day mode).\n',
+    );
+    expect((await run(w, 'status')).err).toContain('Locked.');
+    await run(w, 'tags');
+    expect((await run(w, 'config', 'lock', 'idle')).err).toBe('');
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked\. Locks in/);
+    await run(w, 'config', 'day-end', '5:15');
+    expect(JSON.parse(await readFile(w.paths.config, 'utf8'))).toMatchObject({
+      lock: 'idle',
+      dayEnd: '05:15',
+    });
+  });
+
+  it('refuses a bad mode or time with an example', async () => {
+    const w = await loggedIn();
+    const mode = await run(w, 'config', 'lock', 'never');
+    expect(mode.code).toBe(EXIT.usage);
+    expect(mode.err).toContain('Example: keys config lock day');
+    for (const time of ['24:00', '4am', '']) {
+      const bad = await run(w, 'config', 'day-end', time);
+      expect(bad.code).toBe(EXIT.usage);
+      expect(bad.err).toContain('Example: keys config day-end 04:00');
+    }
+    expect((await run(w, 'config', 'day-end')).code).toBe(EXIT.usage);
+    expect((await run(w, 'config', 'colour', 'blue')).code).toBe(EXIT.usage);
+    expect((await run(w, 'config', 'lock', 'day', 'extra')).code).toBe(EXIT.usage);
   });
 });
 

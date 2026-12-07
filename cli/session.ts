@@ -6,6 +6,7 @@ import { Session, type SessionHost } from '@/vault/session';
 import type { ObjectStorage } from '@/vault/storage';
 
 import { FileCache } from './file-cache';
+import { systemTimeZone } from './lock';
 
 /**
  * The web's vault session (`src/vault/session.ts`), run in Node: the same
@@ -20,6 +21,11 @@ export class NodeHost implements SessionHost {
 
   now() {
     return Date.now();
+  }
+
+  /** This Mac's current time zone, read fresh each call. */
+  timeZone() {
+    return systemTimeZone();
   }
 
   every(ms: number, fn: () => void) {
@@ -58,7 +64,7 @@ export function cliSession(
   storage: ObjectStorage,
   cacheDir: string,
   host: NodeHost,
-  recoveryLogN?: number,
+  { recoveryLogN, idleLock }: { recoveryLogN?: number; idleLock?: boolean } = {},
 ): Session {
   return new Session({
     storage,
@@ -68,5 +74,6 @@ export function cliSession(
     rpId: CLI_RP_ID,
     host,
     recoveryLogN,
+    idleLock,
   });
 }
