@@ -243,8 +243,8 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         socket.end(`${JSON.stringify(staleResponse)}\n`);
         return;
       }
-      // A Mac that slept past the day end may get a request before the ticker runs.
-      if (dayMode && expired()) {
+      // A Mac that slept past the deadline may get a request before the ticker runs.
+      if (expired()) {
         socket.end(`${JSON.stringify(lockedResponse)}\n`);
         void stop();
         return;

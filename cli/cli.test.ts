@@ -765,6 +765,18 @@ describe('the session agent', () => {
     expect((await run(w, 'status')).err).toContain('Locked.');
   });
 
+  it('in idle mode, after sleeping past the idle limit, locks before serving a request', async () => {
+    const w = await loggedIn(undefined, { ...IST_10AM }, HOUR);
+    await run(w, 'config', 'lock', 'idle');
+    await run(w, 'tags');
+    expect(w.enclave.prompts).toBe(2);
+    w.clock.time = IST_10AM.time + 11 * 60_000;
+    const got = await run(w, 'get', 'Stripe', 'value');
+    expect(got.out).toBe(`${STRIPE}\n`);
+    expect(w.enclave.prompts).toBe(3);
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked\. Locks in 10 min\./);
+  });
+
   it('exits 4 when the prompt is cancelled', async () => {
     const w = await loggedIn();
     await run(w, 'lock');
