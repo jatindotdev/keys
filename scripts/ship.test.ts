@@ -8,55 +8,40 @@ import {
   hideBindingValues,
   missingFromDryRun,
   parseBindings,
-  parseCustomDomains,
+  readBuiltDomains,
   parseVersionId,
   readDeployedCommit,
   readLocalConfig,
   ShipStop,
 } from './ship.ts';
 
-/** `wrangler deploy --dry-run` output (wrangler 4.171), with fake values. */
+/** `cf deploy --dry-run` output (cf 1.0.0), with fake values. */
 const DEPLOY_DRY_RUN = `
- ⛅️ wrangler 4.171.0
-───────────────────
-Using redirected Wrangler configuration.
- - Configuration being used: "dist/keys/wrangler.json"
-Total Upload: 103.01 KiB / gzip: 29.01 KiB
-Your Worker has access to the following bindings:
-Binding                                                                  Resource
-env.VAULT (test-vault)                                                   R2 Bucket
-env.ASSETS                                                               Assets
-env.ACCESS_TEAM_DOMAIN ("https://example.cloudflareaccess.com")          Environment Variable
-env.ACCESS_AUD ("0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aaaa7777bbbb")              Environment Variable
-
---dry-run: exiting now.
+├  Deploy
+│  Total Upload: 103.01 KiB / gzip: 29.01 KiB
+│  Your Worker has access to the following bindings:
+│  Binding                                                                  Resource
+│  env.VAULT (test-vault)                                                   R2 Bucket
+│  env.ASSETS                                                               Assets
+│  env.ACCESS_TEAM_DOMAIN ("https://example.cloudflareaccess.com")          Environment Variable
+│  env.ACCESS_AUD ("0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aaaa7777bbbb")              Environment Variable
+│
+│  --dry-run: exiting now.
 `;
 
 /** The same with the generic config: no Access vars. */
 const GENERIC_DRY_RUN = `
-Your Worker has access to the following bindings:
-Binding                     Resource
-env.VAULT (keys-vault)      R2 Bucket
-env.ASSETS                  Assets
-
---dry-run: exiting now.
+│  Your Worker has access to the following bindings:
+│  Binding                     Resource
+│  env.VAULT (keys-vault)      R2 Bucket
+│  env.ASSETS                  Assets
+│
+│  --dry-run: exiting now.
 `;
 
-/** `wrangler triggers deploy --dry-run` output, with a fake domain and colour codes. */
-const TRIGGERS_DRY_RUN = `
-\u001B[33m▲ \u001B[43;33m[\u001B[43;30mWARNING\u001B[43;33m]\u001B[0m \u001B[1m\`wrangler triggers deploy\` is an experimental command.\u001B[0m
-
-Using redirected Wrangler configuration.
- - Configuration being used: "dist/keys/wrangler.json"
---dry-run: no changes will be made. Would deploy keys triggers:
-  keys.example.com (custom domain)
-`;
-
-/** `wrangler deploy` output, with a fake version id. */
+/** A deploy's output with a fake version id (the real line is unchecked: no real deploy was run). */
 const DEPLOY = `
 Uploaded keys (3.12 sec)
-Deployed keys triggers (0.84 sec)
-  keys.example.com (custom domain)
 Current Version ID: 01234567-89ab-cdef-0123-456789abcdef
 `;
 
@@ -119,13 +104,22 @@ describe('parseBindings', () => {
   });
 });
 
-describe('parseCustomDomains', () => {
-  it('reads the custom domain', () => {
-    expect(parseCustomDomains(TRIGGERS_DRY_RUN)).toEqual(['keys.example.com']);
+describe('readBuiltDomains', () => {
+  it('reads the domains of the built Worker config', () => {
+    const path = tempFile('worker.config.json', JSON.stringify({ domains: ['keys.example.com'] }));
+    expect(readBuiltDomains(path)).toEqual(['keys.example.com']);
   });
 
-  it('ignores routes that are not custom domains', () => {
-    expect(parseCustomDomains('  example.com/* (zone name: example.com)\n')).toEqual([]);
+  it('reads a domain given as an object', () => {
+    const domains = [{ hostname: 'keys.example.com', production: true, previews: false }];
+    expect(readBuiltDomains(tempFile('worker.config.json', JSON.stringify({ domains })))).toEqual([
+      'keys.example.com',
+    ]);
+  });
+
+  it('is empty without domains, or without the file', () => {
+    expect(readBuiltDomains(tempFile('worker.config.json', '{"name":"keys"}'))).toEqual([]);
+    expect(readBuiltDomains(tempFile('missing.json'))).toEqual([]);
   });
 });
 
@@ -159,7 +153,7 @@ describe('parseVersionId', () => {
     expect(parseVersionId(DEPLOY)).toBe('01234567-89ab-cdef-0123-456789abcdef');
   });
 
-  it('is undefined when wrangler printed none', () => {
+  it('is undefined when cf printed none', () => {
     expect(parseVersionId(GENERIC_DRY_RUN)).toBeUndefined();
   });
 });

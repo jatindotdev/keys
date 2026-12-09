@@ -3,16 +3,16 @@
  *
  * 1. Stops if `deploy.local.json` is missing, and says which of its values are present.
  * 2. Runs `pnpm check`, then `pnpm build`.
- * 3. Runs `wrangler deploy --dry-run` and `wrangler triggers deploy --dry-run`, and stops unless
+ * 3. Runs `cf deploy --prebuilt --dry-run` and reads the built Worker config, and stops unless
  *    the R2 bucket, both Access vars and a custom domain are all there.
  * 4. Lists the commits going live since the last deploy (`.deployed-commit`, gitignored), and
  *    warns about uncommitted changes or commits not pushed.
  * 5. Asks `Deploy to <domain>? (y/N)`. `--yes` skips the question; with no terminal and no
  *    `--yes` it stops.
- * 6. Runs `wrangler deploy`, prints the deployed version id and saves the commit it built in
+ * 6. Runs `cf deploy --prebuilt`, prints the deployed version id and saves the commit it built in
  *    `.deployed-commit`.
  *
- * Wrangler's output holds the Access values, so it is never printed as is: only a summary, or
+ * cf's output holds the Access values, so it is never printed as is: only a summary, or
  * the output with every binding value replaced by `(…)` when a command fails.
  */
 import { spawnSync } from 'node:child_process';
@@ -22,6 +22,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LOCAL_CONFIG = fileURLToPath(new URL('../deploy.local.json', import.meta.url));
+const BUILT_WORKER_CONFIG = fileURLToPath(
+  new URL('../.cloudflare/output/v1/workers/default/worker.config.json', import.meta.url),
+);
 const DEPLOYED_COMMIT = fileURLToPath(new URL('../.deployed-commit', import.meta.url));
 
 /** How many recent commits to list when the last deployed commit is unknown. */
@@ -37,17 +40,16 @@ const YES_FLAG = '--yes';
 const VAULT_BINDING = 'VAULT';
 const ACCESS_VARS = ['ACCESS_TEAM_DOMAIN', 'ACCESS_AUD'] as const;
 
-/** How wrangler names these kinds of resource in its bindings table and trigger list. */
+/** How cf names these kinds of resource in its bindings table. */
 const R2_RESOURCE = 'R2 Bucket';
 const VAR_RESOURCE = 'Environment Variable';
-const CUSTOM_DOMAIN = 'custom domain';
 
-/** Matches terminal colour codes, which wrangler adds to some lines. */
+/** Matches terminal colour codes, which cf adds to some lines. */
 // oxlint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;]*m/g;
 
-/** Matches a binding's value in wrangler's output, like `("value")` or `(bucket-name)`. */
-const BINDING_VALUE = /^(\s*env\.\w+ )\(.*?\)/gm;
+/** Matches a binding's value in cf's output, like `("value")` or `(bucket-name)`. */
+const BINDING_VALUE = /^([\s│]*env\.\w+ )\(.*?\)/gm;
 
 /** A stop with a message for the person running the command. */
 export class ShipStop extends Error {}
@@ -112,16 +114,16 @@ export function stripAnsi(text: string): string {
   return text.replace(ANSI, '');
 }
 
-/** Replaces every binding value in wrangler's output with `(…)`. */
+/** Replaces every binding value in cf's output with `(…)`. */
 export function hideBindingValues(text: string): string {
   return stripAnsi(text).replace(BINDING_VALUE, '$1(…)');
 }
 
-/** Reads the R2 bucket and the Access vars from `wrangler deploy --dry-run`'s bindings table. */
+/** Reads the R2 bucket and the Access vars from `cf deploy --dry-run`'s bindings table. */
 export function parseBindings(output: string): Omit<DryRunSummary, 'customDomains'> {
   const bindings = new Map<string, { value: string; resource: string }>();
   for (const line of stripAnsi(output).split('\n')) {
-    const match = line.match(/^env\.(\w+)(?: \((.*)\))?\s{2,}(\S.*?)\s*$/);
+    const match = line.match(/^[\s│]*env\.(\w+)(?: \((.*)\))?\s{2,}(\S.*?)\s*$/);
     if (!match?.[1] || !match[3]) continue;
     bindings.set(match[1], { value: match[2] ?? '', resource: match[3] });
   }
@@ -137,19 +139,26 @@ export function parseBindings(output: string): Omit<DryRunSummary, 'customDomain
   };
 }
 
-/** Reads the custom domains from `wrangler triggers deploy --dry-run`'s list. */
-export function parseCustomDomains(output: string): string[] {
-  const domains: string[] = [];
-  for (const line of stripAnsi(output).split('\n')) {
-    const match = line.match(/^\s+(\S+) \((.+)\)\s*$/);
-    if (match?.[1] && match[2] === CUSTOM_DOMAIN) domains.push(match[1]);
+/** Reads the custom domains from the built Worker config; none when the file or the list is missing. */
+export function readBuiltDomains(path: string): string[] {
+  if (!existsSync(path)) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return [];
   }
-  return domains;
+  if (!isRecord(parsed) || !Array.isArray(parsed.domains)) return [];
+  return parsed.domains.flatMap((domain: unknown) => {
+    if (typeof domain === 'string') return [domain];
+    if (isRecord(domain) && typeof domain.hostname === 'string') return [domain.hostname];
+    return [];
+  });
 }
 
-/** Reads the version id from `wrangler deploy`'s output. */
+/** Reads the version id from `cf deploy`'s output. */
 export function parseVersionId(output: string): string | undefined {
-  return stripAnsi(output).match(/Current Version ID: ([0-9a-f-]+)/i)?.[1];
+  return stripAnsi(output).match(/Version ID: ([0-9a-f-]+)/i)?.[1];
 }
 
 /** Lists what the dry runs are missing; empty when the deploy is ready. */
@@ -177,14 +186,14 @@ function runShown(command: string, args: string[]): void {
   if (result.status !== 0) throw new ShipStop(`${[command, ...args].join(' ')} failed.`);
 }
 
-/** Runs wrangler with its output captured, and stops (showing it with values hidden) if it fails. */
-function runWrangler(args: string[]): string {
-  say(`\n> wrangler ${args.join(' ')}`);
-  const result = spawnSync('npx', ['wrangler', ...args], { cwd: ROOT, encoding: 'utf8' });
+/** Runs cf with its output captured, and stops (showing it with values hidden) if it fails. */
+function runCf(args: string[]): string {
+  say(`\n> cf ${args.join(' ')}`);
+  const result = spawnSync('pnpm', ['exec', 'cf', ...args], { cwd: ROOT, encoding: 'utf8' });
   const output = `${result.stdout}${result.stderr}`;
   if (result.status !== 0) {
     process.stderr.write(hideBindingValues(output));
-    throw new ShipStop(`wrangler ${args.join(' ')} failed.`);
+    throw new ShipStop(`cf ${args.join(' ')} failed.`);
   }
   return output;
 }
@@ -245,8 +254,8 @@ async function main(args: string[]): Promise<void> {
   runShown('pnpm', ['build']);
 
   const summary: DryRunSummary = {
-    ...parseBindings(runWrangler(['deploy', '--dry-run'])),
-    customDomains: parseCustomDomains(runWrangler(['triggers', 'deploy', '--dry-run'])),
+    ...parseBindings(runCf(['deploy', '--prebuilt', '--dry-run'])),
+    customDomains: readBuiltDomains(BUILT_WORKER_CONFIG),
   };
   say('\nDry run');
   say(`  R2 bucket           ${summary.bucket ?? 'missing'}`);
@@ -265,10 +274,10 @@ async function main(args: string[]): Promise<void> {
     if (!(await confirm(domain))) throw new ShipStop('Not deployed.');
   }
 
-  const deployed = runWrangler(['deploy']);
+  const deployed = runCf(['deploy', '--prebuilt']);
   const versionId = parseVersionId(deployed);
   say(`\nDeployed to ${domain}.`);
-  say(`  version id          ${versionId ?? 'not found in wrangler output'}`);
+  say(`  version id          ${versionId ?? 'not found in cf output'}`);
   if (builtCommit) writeFileSync(DEPLOYED_COMMIT, `${builtCommit}\n`);
 }
 

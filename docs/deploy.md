@@ -1,14 +1,14 @@
 # Deploying from your own machine
 
-For a maintainer who deploys with `wrangler` from a clone, instead of Deploy to Cloudflare and Workers Builds. Setting up Cloudflare and Access the first time: [self-host.md](self-host.md).
+For a maintainer who deploys with `cf` from a clone, instead of Deploy to Cloudflare and Workers Builds. Setting up Cloudflare and Access the first time: [self-host.md](self-host.md).
 
 ## How the config splits
 
-- **`wrangler.jsonc` is generic:** no account, no route, no Access values. Deploy to Cloudflare starts from it.
-  - `keep_vars: true`, so a deploy keeps vars set in the dashboard.
-  - No routes, so a deploy leaves a dashboard custom domain alone.
+- **`cloudflare.config.ts` is generic:** no account, no domain, no Access values. Deploy to Cloudflare starts from it.
+  - `keep_bindings: ['plain_text', 'json']` under `unsafe`, so a deploy keeps vars set in the dashboard (cf has no `keep_vars`).
+  - No `domains`, so a deploy leaves a dashboard custom domain alone.
 - **Your `deploy.local.json` (gitignored) holds your deployment's own values:** `account_id`, the custom domain, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`.
-  - `vite.config.ts` merges it over `wrangler.jsonc` when it exists. `pnpm build` writes the result to `dist/keys/wrangler.json`, which `wrangler deploy` uses.
+  - `vite.config.ts` merges it over `cloudflare.config.ts` when it exists (the Cloudflare Vite plugin's `config` hook). `pnpm build` writes the result to `.cloudflare/output/v1/workers/default/worker.config.json`, which `cf deploy --prebuilt` uses.
   - So the commands stay the same, and each deploy re-asserts the domain and vars.
 - **Why a local file, not a CI deploy job:** no Cloudflare API token in GitHub, and nothing deploys on push. The cost: the file lives on your machine only.
 
@@ -16,7 +16,7 @@ Its shape:
 
 ```json
 {
-  "account_id": "<from npx wrangler whoami>",
+  "account_id": "<your Cloudflare account ID>",
   "routes": [{ "pattern": "keys.example.com", "custom_domain": true }],
   "vars": {
     "ACCESS_TEAM_DOMAIN": "yourteam.cloudflareaccess.com",
@@ -25,7 +25,7 @@ Its shape:
 }
 ```
 
-- The AUD is in Zero Trust (the application's **Basic information**) and in the live Worker (`npx wrangler versions view <id> --name keys`).
+- The AUD is in Zero Trust (the application's **Basic information**) and in the live Worker (the Worker's latest version, under Settings > Variables and Secrets).
 - Neither Access value is a secret: the Worker checks every token's signature against Access's public keys.
 
 ## Keep a copy of the file
@@ -55,9 +55,9 @@ What it runs (`scripts/ship.ts`), stopping at the first failure:
 ```sh
 pnpm check
 pnpm build
-npx wrangler deploy --dry-run            # bindings: the bucket and both Access vars
-npx wrangler triggers deploy --dry-run   # your custom domain
-npx wrangler deploy
+cf deploy --prebuilt --dry-run   # bindings: the bucket and both Access vars
+# your custom domain: read from .cloudflare/output/v1/workers/default/worker.config.json
+cf deploy --prebuilt
 ```
 
 - `pnpm build` without `deploy.local.json` builds the generic config: no route, no vars. `pnpm ship` stops on that build.
@@ -77,7 +77,7 @@ npx wrangler deploy
 
 Saves rely on R2 refusing a second write to the same name (`If-None-Match: *`). To check it on your own account:
 
-1. Make a throwaway bucket: `npx wrangler r2 bucket create keys-race-test`.
+1. Make a throwaway bucket: `npx wrangler r2 bucket create keys-race-test` (wrangler stays installed).
 2. Point a copy of the config at it and run `npx wrangler dev --remote`.
 3. Race several clients writing the same `vault/<n>.age`. Exactly one should win each round.
 4. Delete the bucket: `npx wrangler r2 bucket delete keys-race-test`.

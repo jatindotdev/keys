@@ -11,3 +11,5 @@ deploy.local.json
 
 # The commit last deployed by pnpm ship.
 .deployed-commit
+# Built by cf build.
+.cloudflare/

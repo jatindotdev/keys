@@ -3,11 +3,16 @@ allowBuilds:
   esbuild: true
   workerd: true
 minimumReleaseAgeExclude:
-  - '@cloudflare/vite-plugin@1.72.0'
+  - '@cloudflare/build-output-utils@1.0.0'
+  - '@cloudflare/config@1.0.0'
+  - '@cloudflare/runtime-types@1.0.0'
+  - '@cloudflare/runtime-types@1.0.1'
+  - '@cloudflare/vite-plugin@2.0.1'
   - '@cloudflare/workers-utils@0.61.0'
   - '@tanstack/react-virtual@3.14.32'
   - '@tanstack/virtual-core@3.19.17'
-  - miniflare@5.20261201.0-beta
+  - cf@1.0.0
+  - miniflare@5.20261207.1
   - wrangler@4.171.0
 
 # Security overrides for packages no parent release fixes yet. Remove each one

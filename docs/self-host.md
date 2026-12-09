@@ -71,7 +71,7 @@ Keys needs both to check Access's token. They aren't secrets: Keys checks each t
    - **Add** again. **Type:** Text. **Variable name:** `ACCESS_AUD`. **Value:** the AUD tag.
 4. Click **Deploy**.
 
-Later deploys keep both values (`keep_vars` in `wrangler.jsonc`). They also keep the custom domain, since the config has no routes.
+Later deploys keep both values (`keep_bindings` under `unsafe` in `cloudflare.config.ts`). They also keep the custom domain, since the config has no `domains`.
 
 ## 5. First open
 

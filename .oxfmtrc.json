@@ -8,7 +8,7 @@
   "ignorePatterns": [
     "dist/**",
     ".wrangler/**",
-    "worker/worker-configuration.d.ts",
+    ".cloudflare/**",
     "pnpm-lock.yaml",
     "src/routeTree.gen.ts",
     "src/core/data/*.json"

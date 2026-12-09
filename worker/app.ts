@@ -127,7 +127,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'self'",
     // Vite's dev server injects an inline React Refresh preamble; the built app has none.
-    // `import.meta.env` exists only when Vite builds the Worker, so plain wrangler gets the strict rule.
+    // `import.meta.env` exists only when Vite builds the Worker, so a bundle built any other way gets the strict rule.
     IS_VITE_DEV ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",

@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { cloudflare } from '@cloudflare/vite-plugin';
+import { cloudflare, type CloudflareConfig } from '@cloudflare/vite-plugin';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import { bindings } from 'cf/config';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -24,23 +25,84 @@ const VENDOR_CHUNKS = [
 ];
 
 /**
- * A deployment's own Worker settings (account, custom domain, Access vars),
- * merged over the generic `wrangler.jsonc` when the gitignored
- * `deploy.local.json` exists. The build writes the result to
- * `dist/keys/wrangler.json`, which `wrangler deploy` uses (docs/deploy.md).
- * `vite dev` leaves out its `vars`: with Access settings set, the Worker ignores
- * `DEV_SKIP_ACCESS` (`worker/access.ts`), and there is no Access on localhost.
+ * What `deploy.local.json` may hold: `account_id`, `routes` (custom domains
+ * only) and `vars`. Any other key stops the build.
  */
+interface LocalDeploy {
+  accountId?: string;
+  domains: string[];
+  vars: Record<string, string>;
+}
+
+/** The local-only variable that skips the Access check (`worker/access.ts`). */
+const DEV_SKIP_ACCESS_VAR = 'DEV_SKIP_ACCESS';
+
 const LOCAL_DEPLOY_CONFIG = fileURLToPath(new URL('./deploy.local.json', import.meta.url));
-function readLocalDeployConfig(command: 'build' | 'serve'): Record<string, unknown> | undefined {
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((entry) => typeof entry === 'string');
+}
+
+/** Reads `deploy.local.json`; undefined when the file is missing (the generic build). */
+function readLocalDeploy(): LocalDeploy | undefined {
   if (!existsSync(LOCAL_DEPLOY_CONFIG)) return undefined;
   const parsed: unknown = JSON.parse(readFileSync(LOCAL_DEPLOY_CONFIG, 'utf8'));
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('deploy.local.json must hold one JSON object.');
+  if (!isRecord(parsed)) throw new Error('deploy.local.json must hold one JSON object.');
+  const { account_id: accountId, routes = [], vars = {}, ...unknown } = parsed;
+  const unknownKeys = Object.keys(unknown);
+  if (unknownKeys.length > 0) {
+    throw new Error(
+      `deploy.local.json has keys the build does not read: ${unknownKeys.join(', ')}.`,
+    );
   }
-  const config = Object.fromEntries(Object.entries(parsed));
-  if (command === 'serve') delete config.vars;
-  return config;
+  if (accountId !== undefined && typeof accountId !== 'string') {
+    throw new Error('deploy.local.json: account_id must be a string.');
+  }
+  if (!Array.isArray(routes)) throw new Error('deploy.local.json: routes must be a list.');
+  const domains = routes.map((route: unknown) => {
+    if (!isRecord(route) || typeof route.pattern !== 'string' || route.custom_domain !== true) {
+      throw new Error('deploy.local.json: each route must be { pattern, custom_domain: true }.');
+    }
+    return route.pattern;
+  });
+  if (!isStringRecord(vars)) throw new Error('deploy.local.json: vars must map names to strings.');
+  return { accountId, domains, vars };
+}
+
+/**
+ * Adds a deployment's own account, custom domain and Access vars (from the
+ * gitignored `deploy.local.json`, docs/deploy.md) to the generic
+ * `cloudflare.config.ts`. `vite dev` leaves out the vars: with Access settings
+ * set, the Worker ignores `DEV_SKIP_ACCESS` (`worker/access.ts`), and there is
+ * no Access on localhost.
+ */
+function withLocalDeploy(
+  command: 'build' | 'serve',
+): (config: CloudflareConfig) => CloudflareConfig {
+  return (config) => {
+    const local = readLocalDeploy();
+    const vars = command === 'serve' ? {} : (local?.vars ?? {});
+    return {
+      ...config,
+      ...(local?.accountId === undefined ? {} : { accountId: local.accountId }),
+      worker: {
+        ...config.worker,
+        ...(local === undefined || local.domains.length === 0 ? {} : { domains: local.domains }),
+        env: {
+          ...config.worker.env,
+          ...Object.fromEntries(
+            Object.entries(vars).map(([name, value]) => [name, bindings.text(value)]),
+          ),
+          // Only the dev server reads it, from `.dev.vars`; it is never deployed.
+          ...(command === 'serve' ? { [DEV_SKIP_ACCESS_VAR]: bindings.secret() } : {}),
+        },
+      },
+    };
+  };
 }
 
 /**
@@ -60,7 +122,7 @@ function buildCommit(): string {
 /**
  * Builds the SPA (file-based routes, each its own chunk, compiled by React Compiler),
  * the service worker that keeps the app shell for offline reading, and runs the
- * Worker in workerd.
+ * Worker in workerd. The Worker's own settings are in `cloudflare.config.ts`.
  */
 export default defineConfig(({ command }) => ({
   plugins: [
@@ -117,7 +179,7 @@ export default defineConfig(({ command }) => ({
         ],
       },
     }),
-    cloudflare({ config: readLocalDeployConfig(command) }),
+    cloudflare({ config: withLocalDeploy(command) }),
   ],
   environments: {
     client: {

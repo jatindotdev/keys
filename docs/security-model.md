@@ -52,13 +52,13 @@ Cloudflare runs the Worker and stores the bucket, so it can see:
 - **Object names.** They show how many vault versions, files and unlock slots exist. Names never include a credential's name.
 - **Object sizes and times.** Roughly how big the vault and each file are, and when each was saved.
 - **Slot types.** A slot file's age header shows whether it's a passkey or a CLI slot (`src/vault/slots.ts`).
-- **Requests.** The Worker's logs (`observability` in `wrangler.jsonc`) record each request's path, method and status.
+- **Requests.** The Worker's logs (`observability` in `cloudflare.config.ts`) record each request's path, method and status.
 
 It never sees a credential's name, value, notes or a file's contents.
 
 ### Cloudflare Access
 
-- Access decides who reaches the app at all. The Worker checks Access's signed token on every request, pages and app files included (`worker/access.ts`, `run_worker_first` in `wrangler.jsonc`).
+- Access decides who reaches the app at all. The Worker checks Access's signed token on every request, pages and app files included (`worker/access.ts`, `runWorkerFirst` in `cloudflare.config.ts`).
 - Access logs each sign-in: your email, IP address and the time.
 - A service token (the CLI's) gets the same access as you.
 - Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
@@ -129,7 +129,7 @@ It never sees a credential's name, value, notes or a file's contents.
 ## Safeguards
 
 - **Dev bypass is local only.** `DEV_SKIP_ACCESS` (for local development) works only when neither `ACCESS_AUD` nor `ACCESS_TEAM_DOMAIN` is set and the request's hostname is `localhost` or `127.0.0.1`. A deployment sets both, so the flag never applies there. When it's ignored, the Worker logs one warning (`skipsAccess` in `worker/access.ts`).
-- **No workers.dev or preview URLs.** Both would skip Access, so both are off (`wrangler.jsonc`).
+- **No workers.dev or preview URLs.** Both would skip Access, so both are off (`cloudflare.config.ts`).
 - **Format check before CLI saves.** The Worker reports the newest vault format its app writes at `GET /api/version`, behind Access. The CLI won't save a newer format than the deployed app reads: it stops with "Your Keys app is older than this CLI. Redeploy it first." (`cli/app-version.ts`). Reading still works.
 - **No third-party requests.** Fonts and icons are bundled, and the CSP allows only your own origin.
 

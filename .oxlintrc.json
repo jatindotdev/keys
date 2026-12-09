@@ -17,7 +17,7 @@
   "ignorePatterns": [
     "dist/**",
     ".wrangler/**",
-    "worker/worker-configuration.d.ts",
+    ".cloudflare/**",
     "src/routeTree.gen.ts",
     "src/core/data/*.json"
   ],
