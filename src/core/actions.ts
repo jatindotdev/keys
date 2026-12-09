@@ -160,7 +160,7 @@ export const ACTIONS: readonly Action[] = [
   {
     id: 'dotenv.run',
     label: 'Run with env vars',
-    cli: ['run --tag'],
+    cli: ['run', 'run --tag'],
     oneSided: 'CLI only: a browser can’t start a process.',
   },
 

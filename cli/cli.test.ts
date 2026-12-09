@@ -227,6 +227,18 @@ describe('reading', () => {
     expect((await run(w, 'env', '--tag', 'nope')).code).toBe(EXIT.notFound);
   });
 
+  it('runs a command with one named credential, not everything with its tag', async () => {
+    const w = await loggedIn();
+    const ran = await run(w, 'run', 'Stripe', '--', 'printenv', 'STRIPE');
+    expect(ran.code).toBe(0);
+    const env = w.execs.at(-1)?.env ?? {};
+    expect(Object.values(env)).toContain(STRIPE);
+    expect(Object.values(env).some((v) => v.startsWith('postgres://'))).toBe(false);
+    expect((await run(w, 'run', 'Nope', '--', 'true')).code).toBe(EXIT.notFound);
+    const both = await run(w, 'run', 'Stripe', '--tag', 'Splito', '--', 'true');
+    expect(both.code).toBe(EXIT.usage);
+  });
+
   it('copies a value and clears it after the vault’s clipboard time', async () => {
     const w = await loggedIn();
     await w.web.save((draft) => {

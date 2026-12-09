@@ -121,6 +121,7 @@ $ keys env-name stripe value STRIPE_API_KEY
 Stripe secret key's Token now goes in STRIPE_API_KEY.
 
 $ keys run --tag Lantern --env production -- npm start
+$ keys run Stripe -- stripe balance retrieve
 ```
 
 `keys import <folder>` reads files, folders and `.env` files the way the web's Import does. It shows the plan, names only, then asks.

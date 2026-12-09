@@ -110,7 +110,8 @@ const USAGE = `Usage: keys <command>
                          (--env <e>: only that environment)
   env --tag <t>          Print .env lines for a tag (--env to narrow, --out)
                          env <name> for one credential; env alone for all
-  run --tag <t> -- <cmd> Run a command with those values as env vars
+  run <name> -- <cmd>    Run a command with that one credential as env vars
+                         run --tag <t> -- <cmd> for a tag (--env to narrow)
   set <name> <field>     Save a value read from stdin (--kind for a new one)
   import <path>...       Import files, folders and .env files as the web
                          does. Prints the plan (names, never values), then
@@ -619,15 +620,25 @@ async function envCommand(ctx: Context, args: string[]) {
 async function run(ctx: Context, args: string[]): Promise<number> {
   // Everything after `--` is the command's own, never parsed here.
   const split = args.indexOf('--');
-  const { values } = parse(
-    split < 0 ? args : args.slice(0, split),
-    { tag: { type: 'string' }, env: { type: 'string' } },
-    false,
-  );
+  const { values, positionals } = parse(split < 0 ? args : args.slice(0, split), {
+    ...REF_OPTIONS,
+    tag: { type: 'string' },
+  });
   if (split < 0 || split === args.length - 1) {
-    throw new CliError('Usage: keys run --tag <t> [--env e] -- <command>', EXIT.usage);
+    throw new CliError(
+      'Usage: keys run <name> [--env e] -- <command>, or keys run --tag <t> [--env e] -- <command>',
+      EXIT.usage,
+    );
   }
-  const entries = await envFor(ctx, values);
+  const named = credentialRef(values, positionals);
+  if (values.tag !== undefined && positionals.length > 0 && values.id === undefined) {
+    throw new ArgsError('word', positionals.join(' '));
+  }
+  if (named && values.tag !== undefined) {
+    throw new CliError('Use a name or --tag, not both.', EXIT.usage);
+  }
+  if (named && named.rest.length > 0) throw new ArgsError('word', named.rest.join(' '));
+  const entries = named ? await scopedEnv(ctx, named.ref, undefined) : await envFor(ctx, values);
   return ctx.exec(args.slice(split + 1), Object.fromEntries(entries.map((e) => [e.key, e.value])));
 }
 
