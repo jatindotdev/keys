@@ -49,6 +49,8 @@ commit_of() {
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
+progress() { echo "$1" >&2; }
+
 # Plain curl from the public release first; gh for a private repo.
 with_curl() {
   has curl || return 1
@@ -60,9 +62,11 @@ with_gh() {
   has gh || return 1
   gh release download "$TAG" -R "$REPO" -D "$tmp" --clobber -p SHA256SUMS $(for f in $FILES; do printf ' -p %s' "$f"; done)
 }
+progress "Downloading the latest build..."
 with_curl || with_gh ||
   fail "Can't download the release. Check your connection, then try again."
 
+progress "Checking the files..."
 # Every file must be listed and match. A file missing from SHA256SUMS fails too.
 for f in $FILES; do
   grep -q " [ *]\{0,1\}$f\$" "$tmp/SHA256SUMS" || fail "SHA256SUMS doesn't list $f. Nothing was installed."
@@ -70,6 +74,7 @@ done
 (cd "$tmp" && grep -E " [ *]?($(echo "$FILES" | tr ' ' '|'))\$" SHA256SUMS | shasum -a 256 -c - >/dev/null 2>&1) ||
   fail "Checksums don't match. Nothing was installed."
 
+progress "Installing..."
 # ditto keeps the bundle's signature and modes; unzip is for running the
 # tests off a Mac.
 mkdir "$tmp/unpacked"

@@ -207,7 +207,12 @@ export async function checkForUpdate(check: UpdateCheck): Promise<string | undef
  * folder, verifies `SHA256SUMS` and prints old → new commit. From a repo build
  * it installs the default copy.
  */
-export async function update(dir: string, installed: BuildInfo | undefined): Promise<number> {
+export async function update(
+  dir: string,
+  installed: BuildInfo | undefined,
+  say: (message: string) => void,
+): Promise<number> {
+  say('Fetching the installer...');
   const script = await releaseFile(INSTALLER, INSTALLER_TIMEOUT_MS);
   if (script === undefined) {
     throw new CliError(`Can’t download the installer. Check your connection, then try again.`);
