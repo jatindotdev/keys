@@ -22,7 +22,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 - `pnpm dev` (`cf dev`): Vite with the Worker in workerd and a local R2 (`.dev.vars` sets `DEV_SKIP_ACCESS=1`: `echo DEV_SKIP_ACCESS=1 > .dev.vars`). The Worker honours it only when neither `ACCESS_AUD` nor `ACCESS_TEAM_DOMAIN` is set and the request's hostname is `localhost` or `127.0.0.1` (`skipsAccess` in `worker/access.ts`), so open the dev server by one of those, not a LAN IP or another name; otherwise it's ignored, Access is required, and the Worker logs one warning. The dev server drops `deploy.local.json`'s `vars` for this and declares `DEV_SKIP_ACCESS` as a secret so `.dev.vars` reaches the Worker (`vite.config.ts`); the build keeps the vars. No `.dev.vars.example` or `.env.example` in the repo: Deploy to Cloudflare would ask for each name in them as a secret.
 - `pnpm check`: typecheck, oxlint (type-aware), oxfmt check, tests. Run before every commit.
 - `pnpm build` (`cf build`, output in `.cloudflare/output/v1/`, gitignored). `pnpm cf-typegen` (`cf workers types`) writes the Worker types to `.cloudflare/types/index.d.ts`; run it before `pnpm typecheck` on a fresh checkout (CI too).
-- `pnpm ship`: check, build, `cf deploy --prebuilt --dry-run` plus the built config's domains, the commits going live, a y/N question, then `cf deploy --prebuilt` (`scripts/ship.ts`, `docs/deploy.md`). Agents run `pnpm ship --yes` only when Jatin asked to deploy.
+- `pnpm ship`: check, build, `cf deploy --prebuilt --dry-run` plus the built config's domains, the commits going live, a y/N question, then `cf deploy --prebuilt` (`scripts/ship.ts`, `docs/deploy.md`). Agents run `pnpm ship --yes` themselves after a push that changes the web app (Jatin, 2026-12-09).
 
 ## CLI
 
@@ -139,7 +139,7 @@ Recorded as `studio/design/language.md` "Staying inside the language" asks: the 
 
 ## Live setup
 
-- **GitHub:** `jatindotdev/keys` (public since 2026-12-05), studio repo defaults applied. Push only when Jatin says.
+- **GitHub:** `jatindotdev/keys` (public since 2026-12-05), studio repo defaults applied. Agents push to `main` themselves once checks pass (Jatin, 2026-12-09).
 - **Config:** `cloudflare.config.ts` is generic (no account, domain or Access values; `keep_bindings` under `unsafe` keeps dashboard vars, cf's `keep_vars`). Jatin's values are in the gitignored `deploy.local.json`, merged in by `vite.config.ts` (the plugin's `config` hook) at build time (`docs/deploy.md`). Self-hosting: `docs/self-host.md`; the README's Deploy to Cloudflare button needs the repo public.
 - **Cloudflare (2026-12-04):** Worker `keys` on `keys.jatinkumar.dev`, R2 bucket `keys-vault`, Access team `niduslabs.cloudflareaccess.com`. `ACCESS_AUD` is the studio's shared Access application (with the dashboard and artifacts), which lists `keys.jatinkumar.dev` among its hostnames.
 - **Create-only writes** are proven on real R2: 15 rounds of 10 racing clients, exactly one winner each (`.claude/race/`).
