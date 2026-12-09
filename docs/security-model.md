@@ -135,19 +135,9 @@ It never sees a credential's name, value, notes or a file's contents.
 
 ## Installing the CLI
 
-- `install.sh` checks every file against the release's `SHA256SUMS` before it installs anything (`cli/install.sh`). That only catches a broken download: `SHA256SUMS` comes from the same release, so whoever can change the files can change it too. The attestation is the tamper check.
-- **Build attestations:** while the repo is public, the release workflow attests `keys.mjs`, `Keys.app.zip` and `install.sh` with GitHub's build provenance (`.github/workflows/cli.yml`).
-  - Each file is attested only by the run that built it.
-  - With `gh` installed and signed in, `install.sh` verifies `keys.mjs` and `Keys.app.zip`, and `keys update` verifies `install.sh` (`verifyProvenance` in `cli/release.ts`). The check requires the attestation to come from `.github/workflows/cli.yml` on `main` of this repo. A failed check stops the install.
-  - Without `gh`, or while the repo is private, the check is skipped with a one-line note.
-  - `curl … | sh` can't check the script it's running. To check it first:
-
-```sh
-curl -fsSLO https://github.com/jatindotdev/keys/releases/download/cli-latest/install.sh
-gh attestation verify install.sh --repo jatindotdev/keys \
-  --signer-workflow jatindotdev/keys/.github/workflows/cli.yml \
-  --source-ref refs/heads/main --deny-self-hosted-runners
-sh install.sh
-```
+- `install.sh` checks every file against the release's `SHA256SUMS` before it installs anything (`cli/install.sh`), and `keys update` runs the same script.
+  - That catches a broken or partial download. `SHA256SUMS` comes from the same release, so whoever can change the files can change it too.
+  - There is no build attestation check. Builds up to `e7bc797` were attested; later ones aren't.
+  - `curl … | sh` trusts GitHub and the release, like any installer.
 
 - Or build it yourself: [self-host.md](self-host.md#build-the-cli-from-source).

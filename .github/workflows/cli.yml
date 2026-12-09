@@ -5,13 +5,8 @@
 # when cli/enclave/ (its code or Keys.icns) changes, or by hand with "enclave"; otherwise
 # the helper already in cli-latest is kept.
 # Release assets: keys.mjs, Keys.app.zip, install.sh, version.json (commit and
-# build time) and SHA256SUMS over all four. While the repo is public, publish
-# also makes a GitHub artifact attestation (build provenance) for each of
-# keys.mjs, Keys.app.zip and install.sh that this run built, which install.sh
-# and `keys update` check with `gh attestation verify` (ATTESTATION_FLAGS in
-# cli/release.ts). A reused helper keeps the attestation from the run that
-# built it, checked before it's published again. A private repo gets none:
-# GitHub makes them there only on Enterprise Cloud.
+# build time) and SHA256SUMS over all four. install.sh checks the files
+# against SHA256SUMS before it installs anything.
 name: CLI
 
 on:
@@ -139,18 +134,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      # Artifact attestations: id-token signs them through Sigstore.
-      id-token: write
-      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      # Keep equal to ATTESTATION_FLAGS in cli/release.ts.
-      ATTEST_FLAGS: >-
-        --repo ${{ github.repository }}
-        --signer-workflow ${{ github.repository }}/.github/workflows/cli.yml
-        --source-ref refs/heads/main
-        --deny-self-hosted-runners
     steps:
       - name: Get the bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -164,13 +150,9 @@ jobs:
           name: enclave
           path: out
       # The helper didn't change: keep the one already published, checked
-      # against that release's own SHA256SUMS and, while the repo is public,
-      # against the attestation from the run that built it. It isn't attested
-      # again.
+      # against that release's own SHA256SUMS.
       - name: Reuse the published helper
         if: needs.enclave.result == 'skipped'
-        env:
-          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           mkdir -p old
           gh release download "$TAG" -D old -p Keys.app.zip -p SHA256SUMS || {
@@ -178,13 +160,6 @@ jobs:
             exit 1
           }
           (cd old && grep ' Keys\.app\.zip$' SHA256SUMS | sha256sum -c -)
-          if [ "$REPO_PRIVATE" != true ]; then
-            # shellcheck disable=SC2086 # ATTEST_FLAGS is a list of words
-            gh attestation verify old/Keys.app.zip $ATTEST_FLAGS || {
-              echo "::error::The published Keys.app.zip has no valid attestation. Run this workflow by hand with enclave checked."
-              exit 1
-            }
-          fi
           cp old/Keys.app.zip out/Keys.app.zip
       - name: Write version.json and SHA256SUMS
         working-directory: out
@@ -194,19 +169,6 @@ jobs:
           printf '{"commit":"%s","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
           sha256sum keys.mjs Keys.app.zip install.sh version.json > SHA256SUMS
           cat SHA256SUMS version.json
-      # Only what this run built: a reused helper keeps its earlier attestation.
-      - name: Attest build provenance
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            out/keys.mjs
-            out/install.sh
-      - name: Attest the new helper's build provenance
-        if: ${{ !github.event.repository.private && needs.enclave.result == 'success' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: out/Keys.app.zip
       # The release is a prerelease so it never shows as the repo's latest.
       # Its tag moves to this commit; the assets are replaced in place.
       - name: Publish

@@ -144,7 +144,7 @@ Inside Claude Code or Codex (or with `KEYS_AGENT=1`) it won't print secret value
 
 ## Updating
 
-The CLI: `keys update`. With `gh` signed in, it checks the release's build attestations first. To build it yourself: [docs/self-host.md](docs/self-host.md#build-the-cli-from-source). The web app: bring the new release into your copy of the repo, and Cloudflare deploys it (see [docs/self-host.md](docs/self-host.md)).
+The CLI: `keys update`. It checks every file against the release's checksums first. To build it yourself: [docs/self-host.md](docs/self-host.md#build-the-cli-from-source). The web app: bring the new release into your copy of the repo, and Cloudflare deploys it (see [docs/self-host.md](docs/self-host.md)).
 
 ## Uninstalling
 

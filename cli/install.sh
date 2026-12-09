@@ -12,11 +12,6 @@
 #
 #   gh release download cli-latest -R jatindotdev/keys -p install.sh -O - | sh
 #
-# When gh is installed and signed in, keys.mjs and Keys.app.zip must also
-# carry a GitHub build attestation from the release workflow (gh attestation
-# verify). Without gh, or while the repo is private (no attestations there),
-# that check is skipped with a note.
-#
 # Installs keys.mjs, Keys.app (the helper, unpacked from Keys.app.zip) and
 # version.json into ~/.local/share/keys-cli
 # (KEYS_CLI_DIR) and a `keys` launcher into ~/.local/bin (KEYS_BIN_DIR). It
@@ -25,9 +20,6 @@ set -eu
 
 # The GitHub repo the CLI ships from. Keep it equal to REPO in cli/release.ts.
 REPO=jatindotdev/keys
-# What an attestation must show: made by the release workflow in this repo, from
-# main, on a GitHub-hosted runner. Keep it equal to ATTESTATION_FLAGS in cli/release.ts.
-ATTEST_FLAGS="--repo $REPO --signer-workflow $REPO/.github/workflows/cli.yml --source-ref refs/heads/main --deny-self-hosted-runners"
 TAG=cli-latest
 # Where the release's files are. KEYS_RELEASE_URL points elsewhere (tests).
 BASE=${KEYS_RELEASE_URL:-https://github.com/$REPO/releases/download/$TAG}
@@ -77,25 +69,6 @@ for f in $FILES; do
 done
 (cd "$tmp" && grep -E " [ *]?($(echo "$FILES" | tr ' ' '|'))\$" SHA256SUMS | shasum -a 256 -c - >/dev/null 2>&1) ||
   fail "Checksums don't match. Nothing was installed."
-
-# Build provenance: GitHub's attestation for each file, made by the release
-# workflow while the repo is public. Checked when gh is installed and signed in.
-verify_provenance() {
-  if ! has gh || ! gh auth status >/dev/null 2>&1; then
-    echo "Skipped the build attestation check: it needs gh, signed in." >&2
-    return 0
-  fi
-  if [ "$(gh api "repos/$REPO" --jq .private 2>/dev/null)" = true ]; then
-    echo "Skipped the build attestation check: $REPO is private." >&2
-    return 0
-  fi
-  for f in keys.mjs Keys.app.zip; do
-    # shellcheck disable=SC2086 # ATTEST_FLAGS is a list of words
-    gh attestation verify "$tmp/$f" $ATTEST_FLAGS >/dev/null 2>&1 ||
-      fail "$f has no valid build attestation from $REPO. Nothing was installed."
-  done
-}
-verify_provenance
 
 # ditto keeps the bundle's signature and modes; unzip is for running the
 # tests off a Mac.

@@ -119,7 +119,7 @@ keys login --url https://keys.example.com
   - Touch ID: to make this Mac's unlock key in the Secure Enclave.
 - The Mac shows up in **Settings** as `CLI on <your Mac>`. Remove it there to cut it off.
 - Try it: `keys ls`.
-- With `gh` installed and signed in, the installer also checks each file's GitHub build attestation. Details: [security-model.md](security-model.md#installing-the-cli).
+- The installer checks every file against the release's checksums. Details: [security-model.md](security-model.md#installing-the-cli).
 
 ### Build the CLI from source
 

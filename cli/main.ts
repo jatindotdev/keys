@@ -1212,7 +1212,7 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
         return EXIT.ok;
       case 'update':
         parse(args, {}, false);
-        return await update(ctx.bundleDir, await installedBuild(ctx.bundleDir), ctx.say);
+        return await update(ctx.bundleDir, await installedBuild(ctx.bundleDir));
       case 'version':
       case '--version':
       case '-v':
