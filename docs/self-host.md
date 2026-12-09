@@ -21,14 +21,13 @@ Dashboard menus move now and then. If a name below doesn't match, the dashboard'
 3. On the setup page:
    - **Git repository:** the name of your copy of Keys. Cloudflare creates it in your account.
    - **Worker name:** `keys` is fine.
-   - **R2 bucket (VAULT):** `keys-vault` is fine. Cloudflare creates it.
-   - **Build and deploy commands:** leave what's filled in.
+   - **Build and deploy commands:** leave what's filled in (`npx cf build` and `npx cf deploy --prebuilt`).
 4. Click **Create and deploy**. Wait for the build to finish.
 
 What you have now:
 
 - A Worker with no address yet. `workers.dev` and preview URLs are off on purpose: they would skip Access.
-- An R2 bucket for the vault.
+- An R2 bucket for the vault, `keys-vault`. The first build creates it.
 - Your copy of the repo, connected to Workers Builds, so a push to its main branch deploys.
 
 ## 2. Custom domain
