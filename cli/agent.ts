@@ -64,6 +64,8 @@ import {
 export const AGENT_IDLE_MS = 10 * 60_000;
 /** How often the agent checks whether it should lock. */
 const TICK_MS = 1000;
+/** How long stopping waits for a queued save or refresh to finish writing. */
+export const STOP_DRAIN_MS = 2000;
 
 /** Keeps the socket's backlog of half-written requests from growing without bound. */
 const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -152,6 +154,16 @@ async function readLocal(path: string): Promise<Uint8Array> {
   }
   if (bytes.byteLength > MAX_OBJECT_BYTES) throw new CliError(TOO_LARGE, EXIT.usage);
   return new Uint8Array(bytes);
+}
+
+/** Waits for `done`, but no longer than `STOP_DRAIN_MS`, so a hung request can't keep the agent alive. */
+async function drained(done: Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const cap = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, STOP_DRAIN_MS);
+  });
+  await Promise.race([done, cap]);
+  clearTimeout(timer);
 }
 
 export async function startAgent(options: AgentOptions): Promise<Agent> {
@@ -560,6 +572,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       session.lock();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await remove(socketPath);
+      await drained(session.settled());
       options.onExit?.();
     })();
     return stopping;

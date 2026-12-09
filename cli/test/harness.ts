@@ -279,6 +279,10 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     answerVersion: (answer: (() => Response) | undefined) => {
       versionAnswer = answer;
     },
+    /** Resolves once every agent has stopped and finished its queued writes. */
+    agentsStopped: async () => {
+      await Promise.all(agents.map((a) => a.stop()));
+    },
     async cleanup() {
       await Promise.all(agents.map((a) => a.stop()));
       // The agent's last cache write can land mid-removal (ENOTEMPTY); rm retries then.

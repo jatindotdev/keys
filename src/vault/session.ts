@@ -259,6 +259,11 @@ export class Session implements VaultSession {
     return run;
   }
 
+  /** Resolves once the saves and refreshes queued so far have finished. */
+  settled(): Promise<void> {
+    return this.queue.then(() => undefined);
+  }
+
   private lockedStatus(): SessionSnapshot['status'] {
     return {
       kind: 'locked',

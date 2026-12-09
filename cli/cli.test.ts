@@ -115,6 +115,7 @@ async function settledAndLocked(): Promise<World> {
       ),
     )
     .toBe(false);
+  await w.agentsStopped();
   w.hosts.length = 0;
   return w;
 }
@@ -1105,5 +1106,13 @@ describe('removing the CLI', () => {
     w.web.lock();
     const status = w.web.getSnapshot().status;
     expect(status).toEqual({ kind: 'locked', passkeys: 1, hasRecovery: true });
+  });
+});
+
+describe('stopping the agent', () => {
+  it('leaves no temp file behind after a quick lock', async () => {
+    const w = await settledAndLocked();
+    const files = Object.keys(await snapshot(w.paths.home));
+    expect(files.filter((path) => path.endsWith('.tmp'))).toEqual([]);
   });
 });
