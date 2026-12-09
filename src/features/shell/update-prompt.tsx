@@ -44,8 +44,10 @@ export function UpdatePrompt() {
   useEffect(() => {
     unlockedRef.current = unlocked;
   }, [unlocked]);
+  /** Forgets the pending update and hides its toast; set once the hook gives the setter. */
+  const clearPending = useRef<() => void>(() => undefined);
   const {
-    needRefresh: [needRefresh],
+    needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_url, registration) {
@@ -71,7 +73,11 @@ export function UpdatePrompt() {
       try {
         const registration = await navigator.serviceWorker.getRegistration();
         await activated(registration);
-        if (await runsPrecachedShell(pageEntrySrc(document), window.caches)) return;
+        if (await runsPrecachedShell(pageEntrySrc(document), window.caches)) {
+          // The page already runs the new code: nothing is left to apply or offer.
+          clearPending.current();
+          return;
+        }
       } catch {
         // Unsure which version is running: reload to be safe.
       }
@@ -81,11 +87,19 @@ export function UpdatePrompt() {
   });
 
   useEffect(() => {
+    clearPending.current = () => {
+      toast.dismiss('keys-update');
+      setNeedRefresh(false);
+    };
+  }, [setNeedRefresh]);
+
+  useEffect(() => {
     if (!needRefresh) return;
     if (updateAction(unlocked) === 'apply') {
       toast.dismiss('keys-update');
       carryAutoPromptToNextLoad();
       void updateServiceWorker(true);
+      setNeedRefresh(false);
       return;
     }
     toast('A new version of Keys is ready', {
@@ -100,6 +114,6 @@ export function UpdatePrompt() {
         },
       },
     });
-  }, [needRefresh, unlocked, updateServiceWorker]);
+  }, [needRefresh, setNeedRefresh, unlocked, updateServiceWorker]);
   return null;
 }
