@@ -1,5 +1,4 @@
 import { ViewIcon, ViewOffIcon } from '@hugeicons/core-free-icons';
-import { useState } from 'react';
 
 import { copyPlain, copySecret } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
@@ -8,6 +7,7 @@ import { IconButton } from './button';
 import { CopyButton } from './copy-button';
 import { Icon } from './icon';
 import { MiddleTruncate } from './middle-truncate';
+import { useReveal } from './use-reveal';
 
 /** Hidden values always show this many dots, so the length gives nothing away. */
 const HIDDEN_DOTS = 12;
@@ -16,9 +16,9 @@ const HIDDEN_DOTS = 12;
 const ONE_LINE_TAIL = 8;
 
 /**
- * A secret field's value: dots until revealed, copyable without revealing. Press
- * and hold the eye to peek (it hides again on release); a click toggles, for
- * keyboards. Multi-line values (keys, certificates) show as a block.
+ * A secret field's value: dots until revealed, copyable without revealing. A click
+ * toggles it; on touch, press and hold the eye to peek. It hides again on its own
+ * (`useReveal`). Multi-line values (keys, certificates) show as a block.
  */
 // @action credential.reveal
 // @action credential.copy
@@ -35,9 +35,8 @@ export function SecretValue({
   clearAfterSeconds: number;
   block?: boolean;
 }) {
-  const [shown, setShown] = useState(false);
-  const [peeking, setPeeking] = useState(false);
-  const visible = !secret || shown || peeking;
+  const reveal = useReveal();
+  const visible = !secret || reveal.visible;
   const multiline = block ?? value.includes('\n');
   const asBlock = multiline && visible;
 
@@ -65,34 +64,7 @@ export function SecretValue({
           )}
         </span>
       </div>
-      {secret && (
-        <IconButton
-          icon={visible ? ViewOffIcon : ViewIcon}
-          label={shown ? 'Hide' : 'Show'}
-          aria-pressed={shown}
-          glyph={
-            <span className="grid *:col-start-1 *:row-start-1">
-              <Icon
-                icon={ViewIcon}
-                size="large"
-                className={cn('glyph-swap', visible && 'glyph-out')}
-              />
-              <Icon
-                icon={ViewOffIcon}
-                size="large"
-                className={cn('glyph-swap', !visible && 'glyph-out')}
-              />
-            </span>
-          }
-          onClick={() => setShown((s) => !s)}
-          onPointerDown={(event) => {
-            if (event.pointerType !== 'mouse') setPeeking(true);
-          }}
-          onPointerUp={() => setPeeking(false)}
-          onPointerCancel={() => setPeeking(false)}
-          onPointerLeave={() => setPeeking(false)}
-        />
-      )}
+      {secret && <RevealButton visible={visible} reveal={reveal} />}
       <CopyButton
         label={`Copy ${label.toLowerCase()}`}
         onCopy={() =>
@@ -100,5 +72,35 @@ export function SecretValue({
         }
       />
     </div>
+  );
+}
+
+/** The eye that shows and hides a secret, named Show or Hide (plus `label`, when given). */
+export function RevealButton({
+  visible,
+  label,
+  reveal,
+}: {
+  visible: boolean;
+  label?: string;
+  reveal: ReturnType<typeof useReveal>;
+}) {
+  const name = reveal.shown ? 'Hide' : 'Show';
+  return (
+    <IconButton
+      icon={visible ? ViewOffIcon : ViewIcon}
+      label={label ? `${name} ${label}` : name}
+      glyph={
+        <span className="grid *:col-start-1 *:row-start-1">
+          <Icon icon={ViewIcon} size="large" className={cn('glyph-swap', visible && 'glyph-out')} />
+          <Icon
+            icon={ViewOffIcon}
+            size="large"
+            className={cn('glyph-swap', !visible && 'glyph-out')}
+          />
+        </span>
+      }
+      {...reveal.buttonProps}
+    />
   );
 }

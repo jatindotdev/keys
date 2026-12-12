@@ -4,19 +4,25 @@ import { parseTotp } from '@/core/totp';
 import { copySecret } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
 import { CopyButton } from '@/ui/copy-button';
+import { RevealButton } from '@/ui/secret-value';
+import { useReveal } from '@/ui/use-reveal';
 
 const MS_PER_SECOND = 1000;
 /** The ring's radius in the 20-unit viewBox. */
 const RING_RADIUS = 8;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+/** A hidden code shows this many dots in each group, whatever its length. */
+const HIDDEN_GROUP = '•••';
 
 /**
  * The current one-time code, with a ring that empties as it runs out. The ring
- * moves linearly, since it measures time.
+ * moves linearly, since it measures time. The code is hidden like any secret until
+ * revealed (`useReveal`); Copy works without revealing it.
  */
 // @action credential.totp
 export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfterSeconds: number }) {
   const totp = useMemo(() => parseTotp(seed), [seed]);
+  const reveal = useReveal();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), MS_PER_SECOND);
@@ -34,8 +40,23 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
     <div className="flex items-center gap-4 rounded-card bg-card px-4 py-3">
       <div className="flex flex-col">
         <span className="text-callout text-secondary">One-time code</span>
-        <span className="value text-title font-medium tracking-widest text-primary" aria-live="off">
-          {code.slice(0, half)}&#8201;{code.slice(half)}
+        <span
+          className={cn(
+            'value text-title font-medium tracking-widest',
+            reveal.visible ? 'text-primary' : 'text-secondary select-none',
+          )}
+          aria-live="off"
+          aria-label={reveal.visible ? undefined : 'One-time code, hidden'}
+        >
+          {reveal.visible ? (
+            <>
+              {code.slice(0, half)}&#8201;{code.slice(half)}
+            </>
+          ) : (
+            <>
+              {HIDDEN_GROUP}&#8201;{HIDDEN_GROUP}
+            </>
+          )}
         </span>
       </div>
       <svg
@@ -69,7 +90,10 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
         />
       </svg>
       <span className="flex-1" />
-      <CopyButton label="Copy code" onCopy={() => copySecret(code, 'Code', clearAfterSeconds)} />
+      <span className="flex items-center gap-1">
+        <RevealButton visible={reveal.visible} label="code" reveal={reveal} />
+        <CopyButton label="Copy code" onCopy={() => copySecret(code, 'Code', clearAfterSeconds)} />
+      </span>
     </div>
   );
 }
