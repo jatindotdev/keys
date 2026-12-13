@@ -132,9 +132,9 @@ export function TagChip({
 }
 
 /**
- * A tag in a filter row, drawn as the list's own labels (`Tag` from `@/ui/tag`): the tag's
- * tint, or its colour filled solid with a tick once chosen. Short names get a minimum width
- * with the content centred; long names truncate.
+ * A tag in a filter row, drawn as the list's own labels (`Tag` from `@/ui/tag`) at a small
+ * control's height: the tag's tint, or its colour filled solid with a tick once chosen. Short
+ * names get a minimum width with the content centred; long names truncate.
  */
 export function TagFilterChip({
   tag,
@@ -147,6 +147,7 @@ export function TagFilterChip({
     <Label
       tone={selected ? 'colourStrong' : 'colour'}
       style={colourStyle(tag.colour)}
+      size="control"
       className="min-w-(--keys-phone-chip-min) justify-center"
     >
       <Icon icon={selected ? Tick02Icon : tagIcon(tag.icon)} size="body" />

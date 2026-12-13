@@ -211,6 +211,15 @@
   --keys-phone-chip-min: calc(var(--space-xxl) + var(--space-xl));
   /* How far a filter chip's touch target reaches past it on each side. */
   --keys-phone-chip-pad: var(--space-xxs);
+  /* A filter chip's height: a small control's, the environment filter's (28 px). */
+  --keys-phone-chip-height: var(--size-button-small-height);
+  /*
+   * How far a filter chip's touch target reaches above it; the rest of the target is below and
+   * is the gap to the first row. The chip row sits up by --keys-phone-chip-tuck, so its target
+   * meets the environment filter's without overlapping and the chip is 12 px under it.
+   */
+  --keys-phone-chip-reach-top: var(--space-xxs);
+  --keys-phone-chip-tuck: var(--space-xxxs);
   --keys-detail-max: 720px;
   --keys-row-height: 52px;
   --keys-phone-tabbar: 56px;

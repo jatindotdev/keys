@@ -278,10 +278,12 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
 /**
  * The phone's tag filter (no sidebar there): a row of chips that scrolls sideways. A tap
  * adds or removes a tag, so several combine as on the desktop with ⌘ click. Each chip is drawn
- * like the rows' labels inside a button that is the touch target (`.touch-frame`): a target tall
- * and reaching `--keys-phone-chip-pad` past each side, so neighbours' targets meet without
- * overlapping. Long names truncate, and an edge fades while there's more to scroll that way
- * (`.scroll-fade-x`).
+ * like the rows' labels, at a small control's height, inside a button that is the touch target
+ * (`.touch-frame`): a target tall, reaching `--keys-phone-chip-pad` past each side so neighbours'
+ * targets meet without overlapping, and mostly below the chip so it sits close under the
+ * environment filter without touching its target. The row takes the header's bottom padding
+ * (`-mb-3`): the target's own space under the chip is the gap to the first row. Long names truncate, and an edge fades while
+ * there's more to scroll that way (`.scroll-fade-x`).
  */
 function PhoneTagFilter({
   tags,
@@ -298,7 +300,7 @@ function PhoneTagFilter({
       ref={row}
       role="group"
       aria-label="Filter by tag"
-      className="scroll-fade-x -mx-4 flex overflow-x-auto overscroll-x-contain px-[calc(var(--space-l)-var(--keys-phone-chip-pad))] [scrollbar-width:none] md:hidden"
+      className="scroll-fade-x -mx-4 -mt-(--keys-phone-chip-tuck) -mb-3 flex overflow-x-auto overscroll-x-contain px-[calc(var(--space-l)-var(--keys-phone-chip-pad))] [scrollbar-width:none] md:hidden"
     >
       {tags.map((tag) => {
         const on = selected.includes(tag.id);
@@ -311,7 +313,7 @@ function PhoneTagFilter({
             onClick={() =>
               onChange(on ? selected.filter((id) => id !== tag.id) : [...selected, tag.id])
             }
-            className="touch-frame flex h-(--size-touch-target) max-w-[calc(var(--keys-phone-tag-max)+2*var(--keys-phone-chip-pad))] min-w-(--size-touch-target) shrink-0 items-center justify-center px-(--keys-phone-chip-pad)"
+            className="touch-frame flex h-(--size-touch-target) max-w-[calc(var(--keys-phone-tag-max)+2*var(--keys-phone-chip-pad))] min-w-(--size-touch-target) shrink-0 items-start justify-center px-(--keys-phone-chip-pad) pt-(--keys-phone-chip-reach-top)"
           >
             <TagFilterChip tag={tag} selected={on} />
           </button>

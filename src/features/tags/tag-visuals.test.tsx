@@ -16,9 +16,12 @@ function chip(selected: boolean) {
 }
 
 describe('TagFilterChip', () => {
-  it('is drawn as a row label on the tag tint, with no outline', () => {
+  it('is drawn as a row label on the tag tint, with no outline, at a small control height', () => {
     const el = chip(false);
-    expect(el.className).toContain('h-5');
+    expect(el.className).toContain('h-(--keys-phone-chip-height)');
+    expect(el.className).not.toContain('h-5');
+    expect(el.className).toContain('rounded-control');
+    expect(el.className).not.toContain('rounded-xs');
     expect(el.className).toContain('text-caption');
     expect(el.className).toContain('bg-(--tag-tint)');
     expect(el.className).not.toContain('ring');

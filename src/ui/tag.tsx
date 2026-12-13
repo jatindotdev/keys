@@ -17,6 +17,16 @@ const TONES: Record<Tone, string> = {
   colourStrong: 'bg-(--tag-fg) text-(--color-base)',
 };
 
+const SIZES = {
+  /** In a list row. */
+  row: 'h-5 rounded-xs px-1.5',
+  /**
+   * A small control's height and radius, for a label that is also a filter (the phone's tag
+   * chips), matching the environment filter beside it.
+   */
+  control: 'h-(--keys-phone-chip-height) rounded-control px-(--space-s)',
+} as const;
+
 /**
  * A small label: provider, kind, expiry, a status. Never wraps; a label longer than its
  * row (a long tag or provider name) is cut with an ellipsis and keeps its full text as a tooltip.
@@ -24,11 +34,13 @@ const TONES: Record<Tone, string> = {
 export function Tag({
   children,
   tone = 'neutral',
+  size = 'row',
   className,
   style,
 }: {
   children: ReactNode;
   tone?: Tone;
+  size?: keyof typeof SIZES;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -37,7 +49,8 @@ export function Tag({
       style={style}
       title={typeof children === 'string' ? children : undefined}
       className={cn(
-        'inline-flex h-5 max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium',
+        'inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap text-caption font-medium',
+        SIZES[size],
         TONES[tone],
         className,
       )}
