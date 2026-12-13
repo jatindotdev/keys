@@ -182,6 +182,22 @@ describe('keys new', () => {
     expect((await run(w, 'new', 'Z', '--kind', 'nope')).code).toBe(EXIT.usage);
   });
 
+  it('takes a license key from stdin, and moves a token into one', async () => {
+    const w = await loggedIn();
+    w.pipe('AAAA-BBBB\n');
+    const made = await run(w, 'new', 'Editor', '--kind', 'license key');
+    expect(made.code, made.err).toBe(EXIT.ok);
+    expect((await web(w, 'Editor')).version).toMatchObject({
+      kind: 'license-key',
+      fields: { license_key: 'AAAA-BBBB' },
+    });
+    w.pipe('CCCC-DDDD\n');
+    await run(w, 'new', 'Old', '--kind', 'token');
+    const moved = await run(w, 'kind', 'Old', 'license-key');
+    expect(moved.code, moved.err).toBe(EXIT.ok);
+    expect((await web(w, 'Old')).version?.fields).toEqual({ license_key: 'CCCC-DDDD' });
+  });
+
   it('a certificate gets its domains and expiry read, as Import does', async () => {
     const w = await loggedIn();
     const soon = new Date(Date.now() + 30 * DAY_MS);

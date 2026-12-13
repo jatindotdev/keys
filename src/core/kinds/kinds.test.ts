@@ -27,9 +27,9 @@ const mux: CustomKind = {
 };
 
 describe('shapes', () => {
-  it('has 23 shapes with unique ids and consistent references', () => {
-    expect(KINDS).toHaveLength(23);
-    expect(new Set(KINDS.map((k) => k.id)).size).toBe(23);
+  it('has 24 shapes with unique ids and consistent references', () => {
+    expect(KINDS).toHaveLength(24);
+    expect(new Set(KINDS.map((k) => k.id)).size).toBe(24);
     for (const k of KINDS) {
       const keys = k.fields.map((f) => f.key);
       expect(k.mainSecret === undefined || keys.includes(k.mainSecret), k.id).toBe(true);

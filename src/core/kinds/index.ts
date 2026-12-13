@@ -158,7 +158,7 @@ function shape(spec: ShapeSpec): KindDef {
 const MANUAL: ExpiryRule = { type: 'manual' };
 const READ_CERTIFICATE: ExpiryRule = { type: 'read', source: 'certificate' };
 
-/** The 23 built-in shapes, in the order a picker shows them. Ids are permanent. */
+/** The 24 built-in shapes, in the order a picker shows them. Ids are permanent. */
 export const KINDS: readonly KindDef[] = [
   shape({
     id: 'token',
@@ -255,6 +255,33 @@ export const KINDS: readonly KindDef[] = [
     colour: 'cyan',
     mainSecret: 'client_secret',
     searchTerms: ['client id', 'client secret', 'oauth app', 'app credentials'],
+  }),
+  shape({
+    id: 'license-key',
+    label: 'License key',
+    fields: [
+      f('license_key', 'License key', true, true),
+      f('licensed_to', 'Licensed to', false),
+      f('email', 'Email', false),
+      f('url', 'Product URL', false),
+    ],
+    filesHint: 'license file',
+    capabilities: ['env', 'push', 'files'],
+    expiry: MANUAL,
+    family: 'account',
+    colour: 'lime',
+    mainSecret: 'license_key',
+    searchTerms: [
+      'license',
+      'licence',
+      'licence key',
+      'software license',
+      'serial key',
+      'serial number',
+      'product key',
+      'activation key',
+    ],
+    defaultEnv: { license_key: 'LICENSE_KEY' },
   }),
   shape({
     id: 'webhook-secret',
