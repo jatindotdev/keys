@@ -1,11 +1,6 @@
 import { useEffect, useEffectEvent, useState, type PointerEvent } from 'react';
 
-/** How long a revealed value stays shown: the kit's `motion.duration.revealed`, read from the tokens. */
-function revealedMs(): number {
-  return Number.parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue('--motion-duration-revealed'),
-  );
-}
+import { cssTimeMs } from '@/lib/css-time';
 
 /**
  * Calls `hide` while `active` when the user looks away: the window loses focus or the tab
@@ -49,7 +44,7 @@ export function useReveal() {
     const timer = setTimeout(() => {
       setShown(false);
       setPeeking(false);
-    }, revealedMs());
+    }, cssTimeMs('--motion-duration-revealed'));
     return () => clearTimeout(timer);
   }, [visible]);
 

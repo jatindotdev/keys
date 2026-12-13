@@ -2,16 +2,10 @@ import { Copy01Icon, Tick02Icon } from '@hugeicons/core-free-icons';
 import { useEffect, useRef, useState } from 'react';
 
 import { cn } from '@/lib/cn';
+import { cssTimeMs } from '@/lib/css-time';
 
 import { IconButton } from './button';
 import { Icon } from './icon';
-
-/** How long the tick stays: the kit's `motion.duration.confirm`, read from the tokens. */
-function confirmMs(): number {
-  return Number.parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue('--motion-duration-confirm'),
-  );
-}
 
 /**
  * A copy button that answers in place: its glyph turns into a tick for a moment
@@ -27,7 +21,7 @@ export function CopyButton({ label, onCopy }: { label: string; onCopy: () => Pro
     if (!(await onCopy())) return;
     clearTimeout(timer.current);
     setCopied(true);
-    timer.current = setTimeout(() => setCopied(false), confirmMs());
+    timer.current = setTimeout(() => setCopied(false), cssTimeMs('--motion-duration-confirm'));
   }
 
   return (

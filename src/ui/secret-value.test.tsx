@@ -53,6 +53,16 @@ describe('SecretValue', () => {
     expect(revealed()).toBe(false);
   });
 
+  it('stays shown when the build writes the duration in seconds', () => {
+    document.documentElement.style.setProperty('--motion-duration-revealed', '30s');
+    render(<SecretValue value={VALUE} label="Key" secret clearAfterSeconds={30} />);
+    fireEvent.click(show());
+    act(() => {
+      vi.advanceTimersByTime(REVEALED_MS - 1);
+    });
+    expect(revealed()).toBe(true);
+  });
+
   it('hides again after the revealed duration', () => {
     setup();
     fireEvent.click(show());
