@@ -114,3 +114,26 @@ describe('SecretValue', () => {
     expect(revealed()).toBe(false);
   });
 });
+
+/** The classes that set a value box's size. */
+function sizeClasses(el: Element) {
+  return el.className.split(' ').filter((c) => /^(h-|max-h-|p-|py-|rounded|bg-)/.test(c));
+}
+
+/** The value's box, the first child of the row holding the eye. */
+function valueBox() {
+  const row = screen.getByRole('button', { name: /^(Show|Hide)$/ }).parentElement;
+  return row?.firstElementChild as Element;
+}
+
+describe('SecretValue layout', () => {
+  it.each([
+    ['one line', 'demo-license-1234'],
+    ['several lines', 'demo one\ndemo two'],
+  ])('keeps the same box hidden and shown (%s)', (_, value) => {
+    render(<SecretValue value={value} label="Key" secret block clearAfterSeconds={30} />);
+    const hidden = sizeClasses(valueBox());
+    fireEvent.click(show());
+    expect(sizeClasses(valueBox())).toEqual(hidden);
+  });
+});
