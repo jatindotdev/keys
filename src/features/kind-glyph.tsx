@@ -25,13 +25,15 @@ import {
   TokenSquareIcon,
   WebhookIcon,
 } from '@hugeicons/core-free-icons';
+import { type ReactNode, useState } from 'react';
 
 import { CUSTOM_KIND_COLOUR, kind } from '@/core/kinds';
-import { bundledLogo, type Website } from '@/core/logos';
+import { bundledLogo, iconHost, type Website } from '@/core/logos';
 import type { CredentialVersion, CustomKind } from '@/core/model';
 import { cn } from '@/lib/cn';
 import { Icon, type IconSvgElement } from '@/ui/icon';
 
+import { ICON_PATH } from '../../shared/icons';
 import { colourStyle } from './tags/tag-visuals';
 
 /**
@@ -113,33 +115,31 @@ function LogoImage({ src, className }: { src: string; className: string }) {
   return <img src={src} alt="" loading="lazy" className={cn('object-contain', className)} />;
 }
 
-/**
- * A credential's mark: its provider's or website's logo with the kind glyph in the
- * corner, else the kind glyph alone.
- */
-export function CredentialGlyph({
-  version,
+/** The logo's tile, with the kind glyph in its corner. */
+function LogoTile({
+  kindId,
   customKinds,
-  size = 'regular',
+  size,
+  plate,
+  children,
 }: {
-  version: Website & Pick<CredentialVersion, 'provider'>;
+  kindId: string;
   customKinds: CustomKind[];
-  size?: GlyphSize;
+  size: GlyphSize;
+  plate?: boolean;
+  children: ReactNode;
 }) {
-  const logo = bundledLogo(version, customKinds);
-  if (!logo) return <KindGlyph kindId={version.kind} customKinds={customKinds} size={size} />;
-  const { icon, style } = kindVisual(version.kind, customKinds);
-  const { tile, logo: box, badge } = TILE[size];
+  const { icon, style } = kindVisual(kindId, customKinds);
+  const { tile, badge } = TILE[size];
   return (
     <span className={cn('relative inline-flex shrink-0', tile)} aria-hidden>
       <span
         className={cn(
           'inline-flex size-full items-center justify-center rounded-[inherit] border border-hairline bg-raised',
-          logo.plate && 'dark:bg-(--keys-logo-plate)',
+          plate && 'dark:bg-(--keys-logo-plate)',
         )}
       >
-        <LogoImage src={logo.src} className={cn(box, logo.darkSrc && 'dark:hidden')} />
-        {logo.darkSrc && <LogoImage src={logo.darkSrc} className={cn(box, 'hidden dark:block')} />}
+        {children}
       </span>
       <span className={cn('absolute rounded-full bg-base p-px', badge)}>
         <span
@@ -150,5 +150,73 @@ export function CredentialGlyph({
         </span>
       </span>
     </span>
+  );
+}
+
+/**
+ * A website's own icon, through the Worker. The kind glyph holds the tile until the
+ * image has loaded, and stays when there's none.
+ */
+function SiteGlyph({
+  host,
+  kindId,
+  customKinds,
+  size,
+}: {
+  host: string;
+  kindId: string;
+  customKinds: CustomKind[];
+  size: GlyphSize;
+}) {
+  const [state, setState] = useState<'loading' | 'loaded' | 'missing'>('loading');
+  const glyph = <KindGlyph kindId={kindId} customKinds={customKinds} size={size} />;
+  if (state === 'missing') return glyph;
+  return (
+    <span className={cn('relative inline-flex shrink-0', TILE[size].tile)} aria-hidden>
+      {state === 'loading' && glyph}
+      <span className={cn('absolute inset-0', state === 'loading' && 'opacity-0')}>
+        <LogoTile kindId={kindId} customKinds={customKinds} size={size} plate>
+          <img
+            src={`${ICON_PATH}?domain=${encodeURIComponent(host)}`}
+            alt=""
+            loading="lazy"
+            onLoad={() => setState('loaded')}
+            onError={() => setState('missing')}
+            className={cn('rounded-xs object-contain', TILE[size].logo)}
+          />
+        </LogoTile>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A credential's mark: its provider's or website's bundled logo, else (with `remote`)
+ * the website's own icon, each with the kind glyph in the corner; else the glyph alone.
+ */
+export function CredentialGlyph({
+  version,
+  customKinds,
+  size = 'regular',
+  remote = true,
+}: {
+  version: Website & Pick<CredentialVersion, 'provider'>;
+  customKinds: CustomKind[];
+  size?: GlyphSize;
+  /** Off while the website is being typed, so half a host name is never asked for. */
+  remote?: boolean;
+}) {
+  const logo = bundledLogo(version, customKinds);
+  const shared = { kindId: version.kind, customKinds, size };
+  if (!logo) {
+    const host = remote ? iconHost(version, customKinds) : undefined;
+    return host ? <SiteGlyph key={host} host={host} {...shared} /> : <KindGlyph {...shared} />;
+  }
+  const box = TILE[size].logo;
+  return (
+    <LogoTile {...shared} plate={logo.plate}>
+      <LogoImage src={logo.src} className={cn(box, logo.darkSrc && 'dark:hidden')} />
+      {logo.darkSrc && <LogoImage src={logo.darkSrc} className={cn(box, 'hidden dark:block')} />}
+    </LogoTile>
   );
 }

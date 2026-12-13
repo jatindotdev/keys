@@ -5,6 +5,7 @@
  */
 import { isSecretField } from '../kinds';
 import type { CredentialVersion, CustomKind } from '../model';
+import { consoleUrl } from '../providers';
 import manifest from './manifest.json';
 
 export interface BundledLogo {
@@ -87,4 +88,15 @@ export function bundledLogo(
   const host = websiteHost(v, customKinds);
   const id = host ? providerAt(host) : undefined;
   return id ? logo(id) : undefined;
+}
+
+/**
+ * The host to ask for an icon when there's no bundled logo: the credential's website,
+ * else its provider's console.
+ */
+export function iconHost(
+  v: Website & Pick<CredentialVersion, 'provider'>,
+  customKinds?: readonly CustomKind[],
+): string | undefined {
+  return websiteHost(v, customKinds) ?? hostOf(consoleUrl(v.provider) ?? '');
 }

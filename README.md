@@ -67,11 +67,11 @@
 </p>
 <p align="center"><sub>Drop a folder. Keys sorts it, tags it and reads the expiry.</sub></p>
 
-Credentials from known providers show the provider’s logo, with the kind as a badge. The logos ship with the app, and all marks belong to their owners.
+Credentials from known providers show the provider’s logo, with the kind as a badge. The logos ship with the app, and all marks belong to their owners. For other websites, your Worker fetches the site’s own icon and caches it; no icon service is involved.
 
 ## Security model
 
-- Your browser encrypts everything with [age](https://age-encryption.org) before it leaves. The Worker and R2 only ever hold ciphertext.
+- Your browser encrypts everything with [age](https://age-encryption.org) before it leaves. R2 only ever holds ciphertext. The one thing your Worker learns is the host of a website whose icon it fetches.
 - Unlock with a passkey, or with the recovery key you save when you set up. The Mac CLI unlocks with Touch ID through the Secure Enclave.
 - Every save is a new object. Nothing is overwritten, so history and undo keep working and two saves at once can't lose data.
 - Cloudflare Access sits in front, so nobody else reaches the app at all.

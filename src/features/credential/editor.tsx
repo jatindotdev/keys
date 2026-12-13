@@ -766,7 +766,7 @@ function EditorForm({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3 rounded-card bg-card px-3 py-2.5">
-        <CredentialGlyph version={draft} customKinds={custom} />
+        <CredentialGlyph version={draft} customKinds={custom} remote={false} />
         <span className="min-w-0 flex-1 truncate text-primary">{def?.label ?? draft.kind}</span>
         {isNew && (
           <Button size="small" variant="ghost" onClick={onChangeKind}>

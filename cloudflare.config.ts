@@ -9,8 +9,14 @@ export default defineConfig({
     name: 'keys',
     entrypoint: 'worker/index.ts',
     compatibilityDate: '2026-11-01',
+    // Icon fetches go out over the public internet, even to hosts in this zone.
+    compatibilityFlags: ['global_fetch_strictly_public'],
+    // No invocation logs or traces: a request's URL or an outgoing fetch would name
+    // the websites in the vault. The Worker's own errors are still logged.
     observability: {
       enabled: true,
+      logs: { enabled: true, invocationLogs: false },
+      traces: { enabled: false },
     },
     // Every request runs the Worker first, so nothing, not even index.html, is
     // served before the Cloudflare Access check passes.

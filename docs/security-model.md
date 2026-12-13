@@ -132,7 +132,12 @@ It never sees a credential's name, value, notes or a file's contents.
 - **Dev bypass is local only.** `DEV_SKIP_ACCESS` (for local development) works only when neither `ACCESS_AUD` nor `ACCESS_TEAM_DOMAIN` is set and the request's hostname is `localhost` or `127.0.0.1`. A deployment sets both, so the flag never applies there. When it's ignored, the Worker logs one warning (`skipsAccess` in `worker/access.ts`).
 - **No workers.dev or preview URLs.** Both would skip Access, so both are off (`cloudflare.config.ts`).
 - **Format check before CLI saves.** The Worker reports the newest vault format its app writes at `GET /api/version`, behind Access. The CLI won't save a newer format than the deployed app reads: it stops with "Your Keys app is older than this CLI. Redeploy it first." (`cli/app-version.ts`). Reading still works.
-- **No third-party requests.** Fonts and icons are bundled, and the CSP allows only your own origin.
+- **No third-party requests from the page.** Fonts and provider logos are bundled, and the CSP allows only your own origin.
+- **Website icons** are the one exception to "the server sees only ciphertext". For a credential with a website and no bundled logo, your browser asks the Worker for `/api/icon?domain=<host>`, and the Worker fetches the icon from that site.
+  - **Who learns the host:** your Worker and Cloudflare (which also caches the answer under it for a week, or a day when there's no icon), the website itself, and your browser's HTTP cache. Clearing site data empties the last one.
+  - **Not logged by the Worker:** invocation logs and traces are turned off. Cloudflare's own zone analytics are outside the app's control.
+  - **What can be fetched:** public host names over https on the default port, every redirect checked again, no cookies or credentials forwarded, size and time caps, and only real images. An image is served with a sandboxing CSP and only ever drawn by an `<img>`.
+  - **Not covered:** a Worker can't look up a host's address first, so a public name pointing at a private address relies on Cloudflare not routing there (`global_fetch_strictly_public`).
 
 ## Installing the CLI
 

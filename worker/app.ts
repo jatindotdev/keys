@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 
+import { ICON_PATH } from '../shared/icons';
 import {
   type ApiError,
   isDeletableKey,
@@ -10,6 +11,7 @@ import {
 } from '../shared/objects';
 import { type AppVersion, UNKNOWN_BUILD, VAULT_FORMAT, VERSION_PATH } from '../shared/version';
 import { type AccessConfig, accessCaller, type Caller } from './access';
+import { findIcon, forBrowser, iconResponse, publicHost } from './site-icon';
 
 export interface Bindings extends AccessConfig {
   VAULT: R2Bucket;
@@ -112,6 +114,24 @@ app.get(VERSION_PATH, (c) =>
     'cache-control': 'no-store',
   }),
 );
+
+/**
+ * A website's icon (`site-icon.ts`), cached by Cloudflare under a made-up URL. The
+ * host is never logged: invocation logs and traces are off (`cloudflare.config.ts`).
+ */
+app.get(ICON_PATH, async (c) => {
+  const host = (c.req.query('domain') ?? '').toLowerCase();
+  const own = new URL(c.req.url).hostname;
+  if (!publicHost(host, own)) return c.json(fail('bad-key'), 400);
+  // The Workers cache; a plain Node run (tests) has none.
+  const cache = typeof caches === 'undefined' ? undefined : caches.default;
+  const key = `https://${own}/__icons/${host}`;
+  const cached = await cache?.match(key);
+  if (cached) return forBrowser(cached);
+  const response = iconResponse(await findIcon(host, (url, init) => fetch(url, init), own));
+  c.executionCtx.waitUntil(cache?.put(key, response.clone()) ?? Promise.resolve());
+  return forBrowser(response);
+});
 
 app.all('/api/*', (c) => c.json(fail('not-found'), 404));
 
