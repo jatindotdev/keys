@@ -1,0 +1,262 @@
+{
+  "stripe": {
+    "dark": false,
+    "domains": ["stripe.com"],
+    "source": "svgl:stripe.svg"
+  },
+  "github": {
+    "dark": true,
+    "domains": ["github.com"],
+    "source": "svgl:github_light.svg"
+  },
+  "gitlab": {
+    "dark": false,
+    "domains": ["gitlab.com"],
+    "source": "svgl:gitlab.svg"
+  },
+  "openai": {
+    "dark": true,
+    "domains": ["openai.com", "chatgpt.com"],
+    "source": "svgl:openai.svg"
+  },
+  "anthropic": {
+    "dark": true,
+    "domains": ["anthropic.com", "claude.com", "claude.ai"],
+    "source": "svgl:anthropic_black.svg"
+  },
+  "cloudflare": {
+    "dark": false,
+    "domains": ["cloudflare.com"],
+    "source": "svgl:cloudflare.svg"
+  },
+  "aws": {
+    "dark": true,
+    "domains": ["aws.amazon.com", "awsapps.com"],
+    "source": "svgl:aws_light.svg"
+  },
+  "google-cloud": {
+    "dark": false,
+    "domains": ["cloud.google.com", "console.firebase.google.com"],
+    "source": "svgl:google-cloud.svg"
+  },
+  "azure": {
+    "dark": false,
+    "domains": ["azure.com", "entra.microsoft.com"],
+    "source": "svgl:azure.svg"
+  },
+  "apple": {
+    "dark": true,
+    "domains": ["apple.com"],
+    "source": "svgl:apple.svg"
+  },
+  "expo": {
+    "dark": true,
+    "domains": ["expo.dev"],
+    "source": "svgl:expo.svg"
+  },
+  "supabase": {
+    "dark": false,
+    "domains": ["supabase.com", "supabase.co"],
+    "source": "svgl:supabase.svg"
+  },
+  "vercel": {
+    "dark": true,
+    "domains": ["vercel.com"],
+    "source": "svgl:vercel.svg"
+  },
+  "netlify": {
+    "dark": true,
+    "domains": ["netlify.com"],
+    "source": "svgl:netlify_light.svg"
+  },
+  "flyio": {
+    "dark": false,
+    "domains": ["fly.io"],
+    "source": "svgl:fly.svg"
+  },
+  "railway": {
+    "dark": true,
+    "domains": ["railway.com", "railway.app"],
+    "source": "svgl:railway.svg"
+  },
+  "render": {
+    "dark": true,
+    "domains": ["render.com"],
+    "source": "svgl:render_black.svg"
+  },
+  "heroku": {
+    "dark": true,
+    "domains": ["heroku.com"],
+    "source": "svgl:heroku.svg"
+  },
+  "digitalocean": {
+    "dark": false,
+    "domains": ["digitalocean.com"],
+    "source": "svgl:digitalocean.svg"
+  },
+  "neon": {
+    "dark": false,
+    "domains": ["neon.tech", "neon.com"],
+    "source": "svgl:neon.svg"
+  },
+  "planetscale": {
+    "dark": true,
+    "domains": ["planetscale.com"],
+    "source": "svgl:planetscale.svg"
+  },
+  "upstash": {
+    "dark": false,
+    "domains": ["upstash.com"],
+    "source": "svgl:upstash.svg"
+  },
+  "mongodb-atlas": {
+    "dark": true,
+    "domains": ["mongodb.com"],
+    "source": "svgl:mongodb-icon-light.svg"
+  },
+  "turso": {
+    "dark": true,
+    "domains": ["turso.tech"],
+    "source": "svgl:turso-light.svg"
+  },
+  "sentry": {
+    "dark": true,
+    "domains": ["sentry.io"],
+    "source": "svgl:sentry.svg"
+  },
+  "datadog": {
+    "dark": true,
+    "domains": ["datadoghq.com", "datadoghq.eu"],
+    "source": "svgl:datadog.svg"
+  },
+  "posthog": {
+    "dark": true,
+    "domains": ["posthog.com"],
+    "source": "svgl:posthog.svg"
+  },
+  "twilio": {
+    "dark": false,
+    "domains": ["twilio.com"],
+    "source": "svgl:twilio.svg"
+  },
+  "sendgrid": {
+    "dark": false,
+    "domains": ["sendgrid.com"],
+    "source": "iconify:sendgrid-icon"
+  },
+  "resend": {
+    "dark": true,
+    "domains": ["resend.com"],
+    "source": "svgl:resend-icon-black.svg"
+  },
+  "mailgun": {
+    "dark": false,
+    "domains": ["mailgun.com"],
+    "source": "iconify:mailgun-icon"
+  },
+  "slack": {
+    "dark": false,
+    "domains": ["slack.com"],
+    "source": "svgl:slack.svg"
+  },
+  "discord": {
+    "dark": false,
+    "domains": ["discord.com"],
+    "source": "svgl:discord.svg"
+  },
+  "telegram": {
+    "dark": false,
+    "domains": ["telegram.org", "t.me"],
+    "source": "svgl:telegram.svg"
+  },
+  "linear": {
+    "dark": false,
+    "domains": ["linear.app"],
+    "source": "svgl:linear.svg"
+  },
+  "notion": {
+    "dark": false,
+    "domains": ["notion.so", "notion.com"],
+    "source": "svgl:notion.svg"
+  },
+  "atlassian": {
+    "dark": false,
+    "domains": ["atlassian.com", "atlassian.net"],
+    "source": "svgl:atlassian.svg"
+  },
+  "npm": {
+    "dark": false,
+    "domains": ["npmjs.com"],
+    "source": "svgl:npm.svg"
+  },
+  "pypi": {
+    "dark": false,
+    "domains": ["pypi.org"],
+    "source": "iconify:pypi"
+  },
+  "docker-hub": {
+    "dark": false,
+    "domains": ["docker.com"],
+    "source": "svgl:docker.svg"
+  },
+  "huggingface": {
+    "dark": false,
+    "domains": ["huggingface.co"],
+    "source": "svgl:hugging_face.svg"
+  },
+  "replicate": {
+    "dark": true,
+    "domains": ["replicate.com"],
+    "source": "svgl:replicate_light.svg"
+  },
+  "groq": {
+    "dark": false,
+    "domains": ["groq.com"],
+    "source": "svgl:groq.svg"
+  },
+  "mistral": {
+    "dark": false,
+    "domains": ["mistral.ai"],
+    "source": "svgl:mistral-ai_logo.svg"
+  },
+  "algolia": {
+    "dark": true,
+    "domains": ["algolia.com"],
+    "source": "si:algolia:003DFF"
+  },
+  "clerk": {
+    "dark": true,
+    "domains": ["clerk.com"],
+    "source": "svgl:clerk-icon-light.svg"
+  },
+  "auth0": {
+    "dark": false,
+    "domains": ["auth0.com"],
+    "source": "svgl:auth0.svg"
+  },
+  "shopify": {
+    "dark": false,
+    "domains": ["shopify.com"],
+    "source": "svgl:shopify.svg"
+  },
+  "1password": {
+    "dark": true,
+    "domains": ["1password.com"],
+    "source": "svgl:1password-light.svg"
+  },
+  "terraform-cloud": {
+    "dark": false,
+    "domains": ["terraform.io", "hashicorp.com"],
+    "source": "svgl:terraform.svg"
+  },
+  "pulumi": {
+    "dark": false,
+    "domains": ["pulumi.com"],
+    "source": "svgl:pulumi.svg"
+  },
+  "mapbox": {
+    "dark": true,
+    "domains": ["mapbox.com"],
+    "source": "iconify:mapbox-icon"
+  }
+}

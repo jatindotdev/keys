@@ -148,6 +148,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 /** A year: the longest `max-age` browsers honour, for files named by their content hash. */
 const IMMUTABLE_MAX_AGE = 365 * 24 * 60 * 60;
+/** A day. */
+const LOGO_MAX_AGE = 24 * 60 * 60;
 
 /**
  * How long a browser may keep each kind of file. Cloudflare's asset handling sends
@@ -156,6 +158,7 @@ const IMMUTABLE_MAX_AGE = 365 * 24 * 60 * 60;
  * - `sw.js` (which removes the service worker of earlier builds) is never stored.
  * - Pages revalidate on every load, so a reload always gets the current `index.html`.
  * - Hashed build files (`/assets/`) never change under a name.
+ * - Provider logos (`/logos/`) change rarely, so a day is kept without asking.
  * `private` because every file sits behind Cloudflare Access.
  */
 export function cacheControlFor(pathname: string, contentType: string | null) {
@@ -163,6 +166,9 @@ export function cacheControlFor(pathname: string, contentType: string | null) {
   if (contentType?.startsWith('text/html')) return 'private, no-cache';
   if (pathname.startsWith('/assets/')) {
     return `private, max-age=${IMMUTABLE_MAX_AGE}, immutable`;
+  }
+  if (pathname.startsWith('/logos/') && contentType?.startsWith('image/')) {
+    return `private, max-age=${LOGO_MAX_AGE}`;
   }
   return null;
 }

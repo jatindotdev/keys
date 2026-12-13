@@ -23,7 +23,7 @@ import { Kbd } from '@/ui/kbd';
 import { EnvironmentTag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
-import { KindGlyph } from '../kind-glyph';
+import { CredentialGlyph } from '../kind-glyph';
 import { TagTile } from '../tags/tag-visuals';
 import { setUi, useUi } from '../ui-state';
 import { useVault } from '../vault-hooks';
@@ -227,7 +227,7 @@ function PaletteBody() {
               )}
             >
               {version ? (
-                <KindGlyph kindId={version.kind} customKinds={vault.customKinds} />
+                <CredentialGlyph version={version} customKinds={vault.customKinds} />
               ) : tag ? (
                 <TagTile tag={tag} />
               ) : (

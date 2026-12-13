@@ -22,7 +22,7 @@ import { Select } from '@/ui/select';
 import { EnvironmentTag, Tag } from '@/ui/tag';
 
 import { formatDate } from '../credential/format';
-import { KindGlyph } from '../kind-glyph';
+import { CredentialGlyph } from '../kind-glyph';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -109,7 +109,7 @@ export function ReviewRow({
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="flex min-w-0 flex-1 basis-48 items-center gap-3">
-            <KindGlyph kindId={c.kind} customKinds={customKinds} />
+            <CredentialGlyph version={c} customKinds={customKinds} />
             <input
               value={c.name}
               onChange={(e) =>

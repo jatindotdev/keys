@@ -34,7 +34,7 @@ import { SecretValue } from '@/ui/secret-value';
 import { EnvironmentTag, Tag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
-import { KindGlyph } from '../kind-glyph';
+import { CredentialGlyph } from '../kind-glyph';
 import { ExpiryTag } from '../list/expiry-tag';
 import { TagChip } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
@@ -228,7 +228,7 @@ export function CredentialDetail({ id }: { id: string }) {
       </div>
 
       <header className="flex items-start gap-4">
-        <KindGlyph kindId={v.kind} customKinds={vault.customKinds} size="large" />
+        <CredentialGlyph version={v} customKinds={vault.customKinds} size="large" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="text-window font-semibold leading-heading text-balance text-primary [overflow-wrap:anywhere]">
             {v.name}

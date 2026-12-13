@@ -58,7 +58,7 @@ import { Select } from '@/ui/select';
 import { Switch } from '@/ui/switch';
 import { useSession } from '@/vault/react';
 
-import { KindGlyph } from '../kind-glyph';
+import { CredentialGlyph, KindGlyph } from '../kind-glyph';
 import { TagPicker } from '../tags/tag-picker';
 import { setUi, useUi, type UiState } from '../ui-state';
 import { useVault } from '../vault-hooks';
@@ -766,7 +766,7 @@ function EditorForm({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3 rounded-card bg-card px-3 py-2.5">
-        <KindGlyph kindId={draft.kind} customKinds={custom} />
+        <CredentialGlyph version={draft} customKinds={custom} />
         <span className="min-w-0 flex-1 truncate text-primary">{def?.label ?? draft.kind}</span>
         {isNew && (
           <Button size="small" variant="ghost" onClick={onChangeKind}>

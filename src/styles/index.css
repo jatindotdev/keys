@@ -180,6 +180,8 @@
 
   /* The detail header's kind glyph, drawn at its real size so its stroke matches every other icon. */
   --keys-kind-glyph-large: calc(var(--size-icon-empty-state-min) - var(--space-xs));
+  /* The kind glyph in the corner of a logo tile. */
+  --keys-kind-badge-icon: calc(var(--size-icon-row) - var(--space-xxs));
 
   /* How far a new row or panel rises as it fades in. */
   --keys-enter-offset: var(--motion-distance-swap-offset);

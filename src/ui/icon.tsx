@@ -12,6 +12,7 @@ const SIZES = {
   sidebar: 'var(--size-icon-sidebar)',
   empty: 'var(--size-icon-empty-state-max)',
   glyph: 'var(--keys-kind-glyph-large)',
+  badge: 'var(--keys-kind-badge-icon)',
 } as const;
 
 export type IconSize = keyof typeof SIZES;

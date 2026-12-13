@@ -67,6 +67,8 @@
 </p>
 <p align="center"><sub>Drop a folder. Keys sorts it, tags it and reads the expiry.</sub></p>
 
+Credentials from known providers show the provider’s logo, with the kind as a badge. The logos ship with the app, and all marks belong to their owners.
+
 ## Security model
 
 - Your browser encrypts everything with [age](https://age-encryption.org) before it leaves. The Worker and R2 only ever hold ciphertext.

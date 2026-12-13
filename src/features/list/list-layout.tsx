@@ -31,7 +31,7 @@ import { Segmented } from '@/ui/segmented';
 import { ENVIRONMENT_LABELS, EnvironmentTag, Tag } from '@/ui/tag';
 import { useScrollEdges } from '@/ui/use-scroll-edges';
 
-import { KindGlyph } from '../kind-glyph';
+import { CredentialGlyph } from '../kind-glyph';
 import { SyncStatus } from '../shell/sync-status';
 import { TagFilterChip } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
@@ -352,7 +352,7 @@ function CredentialRow({
           'group-focus-visible/list:outline-(length:--border-focus-ring) group-focus-visible/list:outline-focus group-focus-visible/list:-outline-offset-(length:--border-focus-ring)',
       )}
     >
-      <KindGlyph kindId={current.kind} customKinds={vault.customKinds} />
+      <CredentialGlyph version={current} customKinds={vault.customKinds} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-body font-medium text-primary" title={current.name}>
           {current.name}
