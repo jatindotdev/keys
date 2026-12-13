@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { constants } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,9 +15,7 @@ import { ensureDir, readJson, writePrivate } from './files';
  * and `Keys.app` in `cli/dist/` without `version.json`. Either way the helper
  * sits next to the bundle, and `version.json` there is what marks an installed copy.
  *
- * Release files come over plain HTTPS from the public release URLs. A private
- * repo answers those with 404, so `gh` (signed in to an account that can read
- * the repo) is the fallback.
+ * Release files come over plain HTTPS from the public release URLs.
  */
 
 /** The GitHub repo the CLI ships from. Keep it equal to `REPO` in `cli/install.sh`. */
@@ -91,20 +90,6 @@ export function shortSha(commit: string): string {
   return commit.slice(0, SHORT_SHA);
 }
 
-/** Runs `gh` and returns its stdout, or undefined when gh is missing, fails or is slow. */
-export function gh(
-  args: string[],
-  timeoutMs = UPDATE_CHECK_TIMEOUT_MS,
-): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const child = spawn('gh', args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: timeoutMs });
-    let out = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
-    child.on('error', () => resolve(undefined));
-    child.on('close', (code) => resolve(code === 0 ? out : undefined));
-  });
-}
-
 /** A release file's public URL. */
 export function releaseUrl(file: string): string {
   return `https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${file}`;
@@ -120,37 +105,21 @@ export async function httpText(url: string, timeoutMs: number): Promise<string |
   }
 }
 
-/** How release files are fetched; tests replace both. */
-export interface ReleaseSources {
-  http: (url: string, timeoutMs: number) => Promise<string | undefined>;
-  gh: (args: string[], timeoutMs: number) => Promise<string | undefined>;
-}
+/** How release files are fetched; tests replace it. */
+export type FetchText = (url: string, timeoutMs: number) => Promise<string | undefined>;
 
-const SOURCES: ReleaseSources = { http: httpText, gh };
-
-/**
- * One file of the release as text: from its public URL, else through `gh`
- * (a private repo). Undefined when neither works.
- */
-export async function releaseFile(
+/** One file of the release as text, or undefined when it can't be fetched. */
+export function releaseFile(
   file: string,
   timeoutMs: number,
-  sources: ReleaseSources = SOURCES,
+  fetchText: FetchText = httpText,
 ): Promise<string | undefined> {
-  return (
-    (await sources.http(releaseUrl(file), timeoutMs)) ??
-    (await sources.gh(
-      ['release', 'download', RELEASE_TAG, '-R', REPO, '-p', file, '-O', '-'],
-      timeoutMs,
-    ))
-  );
+  return fetchText(releaseUrl(file), timeoutMs);
 }
 
 /** The newest published build, read from the release's `version.json`. Undefined when offline. */
-export async function latestBuild(
-  sources: ReleaseSources = SOURCES,
-): Promise<BuildInfo | undefined> {
-  const text = await releaseFile(VERSION_FILE, UPDATE_CHECK_TIMEOUT_MS, sources);
+export async function latestBuild(fetchText: FetchText = httpText): Promise<BuildInfo | undefined> {
+  const text = await releaseFile(VERSION_FILE, UPDATE_CHECK_TIMEOUT_MS, fetchText);
   if (text === undefined) return undefined;
   try {
     return parseBuildInfo(JSON.parse(text));
@@ -171,7 +140,7 @@ export interface UpdateCheck {
   /** The running build's commit. */
   installed: string;
   now: number;
-  /** Fetches the newest build; undefined when it can't (offline, or a private repo without gh). */
+  /** Fetches the newest build; undefined when it can't (no connection). */
   fetchLatest: () => Promise<BuildInfo | undefined>;
 }
 
@@ -201,27 +170,75 @@ export async function checkForUpdate(check: UpdateCheck): Promise<string | undef
   }
 }
 
+/** Redraws per second of the line shown while the installer is fetched. */
+const SPINNER_FPS = 10;
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const CLEAR_LINE = '\r\x1b[K';
+/** A shell's exit status for a signal is this plus the signal's number. */
+const SIGNAL_EXIT_BASE = 128;
+
+/**
+ * The progress line until the installer takes it over, on a terminal only.
+ * Returns what clears it. Ctrl+C while it shows leaves a clean line.
+ */
+function fetchingLine(out: NodeJS.WriteStream = process.stderr): () => void {
+  if (!out.isTTY || process.env.TERM === 'dumb') return () => undefined;
+  let frame = 0;
+  const draw = () =>
+    out.write(`\r${SPINNER.charAt(frame++ % SPINNER.length)} Fetching    installer\x1b[K`);
+  const interrupted = () => {
+    out.write(CLEAR_LINE);
+    process.exit(SIGNAL_EXIT_BASE + constants.signals.SIGINT);
+  };
+  draw();
+  const timer = setInterval(draw, 1000 / SPINNER_FPS);
+  process.once('SIGINT', interrupted);
+  return () => {
+    clearInterval(timer);
+    process.off('SIGINT', interrupted);
+    out.write(CLEAR_LINE);
+  };
+}
+
+/**
+ * Runs `script` with `sh`. Ctrl+C and kill are passed to it, and this waits for
+ * it to stop, so nothing is left running. Resolves with its exit status.
+ */
+export function runScript(script: string, env: NodeJS.ProcessEnv): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn('sh', ['-s'], { stdio: ['pipe', 'inherit', 'inherit'], env });
+    const forward = (signal: NodeJS.Signals) => child.kill(signal);
+    process.on('SIGINT', forward);
+    process.on('SIGTERM', forward);
+    const finish = (code: number) => {
+      process.off('SIGINT', forward);
+      process.off('SIGTERM', forward);
+      resolve(code);
+    };
+    child.on('error', () => finish(EXIT.failed));
+    child.on('close', (code, signal) =>
+      finish(code ?? (signal ? SIGNAL_EXIT_BASE + constants.signals[signal] : EXIT.failed)),
+    );
+    child.stdin.end(script);
+  });
+}
+
 /**
  * `keys update`: runs the release's own `install.sh`, so a fix to the
  * installer reaches the next update. It installs into the running copy's
  * folder, verifies `SHA256SUMS` and prints old → new commit. From a repo build
  * it installs the default copy.
  */
-export async function update(
-  dir: string,
-  installed: BuildInfo | undefined,
-  say: (message: string) => void,
-): Promise<number> {
-  say('Fetching the installer...');
-  const script = await releaseFile(INSTALLER, INSTALLER_TIMEOUT_MS);
+export async function update(dir: string, installed: BuildInfo | undefined): Promise<number> {
+  const clear = fetchingLine();
+  let script: string | undefined;
+  try {
+    script = await releaseFile(INSTALLER, INSTALLER_TIMEOUT_MS);
+  } finally {
+    clear();
+  }
   if (script === undefined) {
     throw new CliError(`Can’t download the installer. Check your connection, then try again.`);
   }
-  const env = installed ? { ...process.env, KEYS_CLI_DIR: dir } : process.env;
-  return new Promise((resolve) => {
-    const child = spawn('sh', ['-s'], { stdio: ['pipe', 'inherit', 'inherit'], env });
-    child.on('error', () => resolve(EXIT.failed));
-    child.on('close', (code) => resolve(code ?? EXIT.failed));
-    child.stdin.end(script);
-  });
+  return runScript(script, installed ? { ...process.env, KEYS_CLI_DIR: dir } : process.env);
 }

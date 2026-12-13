@@ -1,6 +1,7 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -101,7 +102,7 @@ describe('daily update check', () => {
     ).toBeUndefined();
   });
 
-  it('is silent offline or without gh, and still waits a day', async () => {
+  it('is silent without a connection, and still waits a day', async () => {
     const home = await tempDir();
     const fetchLatest = vi.fn<() => Promise<BuildInfo | undefined>>(() =>
       Promise.resolve(undefined),
@@ -120,43 +121,25 @@ describe('daily update check', () => {
 });
 
 type Fetcher = (target: string, timeoutMs: number) => Promise<string | undefined>;
-type GhCall = (args: string[], timeoutMs: number) => Promise<string | undefined>;
 const VERSION = '{"commit":"abc","builtAt":"2026-12-04T10:00:00Z"}';
 const unreachable = () => Promise.resolve(undefined);
 
 describe('release files', () => {
-  it('come from the public release URL, without gh', async () => {
-    const http = vi.fn<Fetcher>(() => Promise.resolve(VERSION));
-    const ghCall = vi.fn<GhCall>(unreachable);
-    expect(await latestBuild({ http, gh: ghCall })).toEqual({
+  it('come from the public release URL', async () => {
+    const fetchText = vi.fn<Fetcher>(() => Promise.resolve(VERSION));
+    expect(await latestBuild(fetchText)).toEqual({
       commit: 'abc',
       builtAt: '2026-12-04T10:00:00Z',
     });
-    expect(http).toHaveBeenCalledWith(
+    expect(fetchText).toHaveBeenCalledWith(
       `https://github.com/${REPO}/releases/download/${RELEASE_TAG}/version.json`,
       expect.any(Number),
     );
-    expect(ghCall).not.toHaveBeenCalled();
   });
 
-  it('fall back to gh when the URL fails, as a private repo’s does', async () => {
-    const ghCall = vi.fn<GhCall>(() => Promise.resolve('script'));
-    expect(await releaseFile('install.sh', 1000, { http: unreachable, gh: ghCall })).toBe('script');
-    expect(ghCall.mock.calls[0]?.[0]).toEqual([
-      'release',
-      'download',
-      RELEASE_TAG,
-      '-R',
-      REPO,
-      '-p',
-      'install.sh',
-      '-O',
-      '-',
-    ]);
-  });
-
-  it('are undefined when neither works', async () => {
-    expect(await latestBuild({ http: unreachable, gh: unreachable })).toBeUndefined();
+  it('are undefined when the URL fails', async () => {
+    expect(await latestBuild(unreachable)).toBeUndefined();
+    expect(await releaseFile('install.sh', 1000, unreachable)).toBeUndefined();
   });
 
   it('name the same repo as install.sh', async () => {
@@ -169,7 +152,7 @@ describe('release files', () => {
 /**
  * Runs `install.sh` with the release's files, as given, in a local folder:
  * curl reads them through `KEYS_RELEASE_URL` (a file:// URL). With
- * `via: 'gh'` that URL leads nowhere and a fake `gh` copies them instead.
+ * `reachable: false` that URL leads nowhere.
  */
 /**
  * `Keys.app.zip` as the release ships it, with `body` as the helper. Zipped
@@ -200,13 +183,11 @@ async function install(
   release: Record<string, string | Buffer>,
   sums?: string,
   installed?: Record<string, string>,
-  via: 'curl' | 'gh' | 'nothing' = 'curl',
+  reachable = true,
 ) {
   const root = await tempDir();
   const assets = join(root, 'release');
-  const fakeBin = join(root, 'fake-bin');
   await mkdir(assets);
-  await mkdir(fakeBin);
   for (const [name, body] of Object.entries(release)) await writeFile(join(assets, name), body);
   await writeFile(
     join(assets, 'SHA256SUMS'),
@@ -215,22 +196,6 @@ async function install(
         .map(([name, body]) => `${sha(body)}  ${name}\n`)
         .join(''),
   );
-  // `gh release download <tag> -R <repo> -D <dir> -p <file>...`: copies each file.
-  await writeFile(
-    join(fakeBin, 'gh'),
-    `#!/bin/sh
-[ "$FAKE_GH" = works ] || exit 1
-dest=.
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -D) dest=$2; shift 2 ;;
-    -p) cp "$FAKE_RELEASE/$2" "$dest/" || exit 1; shift 2 ;;
-    *) shift ;;
-  esac
-done
-`,
-  );
-  await chmod(join(fakeBin, 'gh'), 0o755);
   const installDir = join(root, 'share', 'keys-cli');
   const binDir = join(root, 'bin');
   if (installed) {
@@ -247,11 +212,7 @@ done
       {
         env: {
           ...process.env,
-          PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-          FAKE_RELEASE: assets,
-          FAKE_GH: via === 'gh' ? 'works' : 'fails',
-          KEYS_RELEASE_URL:
-            via === 'curl' ? pathToFileURL(assets).href : pathToFileURL(join(root, 'none')).href,
+          KEYS_RELEASE_URL: pathToFileURL(reachable ? assets : join(root, 'none')).href,
           KEYS_CLI_DIR: installDir,
           KEYS_BIN_DIR: binDir,
         },
@@ -282,18 +243,18 @@ describe('install.sh', () => {
     );
   });
 
-  it('falls back to gh when curl can’t reach the release (a private repo)', async () => {
-    const r = await install(RELEASE, undefined, undefined, 'gh');
-    expect(r.code, r.stderr).toBe(0);
-    expect(r.stdout).toContain('Installed keys abcdef0');
-    expect(await readFile(join(r.installDir, HELPER_IN_APP), 'utf8')).toBe('helper');
-  });
-
-  it('installs nothing when neither curl nor gh can download', async () => {
-    const r = await install(RELEASE, undefined, undefined, 'nothing');
+  it('installs nothing when the release can’t be downloaded', async () => {
+    const r = await install(RELEASE, undefined, undefined, false);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain("Can't download the release.");
     expect(await exists(r.installDir)).toBe(false);
+  });
+
+  it('prints only the result, with no escape codes, outside a terminal', async () => {
+    const r = await install(RELEASE);
+    expect(r.stdout).toBe(`Installed keys abcdef0 in ${r.installDir}.\n`);
+    expect(r.stderr).not.toContain('\u001B');
+    expect(r.stderr).not.toContain('Downloading');
   });
 
   it('removes the helper under its old names, Keys and keys-enclave', async () => {
@@ -359,5 +320,48 @@ describe('install.sh', () => {
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain("Checksums don't match. Nothing was installed.");
     expect(await exists(r.installDir)).toBe(false);
+  });
+});
+
+describe('stopping install.sh', () => {
+  it.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const)('%s stops the download and installs nothing', async (signal, status) => {
+    const root = await tempDir();
+    // A server that accepts requests and never answers, so curl stays running.
+    const server = createServer(() => undefined);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const installDir = join(root, 'share', 'keys-cli');
+    const tmp = join(root, 'tmp');
+    await mkdir(tmp);
+    try {
+      const requested = new Promise<void>((resolve) => server.once('request', () => resolve()));
+      // Its own process group, so the signal reaches it as Ctrl+C would: the shell and curl.
+      const child = spawn('sh', [INSTALLER], {
+        detached: true,
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          TMPDIR: tmp,
+          KEYS_RELEASE_URL: `http://127.0.0.1:${port}`,
+          KEYS_CLI_DIR: installDir,
+          KEYS_BIN_DIR: join(root, 'bin'),
+          no_proxy: '127.0.0.1',
+        },
+      });
+      const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
+      await requested;
+      process.kill(-child.pid!, signal);
+      expect(await exited).toBe(status);
+      // Nothing left in the group: curl went with the shell.
+      await vi.waitFor(() => expect(() => process.kill(-child.pid!, 0)).toThrow('ESRCH'));
+      expect(await exists(installDir)).toBe(false);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });
