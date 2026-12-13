@@ -40,55 +40,61 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
     <div className="flex items-center gap-4 rounded-card bg-card px-4 py-3">
       <div className="flex flex-col">
         <span className="text-callout text-secondary">One-time code</span>
-        <span
-          className={cn(
-            'value text-title font-medium tracking-widest',
-            reveal.visible ? 'text-primary' : 'text-secondary select-none',
-          )}
-          aria-live="off"
-          aria-label={reveal.visible ? undefined : 'One-time code, hidden'}
-        >
-          {reveal.visible ? (
-            <>
-              {code.slice(0, half)}&#8201;{code.slice(half)}
-            </>
-          ) : (
-            <>
-              {HIDDEN_GROUP}&#8201;{HIDDEN_GROUP}
-            </>
-          )}
+        {/* The ring sits on the code's line, centred on it, so it never moves when revealing. */}
+        <span className="flex items-center gap-(--space-m)">
+          <span className="value grid text-title font-medium tracking-widest *:col-start-1 *:row-start-1">
+            {/* Holds the shown code's width, so a longer code than the dots doesn't shift the ring. */}
+            <span className="invisible" aria-hidden>
+              {'0'.repeat(half)}&#8201;{'0'.repeat(code.length - half)}
+            </span>
+            <span
+              className={reveal.visible ? 'text-primary' : 'text-secondary select-none'}
+              aria-live="off"
+              aria-label={reveal.visible ? undefined : 'One-time code, hidden'}
+            >
+              {reveal.visible ? (
+                <>
+                  {code.slice(0, half)}&#8201;{code.slice(half)}
+                </>
+              ) : (
+                <>
+                  {HIDDEN_GROUP}&#8201;{HIDDEN_GROUP}
+                </>
+              )}
+            </span>
+          </span>
+          <svg
+            viewBox="0 0 20 20"
+            className="size-6 shrink-0 -rotate-90 text-action"
+            aria-label={`${Math.ceil(left / MS_PER_SECOND)} seconds left`}
+            role="img"
+          >
+            <circle
+              cx="10"
+              cy="10"
+              r={RING_RADIUS}
+              fill="none"
+              className="stroke-track"
+              strokeWidth="2.5"
+            />
+            <circle
+              cx="10"
+              cy="10"
+              r={RING_RADIUS}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeDasharray={RING_CIRCUMFERENCE}
+              strokeDashoffset={RING_CIRCUMFERENCE * (1 - left / periodMs)}
+              className={cn(
+                'transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none',
+                refilled && 'transition-none',
+              )}
+            />
+          </svg>
         </span>
       </div>
-      <svg
-        viewBox="0 0 20 20"
-        className="size-6 -rotate-90 text-action"
-        aria-label={`${Math.ceil(left / MS_PER_SECOND)} seconds left`}
-        role="img"
-      >
-        <circle
-          cx="10"
-          cy="10"
-          r={RING_RADIUS}
-          fill="none"
-          className="stroke-track"
-          strokeWidth="2.5"
-        />
-        <circle
-          cx="10"
-          cy="10"
-          r={RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray={RING_CIRCUMFERENCE}
-          strokeDashoffset={RING_CIRCUMFERENCE * (1 - left / periodMs)}
-          className={cn(
-            'transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none',
-            refilled && 'transition-none',
-          )}
-        />
-      </svg>
       <span className="flex-1" />
       <span className="flex items-center gap-1">
         <RevealButton visible={reveal.visible} label="code" reveal={reveal} />

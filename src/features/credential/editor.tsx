@@ -8,8 +8,6 @@ import {
   Search01Icon,
   Tick02Icon,
   Upload01Icon,
-  ViewIcon,
-  ViewOffIcon,
   MagicWand01Icon,
   PencilEdit01Icon,
 } from '@hugeicons/core-free-icons';
@@ -67,6 +65,7 @@ import { useVault } from '../vault-hooks';
 import { FileNameInput } from './file-name-input';
 import { formatBytes, formatDate } from './format';
 import { PasswordGenerator } from './password-generator';
+import { SecretInput } from './secret-input';
 
 /** How long typing rests before Keys reads the expiry date again, so it doesn't parse on every key. */
 const EXPIRY_READ_DELAY_MS = 400;
@@ -905,68 +904,6 @@ function EditorForm({
           />
         </FormField>
       </Group>
-    </div>
-  );
-}
-
-/**
- * A value input that hides secrets until shown. Single-line secrets are password
- * inputs that password managers are told to ignore; multi-line ones (PEM blocks)
- * are masked with `-webkit-text-security`, as a text area has no password type.
- */
-function SecretInput({
-  label,
-  secret,
-  multiline,
-  value,
-  onChange,
-  placeholder,
-}: {
-  label: string;
-  secret: boolean;
-  multiline?: boolean;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-}) {
-  const [shown, setShown] = useState(false);
-  const hidden = secret && !shown;
-  const common = {
-    value,
-    placeholder,
-    autoComplete: 'off',
-    spellCheck: false,
-    'aria-label': label,
-    'data-1p-ignore': true,
-    'data-lpignore': 'true',
-    'data-bwignore': true,
-  } as const;
-  return (
-    <div className="flex items-start gap-1">
-      {multiline ? (
-        <TextArea
-          {...common}
-          rows={4}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          className={cn('value text-callout', hidden && '[-webkit-text-security:disc]')}
-        />
-      ) : (
-        <TextInput
-          {...common}
-          type={hidden ? 'password' : 'text'}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          className="value"
-        />
-      )}
-      {secret && (
-        <IconButton
-          icon={shown ? ViewOffIcon : ViewIcon}
-          label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-          aria-pressed={shown}
-          onClick={() => setShown((s) => !s)}
-          className="mt-px shrink-0"
-        />
-      )}
     </div>
   );
 }
