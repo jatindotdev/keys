@@ -105,6 +105,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 - **No third-party requests.** Fonts and icons are bundled. The CSP allows only this origin.
 - **Motion:** CSS transitions on Base UI's `data-starting-style` / `data-ending-style` for popups, dialogs and toasts (`.popup` in `src/styles/index.css`); Motion only for gestures and drags; nothing animates on keyboard actions (⌘K, arrow keys); under 250 ms for UI, exits faster; `prefers-reduced-motion` and `prefers-reduced-transparency` respected.
 - **Tokens only.** Colours, sizes, type and radii come from `src/styles/tokens.generated.css` through Tailwind's theme. It is a copy of Keys' own palette, `assets/dist/tokens/keys/tokens.css` (copper 45 on warm greys, tonal scales with a near-black dark ground, `app.keys.palette` in `tokens.json`; adopted 2026-12-04), formatted with oxfmt; never edit it, copy it again after a token change. Keys' own values are the `--keys-*` variables in `src/styles/index.css`.
+- **Browser checks never print a test vault's secrets** (2026-12-13). Agents check in their own Helium with a virtual passkey and a throwaway local vault, never Jatin's vault or main Helium. Write the throwaway vault's recovery key straight to a file under `.claude/qa/` (gitignored), never into tool output, and delete it with the vault. Back up `.cloudflare/state` and `.wrangler/state` first and restore both after.
 - **Copy:** short, no em dashes.
 - Pin dependencies exactly. oxlint and oxfmt only.
 
