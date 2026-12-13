@@ -1,10 +1,10 @@
-import { createStore, del, get, set, type UseStore } from 'idb-keyval';
+import { createStore, delMany, get, set, type UseStore } from 'idb-keyval';
 
 import type { ApiError, ObjectInfo } from '../../shared/objects';
 
 /**
- * Talking to the Worker's object API (`worker/app.ts`) and keeping a ciphertext
- * copy in IndexedDB. Nothing here ever sees plaintext.
+ * Talking to the Worker's object API (`worker/app.ts`), and the passkey hints a
+ * device keeps in IndexedDB. Nothing here ever sees plaintext.
  */
 
 /** The server already has an object with this name (HTTP 409). */
@@ -18,7 +18,7 @@ export class ConflictError extends Error {
 /** The request never reached the Worker: no network, or Access in the way. */
 export class OfflineError extends Error {
   override name = 'OfflineError';
-  constructor(message = 'You’re offline.') {
+  constructor(message = 'Can’t reach Keys.') {
     super(message);
   }
 }
@@ -125,7 +125,7 @@ export class ApiStorage implements ObjectStorage {
   }
 
   async get(key: string): Promise<Uint8Array> {
-    const response = await this.request(objectUrl(key));
+    const response = await this.request(objectUrl(key), { cache: 'no-store' });
     if (!response.ok) return this.fail(response);
     return new Uint8Array(await response.arrayBuffer());
   }
@@ -145,12 +145,6 @@ export class ApiStorage implements ObjectStorage {
   }
 }
 
-/** The newest vault object this device has seen, still encrypted. */
-export interface CachedVault {
-  version: number;
-  bytes: Uint8Array;
-}
-
 /**
  * What a device remembers about a passkey it has used: not secret, and not vault
  * plaintext. With it, unlock asks for that passkey directly (one prompt) instead
@@ -165,17 +159,10 @@ export interface PasskeyHint {
 }
 
 /**
- * The session's local copy: ciphertext and passkey hints only. `CiphertextCache`
- * keeps it in IndexedDB on the web; the CLI keeps it in files (`cli/file-cache.ts`).
+ * Where a device keeps its passkey hints. `PasskeyHints` keeps them in IndexedDB
+ * on the web; the CLI has none.
  */
-export interface VaultCache {
-  getVault(): Promise<CachedVault | undefined>;
-  /** Keeps `vault` unless the cache already has a newer version. */
-  putVault(vault: CachedVault): Promise<void>;
-  /** Unlock slot objects by name (`keys/...`). */
-  getSlots(): Promise<Record<string, Uint8Array>>;
-  /** Replaces the slot set, so a removed slot leaves the cache too. */
-  putSlots(slots: Record<string, Uint8Array>): Promise<void>;
+export interface HintStore {
   getHints(rpId: string): Promise<PasskeyHint[]>;
   putHint(hint: PasskeyHint): Promise<void>;
   removeHint(slotId: string): Promise<void>;
@@ -183,45 +170,16 @@ export interface VaultCache {
 
 const DB_NAME = 'keys';
 const STORE_NAME = 'cache';
-const VAULT_ENTRY = 'vault';
-const SLOTS_ENTRY = 'slots';
 const HINTS_ENTRY = 'passkey-hints';
+/** The encrypted vault and slot files that builds with offline reading kept beside the hints. */
+const OLD_VAULT_ENTRIES = ['vault', 'slots'];
 
-/**
- * The offline copy in IndexedDB: the latest vault object and every unlock slot
- * object, all ciphertext, so a locked app can unlock and read without a network.
- * Plus passkey hints. Decrypted data never goes here.
- */
-export class CiphertextCache implements VaultCache {
+/** Passkey hints in IndexedDB. No vault data goes here. */
+export class PasskeyHints implements HintStore {
   private readonly store: UseStore;
 
   constructor(dbName = DB_NAME) {
     this.store = createStore(dbName, STORE_NAME);
-  }
-
-  getVault(): Promise<CachedVault | undefined> {
-    return get<CachedVault>(VAULT_ENTRY, this.store);
-  }
-
-  /** Keeps `vault` unless the cache already has a newer version. */
-  async putVault(vault: CachedVault): Promise<void> {
-    const current = await this.getVault();
-    if (current && current.version > vault.version) return;
-    await set(
-      VAULT_ENTRY,
-      { version: vault.version, bytes: new Uint8Array(vault.bytes) },
-      this.store,
-    );
-  }
-
-  /** Unlock slot objects by name (`keys/...`). */
-  async getSlots(): Promise<Record<string, Uint8Array>> {
-    return (await get<Record<string, Uint8Array>>(SLOTS_ENTRY, this.store)) ?? {};
-  }
-
-  /** Replaces the slot set, so a removed passkey's slot leaves the cache too. */
-  async putSlots(slots: Record<string, Uint8Array>): Promise<void> {
-    await set(SLOTS_ENTRY, slots, this.store);
   }
 
   async getHints(rpId: string): Promise<PasskeyHint[]> {
@@ -244,7 +202,8 @@ export class CiphertextCache implements VaultCache {
     );
   }
 
-  async clear(): Promise<void> {
-    await Promise.all([VAULT_ENTRY, SLOTS_ENTRY, HINTS_ENTRY].map((k) => del(k, this.store)));
+  /** Deletes the vault copy an earlier build left on this device. The hints stay. */
+  async dropVaultCopy(): Promise<void> {
+    await delMany(OLD_VAULT_ENTRIES, this.store);
   }
 }

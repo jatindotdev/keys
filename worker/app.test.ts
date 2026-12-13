@@ -242,7 +242,7 @@ const getAsset = (path: string, contentType: string, status?: number) =>
   app.request(path, {}, env(fakeBucket().bucket, { ASSETS: assets(contentType, status) }));
 
 describe('cache rules', () => {
-  it('never stores the service worker, so update checks see the latest deploy', async () => {
+  it('never stores sw.js, so browsers with an old service worker get its removal', async () => {
     const response = await getAsset('/sw.js', 'text/javascript');
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
@@ -255,7 +255,7 @@ describe('cache rules', () => {
   });
 
   it('keeps hashed build files for a year', async () => {
-    for (const path of ['/assets/index-uEdhBS0R.js', '/workbox-2fbc6a65.js']) {
+    for (const path of ['/assets/index-uEdhBS0R.js']) {
       const response = await getAsset(path, 'text/javascript');
       expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
     }

@@ -4,6 +4,7 @@ import { parseTotp, totpAt } from '@/core/totp';
 import type { Session } from '@/vault/session';
 
 import { CliError, EXIT } from './errors';
+import { refreshed } from './refreshed';
 import {
   applyChange,
   type Change,
@@ -69,7 +70,7 @@ export interface MoreDeps {
 
 export async function handleMore(request: MoreRequest, deps: MoreDeps): Promise<MoreResult> {
   const { session, vault } = deps;
-  await session.refresh();
+  await refreshed(session);
   switch (request.op) {
     case 'view':
       return { op: 'view', items: viewItems(vault(), request.view, new Date(deps.now())) };

@@ -185,16 +185,6 @@
   min-height: var(--size-button-height);
 }
 
-/* The offline note sits under the column, outside it, so it never moves the slots. */
-.lock-note {
-  position: absolute;
-  top: 100%;
-  margin-top: var(--space-l);
-  width: 100%;
-  font-size: var(--type-caption-size);
-  color: var(--color-role-text-secondary);
-}
-
 /*
  * The button and the field trade places in their slot. Outgoing: fades with a little blur.
  * Incoming: fades in from just under full size, unblurring; the field also rises. Before the

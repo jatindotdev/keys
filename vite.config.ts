@@ -9,7 +9,6 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { bindings } from 'cf/config';
 import { defineConfig } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
 
 /**
  * Libraries every page needs, each in its own long-cached chunk beside the entry.
@@ -120,9 +119,8 @@ function buildCommit(): string {
 }
 
 /**
- * Builds the SPA (file-based routes, each its own chunk, compiled by React Compiler),
- * the service worker that keeps the app shell for offline reading, and runs the
- * Worker in workerd. The Worker's own settings are in `cloudflare.config.ts`.
+ * Builds the SPA (file-based routes, each its own chunk, compiled by React Compiler)
+ * and runs the Worker in workerd. The Worker's own settings are in `cloudflare.config.ts`.
  */
 export default defineConfig(({ command }) => ({
   plugins: [
@@ -130,55 +128,6 @@ export default defineConfig(({ command }) => ({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
-    VitePWA({
-      registerType: 'prompt',
-      injectRegister: false,
-      manifest: {
-        name: 'Keys',
-        short_name: 'Keys',
-        description: 'Your developer credentials, understood.',
-        display: 'standalone',
-        start_url: '/',
-        background_color: '#17161c',
-        theme_color: '#17161c',
-        icons: [
-          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/icon-maskable.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },
-          {
-            src: '/icon-maskable-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-      },
-      workbox: {
-        // The app shell only. Vault files are cached by the app itself (IndexedDB),
-        // and the API is never cached by the service worker.
-        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
-        // Pages come from the network, and the precached shell only when that fails
-        // (offline). Serving the shell straight from the cache meant a normal reload
-        // never reached the server: an expired Cloudflare Access session was never
-        // renewed, so every update check (a fetch of sw.js) was redirected to the
-        // Access login and failed, and only a hard reload brought the new version.
-        // No timeout: Workbox allows one only with NetworkFirst, which would keep a
-        // second copy of the page that can point at files the precache lacks.
-        navigateFallback: null,
-        // Without this the precache answers `/` with its `index.html` before the
-        // route below sees the request.
-        directoryIndex: null,
-        runtimeCaching: [
-          {
-            urlPattern: ({ request, url }) =>
-              request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
-            handler: 'NetworkOnly',
-            options: { precacheFallback: { fallbackURL: 'index.html' } },
-          },
-        ],
-      },
-    }),
     cloudflare({ config: withLocalDeploy(command) }),
   ],
   environments: {

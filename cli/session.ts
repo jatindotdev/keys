@@ -5,7 +5,6 @@ import { PasskeyCancelledError, type Passkeys } from '@/vault/passkeys';
 import { Session, type SessionHost } from '@/vault/session';
 import type { ObjectStorage } from '@/vault/storage';
 
-import { FileCache } from './file-cache';
 import { systemTimeZone } from './lock';
 
 /**
@@ -57,18 +56,16 @@ const noPasskeys: Passkeys = {
   unwrap: () => Promise.reject(new PasskeyCancelledError()),
 };
 
-/** The relying party id is only a key for passkey hints, which the CLI doesn't keep. */
+/** The relying party id only keys passkey hints, which the CLI doesn't keep. */
 const CLI_RP_ID = 'cli';
 
 export function cliSession(
   storage: ObjectStorage,
-  cacheDir: string,
   host: NodeHost,
   { recoveryLogN, idleLock }: { recoveryLogN?: number; idleLock?: boolean } = {},
 ): Session {
   return new Session({
     storage,
-    cache: new FileCache(cacheDir),
     crypto: ageOps,
     passkeys: noPasskeys,
     rpId: CLI_RP_ID,

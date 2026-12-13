@@ -20,7 +20,7 @@ import { Unlock } from './unlock';
  * and the lock screen keeps its place too, so it fades out as it was (recovery mode included).
  */
 export function Gate({ children }: { children: ReactNode }) {
-  const { snapshot, session } = useSession();
+  const { snapshot } = useSession();
   const { status } = snapshot;
   const setupHeld = useSetupHeld();
   const [lastKind, setLastKind] = useState(status.kind);
@@ -52,7 +52,8 @@ export function Gate({ children }: { children: ReactNode }) {
           status={unlocked && lastLocked ? lastLocked : status}
           leaving={unlocked}
           setupHeld={setupHeld}
-          onRetry={() => void session.refresh()}
+          // A full load, so an expired Cloudflare Access session signs in again.
+          onRetry={() => window.location.reload()}
         />
       )}
     </>

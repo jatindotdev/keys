@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { appendVersion, currentVersion, hasConflict } from '@/core/merge';
 import type { VaultDoc } from '@/core/model';
@@ -7,7 +7,6 @@ import { RECOVERY_KEY, vaultKey } from '../../shared/objects';
 import { ageOps } from './age-ops';
 import { PasskeyCancelledError } from './passkeys';
 import {
-  EditsOfflineError,
   IDLE_CHECK_INTERVAL_MS,
   LastPasskeyError,
   LockedError,
@@ -17,7 +16,7 @@ import {
   Session,
   WrongRecoveryKeyError,
 } from './session';
-import { CiphertextCache } from './storage';
+import { OfflineError, PasskeyHints } from './storage';
 import { FakeHost, FakePasskeys, MemoryStorage, TEST_SCRYPT_LOG_N } from './test/fakes';
 
 const RP = 'localhost';
@@ -27,13 +26,13 @@ let dbCount = 0;
 function device(
   storage: MemoryStorage,
   passkeys = new FakePasskeys(),
-  cache?: CiphertextCache,
+  hints?: PasskeyHints,
   idleLock?: boolean,
 ) {
   const host = new FakeHost();
   const session = new Session({
     storage,
-    cache: cache ?? new CiphertextCache(`session-test-${dbCount++}`),
+    hints: hints ?? new PasskeyHints(`session-test-${dbCount++}`),
     crypto: ageOps,
     passkeys,
     rpId: RP,
@@ -147,11 +146,11 @@ describe('unlock', () => {
 
   it('unlocks with a passkey and remembers it as a hint', async () => {
     const { storage, passkeys } = await setUp();
-    const cache = new CiphertextCache(`session-test-${dbCount++}`);
-    const other = device(storage, passkeys, cache);
+    const hints = new PasskeyHints(`session-test-${dbCount++}`);
+    const other = device(storage, passkeys, hints);
     await other.session.unlockWithPasskey();
     expect(other.session.getSnapshot().status.kind).toBe('unlocked');
-    expect((await cache.getHints(RP)).map((h) => h.slotId)).toEqual([passkeys.created[0]!.slotId]);
+    expect((await hints.getHints(RP)).map((h) => h.slotId)).toEqual([passkeys.created[0]!.slotId]);
   });
 
   it('lets the UI cancel an open passkey prompt', async () => {
@@ -250,84 +249,46 @@ describe('save', () => {
   });
 });
 
-describe('offline', () => {
-  it('shows the lock screen from the cache before the server answers', async () => {
-    const storage = new MemoryStorage();
-    const cache = new CiphertextCache(`session-test-${dbCount++}`);
-    const first = device(storage, new FakePasskeys(), cache);
-    await first.session.setup('MacBook');
-    first.session.lock();
-
-    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-    const list = storage.list.bind(storage);
-    storage.list = async (prefix) => {
-      await gate;
-      return list(prefix);
-    };
-    const later = device(storage, first.passkeys, cache);
-    const started = later.session.start();
-    await vi.waitFor(() => expect(later.session.getSnapshot().status.kind).toBe('locked'));
-    release();
-    await started;
-    expect(later.session.getSnapshot().status.kind).toBe('locked');
-  });
-
-  it('unlocks and reads from the cache, and refuses edits', async () => {
-    const storage = new MemoryStorage();
-    const cache = new CiphertextCache(`session-test-${dbCount++}`);
-    const first = device(storage, new FakePasskeys(), cache);
-    const { recoveryKey } = await first.session.setup('MacBook');
-    await first.session.save(addCredential('Cached'));
-    first.session.lock();
-
-    storage.offline = true;
-    const later = device(storage, first.passkeys, cache);
-    await later.session.start();
-    expect(later.session.getSnapshot().sync).toEqual({ kind: 'offline' });
-    expect(later.session.getSnapshot().status.kind).toBe('locked');
-    await later.session.unlockWithRecovery(recoveryKey);
-    expect(Object.keys(later.session.getSnapshot().vault!.credentials)).toEqual(['cached']);
-    await expect(later.session.save(addCredential('No'))).rejects.toThrow(EditsOfflineError);
-    await expect(later.session.putFile(new Uint8Array([1]))).rejects.toThrow(EditsOfflineError);
-
-    later.session.lock();
-    await later.session.unlockWithPasskey();
-    expect(later.session.getSnapshot().status.kind).toBe('unlocked');
-  });
-
-  it('is unavailable when offline with nothing cached', async () => {
+describe('without the server', () => {
+  it('is unavailable when it can’t be reached', async () => {
     const storage = new MemoryStorage();
     storage.offline = true;
     const { session } = device(storage);
     await session.start();
     expect(session.getSnapshot().status.kind).toBe('unavailable');
+    await expect(session.unlockWithRecovery('AAAA')).rejects.toThrow(OfflineError);
   });
 
-  it('keeps only ciphertext in the cache', async () => {
-    const storage = new MemoryStorage();
-    const cache = new CiphertextCache(`session-test-${dbCount++}`);
-    const { session } = device(storage, new FakePasskeys(), cache);
-    await session.setup('MacBook');
-    await session.save(addCredential('PlaintextMarker'));
-    const vault = await cache.getVault();
-    const text = new TextDecoder().decode(vault!.bytes);
-    expect(text.startsWith('age-encryption.org/v1')).toBe(true);
-    expect(text).not.toContain('PlaintextMarker');
-    for (const bytes of Object.values(await cache.getSlots())) {
-      expect(new TextDecoder().decode(bytes)).not.toContain('AGE-SECRET-KEY');
-    }
+  it('doesn’t unlock a locked vault', async () => {
+    const { session, storage, recoveryKey } = await setUp();
+    session.lock();
+    storage.offline = true;
+    await expect(session.unlockWithRecovery(recoveryKey)).rejects.toThrow(OfflineError);
+    await expect(session.unlockWithPasskey()).rejects.toThrow(OfflineError);
+    expect(session.getSnapshot().status.kind).toBe('locked');
+    storage.offline = false;
+    await session.unlockWithRecovery(recoveryKey);
+    expect(session.getSnapshot().status.kind).toBe('unlocked');
   });
 
-  it('goes back online on the next refresh', async () => {
+  it('opens the newest version another device saved while it was locked', async () => {
+    const { session, storage, recoveryKey } = await setUp();
+    session.lock();
+    const other = device(storage);
+    await other.session.unlockWithRecovery(recoveryKey);
+    await other.session.save(addCredential('Remote'));
+    await session.unlockWithRecovery(recoveryKey);
+    expect(Object.keys(session.getSnapshot().vault!.credentials)).toEqual(['remote']);
+  });
+
+  it('reports a failed save and saves once the server is back', async () => {
     const { session, storage } = await setUp();
     storage.offline = true;
-    await session.refresh();
-    expect(session.getSnapshot().sync).toEqual({ kind: 'offline' });
-    await expect(session.save(addCredential('X'))).rejects.toThrow(EditsOfflineError);
+    await expect(session.save(addCredential('X'))).rejects.toThrow(OfflineError);
+    expect(session.getSnapshot().sync.kind).toBe('error');
     storage.offline = false;
-    await session.refresh();
-    expect(session.getSnapshot().sync.kind).toBe('idle');
     await session.save(addCredential('X'));
+    expect(session.getSnapshot().sync.kind).toBe('idle');
   });
 });
 

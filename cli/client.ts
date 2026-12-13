@@ -9,9 +9,8 @@ import { slotKey } from '../shared/objects';
 import { type AccessToken, type Config, readAccess, requireConfig } from './config';
 import { type Enclave, openSlot } from './enclave';
 import { CliError, EXIT } from './errors';
-import { FileCache } from './file-cache';
 import { readIfExists } from './files';
-import type { Paths } from './paths';
+import { type Paths, removeOldCache } from './paths';
 import {
   type AgentRequest,
   type AgentResponse,
@@ -135,20 +134,16 @@ export function explain(error: unknown, config?: Pick<Config, 'label'>): unknown
   return error;
 }
 
-/** The slot file from the server, or the cached copy when offline. */
+/** This Mac's slot file, from the server. */
 async function slotFile(
   ctx: ClientContext,
   config: Config,
   access: AccessToken | undefined,
 ): Promise<Uint8Array> {
-  const key = slotKey(config.slotId);
   try {
-    return await remoteStorage(config.url, access, ctx.fetcher).get(key);
+    return await remoteStorage(config.url, access, ctx.fetcher).get(slotKey(config.slotId));
   } catch (error) {
-    if (!(error instanceof OfflineError)) throw explain(error, config);
-    const cached = (await new FileCache(ctx.paths.cache).getSlots())[key];
-    if (!cached) throw explain(error, config);
-    return cached;
+    throw explain(error, config);
   }
 }
 
@@ -156,6 +151,7 @@ async function slotFile(
 export async function unlock(ctx: ClientContext): Promise<void> {
   const config = await requireConfig(ctx.paths);
   const access = await readAccess(ctx.paths);
+  await removeOldCache(ctx.paths);
   if (!(await readIfExists(ctx.paths.enclaveKey))) {
     throw new CliError('This Mac’s key is missing. Run keys logout, then keys login.', EXIT.setup);
   }
@@ -215,8 +211,5 @@ export async function request(ctx: ClientContext, req: AgentRequest): Promise<Ag
   }
   if (!response) throw new CliError('The Keys agent didn’t answer. Run the command again.');
   if (!response.ok) throw new CliError(response.message, response.code);
-  if (response.syncError !== undefined) {
-    ctx.warn(`Couldn’t reach Keys, so this is the copy saved on this Mac. ${response.syncError}`);
-  }
   return response.result;
 }

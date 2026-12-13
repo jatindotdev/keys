@@ -32,7 +32,8 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 ### What stays in memory only
 
 - The unlocked identity and the decrypted vault live in the page's memory (`Session` in `src/vault/session.ts`). The crypto worker gets the identity with each call and keeps nothing (`src/vault/crypto.ts`).
-- The browser's IndexedDB keeps ciphertext only: the newest vault file, the slot files, and passkey hints (credential ids, no secrets). That's what lets a locked app unlock offline (`CiphertextCache` in `src/vault/storage.ts`).
+- No copy of the vault is kept on the device, encrypted or not. Loading and unlocking need the server, and vault files are sent with `no-store`.
+- The browser's IndexedDB keeps only passkey hints (credential ids, no secrets; `PasskeyHints` in `src/vault/storage.ts`).
 - The web app locks after 15 minutes without input by default (`autoLockMinutes`, `src/core/model.ts`).
 
 ## Who can see what
@@ -84,7 +85,7 @@ It never sees a credential's name, value, notes or a file's contents.
   - decrypt old and new versions;
   - write new versions that every device accepts as genuine;
   - reach your Worker with its Access service token until you revoke the token in Cloudflare Access.
-- **Removed passkeys.** Removing a passkey doesn't revoke it. It still opens any copy of its slot file: another device's cache, the browser's HTTP cache, or a downloaded backup.
+- **Removed passkeys.** Removing a passkey doesn't revoke it. It still opens any copy of its slot file, such as one in a downloaded backup.
 - **A leaked recovery key.** It can't be changed. Whoever has it and a copy of the files can open the vault for good.
 - **Rollback and fork by whoever controls storage.** Cloudflare or anyone with your R2 credentials can serve an old version under a new number, hide newer versions, or show two devices different histories. The vault doesn't carry its own version or the previous version's hash yet, so Keys can't tell. The same goes for swapping one attached file for another.
 - **Files you save in plain text.** An attached file downloaded from the web app, and the recovery key `.txt` from setup, land in your Downloads folder unencrypted. Move or delete them.
@@ -110,7 +111,7 @@ It never sees a credential's name, value, notes or a file's contents.
 - **Local files** (`~/Library/Application Support/Keys/`, all `0600`):
   - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can delete slots, add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.
   - `enclave.key` is the Secure Enclave key's handle, useless on any other Mac.
-  - `cache/` holds ciphertext only.
+  - No copy of the vault is kept here. The CLI reads it from the server every time.
 - **Values:** `show`, `ls`, `search` and `tags` never print a value or notes. Only `get` with an explicit field, `env` and `run` do (`cli/vault-ops.ts`).
 - **`--copy`:** the agent clears the clipboard after the vault's clipboard setting, 30 seconds by default, if it still holds the copied value.
 

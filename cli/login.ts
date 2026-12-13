@@ -77,7 +77,7 @@ export async function login(ctx: LoginContext, url: string, label: string): Prom
     throw explain(error);
   }
   const host = new NodeHost();
-  const session = cliSession(storage, p.cache, host);
+  const session = cliSession(storage, host);
   await session.start();
   const { status } = session.getSnapshot();
   if (status.kind === 'empty')
@@ -121,7 +121,7 @@ export async function logout(ctx: ClientContext): Promise<string | undefined> {
   const config = await readConfig(p).catch(() => undefined);
   await ask(p.socket, { op: 'lock' }).catch(() => undefined);
   const hadAccess = (await readAccess(p).catch(() => undefined)) !== undefined;
-  await Promise.all([p.config, p.access, p.enclaveKey, p.cache, p.socket].map(remove));
+  await Promise.all([p.config, p.access, p.enclaveKey, p.oldCache, p.socket].map(remove));
   if (!config && !hadAccess) return undefined;
   return config?.label;
 }

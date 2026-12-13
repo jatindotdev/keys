@@ -62,8 +62,8 @@ app.get('/api/objects/:key{.+}', async (c) => {
   return new Response(object.body, {
     headers: {
       'content-type': 'application/octet-stream',
-      // Objects never change once written, so a copy is always right.
-      'cache-control': 'private, max-age=31536000, immutable',
+      // The browser keeps no copy of the vault: every read comes from here.
+      'cache-control': 'no-store',
       etag: object.httpEtag,
     },
   });
@@ -152,16 +152,16 @@ const IMMUTABLE_MAX_AGE = 365 * 24 * 60 * 60;
 /**
  * How long a browser may keep each kind of file. Cloudflare's asset handling sends
  * `public, max-age=0, must-revalidate` for everything; that is right for most files
- * but too strict for hashed builds and leaves the service worker to browser defaults.
- * - `sw.js` is never stored, so every update check sees the latest deploy.
+ * but too strict for hashed builds and leaves `sw.js` to browser defaults.
+ * - `sw.js` (which removes the service worker of earlier builds) is never stored.
  * - Pages revalidate on every load, so a reload always gets the current `index.html`.
- * - Hashed build files (`/assets/`, `workbox-<hash>.js`) never change under a name.
+ * - Hashed build files (`/assets/`) never change under a name.
  * `private` because every file sits behind Cloudflare Access.
  */
 export function cacheControlFor(pathname: string, contentType: string | null) {
   if (pathname === '/sw.js') return 'no-store';
   if (contentType?.startsWith('text/html')) return 'private, no-cache';
-  if (pathname.startsWith('/assets/') || /^\/workbox-[\w-]+\.js$/.test(pathname)) {
+  if (pathname.startsWith('/assets/')) {
     return `private, max-age=${IMMUTABLE_MAX_AGE}, immutable`;
   }
   return null;

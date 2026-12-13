@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,7 +10,7 @@ import { join } from 'node:path';
  * - `access.json`: the Cloudflare Access service token (secret; never printed).
  * - `enclave.key`: the Secure Enclave key's `dataRepresentation`, a blob only
  *   this Mac's Secure Enclave can use, and only after Touch ID or the password.
- * - `cache/`: the newest vault and slot files, still encrypted, for offline reads.
+ * - `cache/`: an earlier CLI's copy of the encrypted vault. This one deletes it.
  * - `agent.sock`: the session agent's socket while it runs.
  *
  * `KEYS_HOME` moves the folder (tests, a second dev setup).
@@ -19,7 +20,7 @@ export interface Paths {
   config: string;
   access: string;
   enclaveKey: string;
-  cache: string;
+  oldCache: string;
   socket: string;
 }
 
@@ -30,7 +31,12 @@ export function paths(env: NodeJS.ProcessEnv = process.env): Paths {
     config: join(home, 'config.json'),
     access: join(home, 'access.json'),
     enclaveKey: join(home, 'enclave.key'),
-    cache: join(home, 'cache'),
+    oldCache: join(home, 'cache'),
     socket: join(home, 'agent.sock'),
   };
+}
+
+/** Deletes the `cache/` folder an earlier CLI left, and nothing else. */
+export async function removeOldCache(p: Paths): Promise<void> {
+  await rm(p.oldCache, { recursive: true, force: true });
 }

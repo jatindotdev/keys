@@ -6,7 +6,7 @@ import { VAULT_FORMAT, type VaultDoc } from '@/core/model';
 import { vaultKey } from '../../shared/objects';
 import { ageOps } from './age-ops';
 import { decodeVault, Session, VaultFormatError } from './session';
-import { CiphertextCache, ConflictError } from './storage';
+import { ConflictError, PasskeyHints } from './storage';
 import { FakeHost, FakePasskeys, MemoryStorage, TEST_SCRYPT_LOG_N } from './test/fakes';
 
 /**
@@ -22,7 +22,7 @@ let db = 0;
 function device(storage: MemoryStorage) {
   return new Session({
     storage,
-    cache: new CiphertextCache(`upgrade-test-${db++}`),
+    hints: new PasskeyHints(`upgrade-test-${db++}`),
     crypto: ageOps,
     passkeys: new FakePasskeys(),
     rpId: 'localhost',

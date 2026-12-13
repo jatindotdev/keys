@@ -70,7 +70,7 @@ export interface AgentStatus {
   mode?: LockMode;
   /** Day mode: when the agent locks, epoch milliseconds. */
   locksAt?: number;
-  /** Reads come from the cached copy: the server couldn't be reached or refused. */
+  /** The last read from the server failed: it couldn't be reached or refused. */
   syncError?: string;
 }
 
@@ -92,7 +92,7 @@ export type AgentResult =
   | MoreResult;
 
 export type AgentResponse =
-  | { ok: true; result: AgentResult; syncError?: string }
+  | { ok: true; result: AgentResult }
   | {
       ok: false;
       message: string;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
@@ -796,6 +796,34 @@ describe('the session agent', () => {
     expect(show.code, show.err).toBe(EXIT.ok);
     expect(show.err).toContain('older build');
     expect(show.out).toContain('Stripe');
+  });
+
+  it('reads nothing while Keys can’t be reached, unlocked or locked', async () => {
+    const w = await loggedIn();
+    expect((await run(w, 'show', 'Stripe')).code).toBe(EXIT.ok);
+    w.serverDown(true);
+    const unlocked = await run(w, 'show', 'Stripe');
+    expect(unlocked.code).toBe(EXIT.failed);
+    expect(unlocked.err).toContain('Can’t reach Keys.');
+    expect(unlocked.out).toBe('');
+    await run(w, 'lock');
+    const locked = await run(w, 'show', 'Stripe');
+    expect(locked.code).toBe(EXIT.failed);
+    expect(locked.err).toContain('Can’t reach Keys.');
+    expect(locked.out).toBe('');
+  });
+
+  it('deletes the cache folder an earlier CLI left, and keeps the rest', async () => {
+    const w = await loggedIn();
+    await run(w, 'lock');
+    await mkdir(w.paths.oldCache, { recursive: true });
+    await writeFile(join(w.paths.oldCache, 'vault.age'), 'old');
+    await run(w, '__after-update');
+    await expect(stat(w.paths.oldCache)).rejects.toThrow('ENOENT');
+    expect((await stat(w.paths.config)).isFile()).toBe(true);
+    await mkdir(w.paths.oldCache, { recursive: true });
+    expect((await run(w, 'show', 'Stripe')).code).toBe(EXIT.ok);
+    await expect(stat(w.paths.oldCache)).rejects.toThrow('ENOENT');
   });
 
   it('after an update, locks a running agent and says so; silent when none runs', async () => {

@@ -1,12 +1,7 @@
+import { createStore, keys, set } from 'idb-keyval';
 import { describe, expect, it } from 'vitest';
 
-import {
-  ApiRequestError,
-  ApiStorage,
-  CiphertextCache,
-  ConflictError,
-  OfflineError,
-} from './storage';
+import { ApiRequestError, ApiStorage, ConflictError, OfflineError, PasskeyHints } from './storage';
 
 interface Call {
   url: string;
@@ -85,42 +80,30 @@ describe('ApiStorage', () => {
   });
 });
 
-describe('CiphertextCache', () => {
+describe('PasskeyHints', () => {
   let n = 0;
-  const fresh = () => new CiphertextCache(`storage-test-${n++}`);
-
-  it('keeps the newest vault version only', async () => {
-    const cache = fresh();
-    await cache.putVault({ version: 3, bytes: new Uint8Array([3]) });
-    await cache.putVault({ version: 2, bytes: new Uint8Array([2]) });
-    expect(await cache.getVault()).toEqual({ version: 3, bytes: new Uint8Array([3]) });
-    await cache.putVault({ version: 4, bytes: new Uint8Array([4]) });
-    expect((await cache.getVault())?.version).toBe(4);
-  });
-
-  it('replaces the slot set', async () => {
-    const cache = fresh();
-    await cache.putSlots({ 'keys/a.age': new Uint8Array([1]), 'keys/b.age': new Uint8Array([2]) });
-    await cache.putSlots({ 'keys/b.age': new Uint8Array([2]) });
-    expect(Object.keys(await cache.getSlots())).toEqual(['keys/b.age']);
-  });
+  const fresh = () => `storage-test-${n++}`;
+  const hint = { rpId: 'localhost', slotId: 's1', credentialId: 'AA', transports: [] };
 
   it('keeps passkey hints per relying party', async () => {
-    const cache = fresh();
-    const hint = { rpId: 'localhost', slotId: 's1', credentialId: 'AA', transports: [] };
-    await cache.putHint(hint);
-    await cache.putHint({ ...hint, transports: ['internal'] });
-    await cache.putHint({ ...hint, rpId: 'keys.example.com' });
-    expect(await cache.getHints('localhost')).toEqual([{ ...hint, transports: ['internal'] }]);
-    await cache.removeHint('s1');
-    expect(await cache.getHints('keys.example.com')).toEqual([]);
+    const hints = new PasskeyHints(fresh());
+    await hints.putHint(hint);
+    await hints.putHint({ ...hint, transports: ['internal'] });
+    await hints.putHint({ ...hint, rpId: 'keys.example.com' });
+    expect(await hints.getHints('localhost')).toEqual([{ ...hint, transports: ['internal'] }]);
+    await hints.removeHint('s1');
+    expect(await hints.getHints('keys.example.com')).toEqual([]);
   });
 
-  it('clears everything', async () => {
-    const cache = fresh();
-    await cache.putVault({ version: 1, bytes: new Uint8Array([1]) });
-    await cache.clear();
-    expect(await cache.getVault()).toBeUndefined();
-    expect(await cache.getSlots()).toEqual({});
+  it('deletes an earlier build’s vault copy and keeps the hints', async () => {
+    const name = fresh();
+    const store = createStore(name, 'cache');
+    await set('vault', { version: 1, bytes: new Uint8Array([1]) }, store);
+    await set('slots', { 'keys/a.age': new Uint8Array([1]) }, store);
+    const hints = new PasskeyHints(name);
+    await hints.putHint(hint);
+    await hints.dropVaultCopy();
+    expect(await keys(store)).toEqual(['passkey-hints']);
+    expect(await hints.getHints('localhost')).toEqual([hint]);
   });
 });

@@ -19,7 +19,7 @@ import type { VaultCrypto } from './crypto';
 import { PasskeyCancelledError, type Passkeys } from './passkeys';
 import { generateRecoveryKey, normalizeRecoveryKey } from './recovery';
 import { isCliSlotFile } from './slots';
-import { ConflictError, type ObjectStorage, OfflineError, type VaultCache } from './storage';
+import { ConflictError, type HintStore, type ObjectStorage, OfflineError } from './storage';
 import { tar } from './tar';
 import type { SessionSnapshot, SetupResult, VaultSession } from './types';
 
@@ -38,14 +38,6 @@ export class LockedError extends Error {
   override name = 'LockedError';
   constructor() {
     super('Unlock Keys first.');
-  }
-}
-
-/** Edits are refused while the server can't be reached. */
-export class EditsOfflineError extends OfflineError {
-  override name = 'EditsOfflineError';
-  constructor() {
-    super('You’re offline. Changes can’t be saved until you’re back online.');
   }
 }
 
@@ -127,7 +119,8 @@ export const browserHost: SessionHost = {
 
 export interface SessionOptions {
   storage: ObjectStorage;
-  cache: VaultCache;
+  /** Passkey hints kept on this device. The CLI has none. */
+  hints?: HintStore;
   crypto: VaultCrypto;
   passkeys: Passkeys;
   /** The relying party passkey hints are kept for. */
@@ -201,10 +194,9 @@ function errorMessage(error: unknown): string {
 
 /**
  * The vault session (`types.ts`). Holds the vault identity and the decrypted
- * vault in memory only while unlocked. The newest vault ciphertext and the slot
- * files are kept in IndexedDB so a locked app can unlock offline. Saves and
- * refreshes run one at a time through a queue, so a refresh never swaps the
- * vault out from under a save.
+ * vault in memory only while unlocked, and keeps no copy of it on the device:
+ * loading and unlocking need the server. Saves and refreshes run one at a time
+ * through a queue, so a refresh never swaps the vault out from under a save.
  */
 export class Session implements VaultSession {
   private snapshot: SessionSnapshot = { status: { kind: 'loading' }, sync: { kind: 'idle' } };
@@ -213,11 +205,10 @@ export class Session implements VaultSession {
 
   private identity: string | undefined;
   private recipient: string | undefined;
-  /** The newest vault ciphertext seen, from the server or the cache. */
+  /** The newest vault ciphertext seen from the server, in memory only. */
   private latest: { version: number; bytes: Uint8Array } | undefined;
   /** Unlock slot files by object name. */
   private slotFiles: Record<string, Uint8Array> = {};
-  private online = true;
 
   private started: Promise<void> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
@@ -281,47 +272,25 @@ export class Session implements VaultSession {
 
   /** Lists `vault/` and `keys/`, fetches new slot files and a newer vault. */
   private async pull(): Promise<void> {
-    const { storage, cache } = this.options;
+    const { storage } = this.options;
     const [vaults, keys] = await Promise.all([
       storage.list(VAULT_PREFIX),
       storage.list(KEYS_PREFIX),
     ]);
-    const cachedSlots = await cache.getSlots();
-    const slots = Object.fromEntries(
+    this.slotFiles = Object.fromEntries(
       await Promise.all(
         keys.map(
-          async ({ key }) =>
-            [key, this.slotFiles[key] ?? cachedSlots[key] ?? (await storage.get(key))] as const,
+          async ({ key }) => [key, this.slotFiles[key] ?? (await storage.get(key))] as const,
         ),
       ),
     );
-    this.slotFiles = slots;
-    await cache.putSlots(slots);
     const highest = highestVersion(vaults);
     if (highest !== undefined && (!this.latest || highest > this.latest.version)) {
-      const cached = await cache.getVault();
-      const bytes =
-        cached?.version === highest ? cached.bytes : await storage.get(vaultKey(highest));
-      this.latest = { version: highest, bytes };
-      await cache.putVault(this.latest);
+      this.latest = { version: highest, bytes: await storage.get(vaultKey(highest)) };
     }
-    this.online = true;
   }
 
-  /**
-   * Shows the lock screen from the device's cache first (the encrypted vault and
-   * slot files kept for offline use), so a returning visit never waits on the
-   * network to paint; then checks the server. A first visit, with nothing cached,
-   * waits for the server to know whether to show setup.
-   */
   private async load(): Promise<void> {
-    const { cache } = this.options;
-    const [cachedVault, cachedSlots] = await Promise.all([cache.getVault(), cache.getSlots()]);
-    if (cachedVault && this.snapshot.status.kind === 'loading') {
-      this.latest = cachedVault;
-      this.slotFiles = cachedSlots;
-      this.update({ status: this.lockedStatus(), version: cachedVault.version });
-    }
     try {
       await this.pull();
       this.update({
@@ -329,32 +298,15 @@ export class Session implements VaultSession {
         version: this.latest?.version,
         sync: { kind: 'idle' },
       });
-    } catch (error) {
-      this.online = false;
-      const cached = await this.options.cache.getVault();
-      if (!cached) {
-        this.update({
-          status: {
-            kind: 'unavailable',
-            message: 'Can’t reach your vault. Check your connection.',
-          },
-        });
-        return;
-      }
-      this.latest = cached;
-      this.slotFiles = await this.options.cache.getSlots();
+    } catch {
       this.update({
-        status: this.lockedStatus(),
-        version: cached.version,
-        sync: this.failedSync(error),
+        status: { kind: 'unavailable', message: 'Check your connection, then try again.' },
       });
     }
   }
 
   private failedSync(error: unknown): SessionSnapshot['sync'] {
-    return error instanceof OfflineError
-      ? { kind: 'offline' }
-      : { kind: 'error', message: errorMessage(error) };
+    return { kind: 'error', message: errorMessage(error) };
   }
 
   private beginPrompt(): AbortController {
@@ -399,16 +351,11 @@ export class Session implements VaultSession {
     return { identity, recipient, vault };
   }
 
-  private requireOnline() {
-    if (!this.online) throw new EditsOfflineError();
-  }
-
   async setup(passkeyLabel: string): Promise<SetupResult> {
     const cancelsAtStart = this.cancels;
     await this.start();
     if (this.snapshot.status.kind !== 'empty') throw new Error('A vault already exists.');
-    this.requireOnline();
-    const { storage, cache, crypto, passkeys, rpId } = this.options;
+    const { storage, hints, crypto, passkeys, rpId } = this.options;
     const { identity, recipient } = await crypto.generateIdentity();
     const { ref, wrapped } = await this.withPrompt(async (signal) => {
       const created = await passkeys.create(passkeyLabel, signal);
@@ -441,11 +388,7 @@ export class Session implements VaultSession {
 
     this.slotFiles = { [slotKey(ref.slotId)]: wrapped, [RECOVERY_KEY]: recoveryWrap };
     this.latest = { version: FIRST_VAULT_VERSION, bytes: vaultBytes };
-    await Promise.all([
-      cache.putSlots(this.slotFiles),
-      cache.putVault(this.latest),
-      cache.putHint({ rpId, ...ref }),
-    ]);
+    await hints?.putHint({ rpId, ...ref });
     this.becomeUnlocked(identity, recipient, vault, FIRST_VAULT_VERSION);
     return { recoveryKey };
   }
@@ -453,24 +396,24 @@ export class Session implements VaultSession {
   async unlockWithPasskey(): Promise<void> {
     const cancelsAtStart = this.cancels;
     await this.start();
-    const latest = this.requireLocked();
+    this.requireLocked();
     const slots = new Map(
       this.passkeySlotKeys().map((key) => [slotIdOf(key), this.slotFiles[key] ?? new Uint8Array()]),
     );
     if (slots.size === 0) throw new Error('This vault has no passkeys. Use the recovery key.');
-    const { passkeys, cache, rpId } = this.options;
-    const known = await cache.getHints(rpId);
+    const { passkeys, hints, rpId } = this.options;
+    const known = (await hints?.getHints(rpId)) ?? [];
     const { secret, ref } = await this.withPrompt(
       (signal) => passkeys.unwrap(slots, known, signal),
       cancelsAtStart,
     );
-    await cache.putHint({ rpId, ...ref });
-    await this.open(secret, latest);
+    await hints?.putHint({ rpId, ...ref });
+    await this.open(secret);
   }
 
   async unlockWithRecovery(recoveryKey: string): Promise<void> {
     await this.start();
-    const latest = this.requireLocked();
+    this.requireLocked();
     const passphrase = normalizeRecoveryKey(recoveryKey);
     const file = this.slotFiles[RECOVERY_KEY];
     if (passphrase === undefined || !file) throw new WrongRecoveryKeyError();
@@ -480,7 +423,7 @@ export class Session implements VaultSession {
     } catch (error) {
       throw new WrongRecoveryKeyError({ cause: error });
     }
-    await this.open(identity, latest);
+    await this.open(identity);
   }
 
   /**
@@ -492,26 +435,29 @@ export class Session implements VaultSession {
     open: (slots: ReadonlyMap<string, Uint8Array>) => Promise<string>,
   ): Promise<void> {
     await this.start();
-    const latest = this.requireLocked();
+    this.requireLocked();
     const slots = new Map(
       Object.entries(this.slotFiles).map(([key, bytes]) => [slotIdOf(key), bytes]),
     );
-    await this.open(await open(slots), latest);
+    await this.open(await open(slots));
   }
 
   private requireLocked(): { version: number; bytes: Uint8Array } {
+    if (this.snapshot.status.kind === 'unavailable') throw new OfflineError();
     if (this.snapshot.status.kind !== 'locked' || !this.latest) {
       throw new Error('There is no locked vault to open.');
     }
     return this.latest;
   }
 
-  private async open(identity: string, latest: { version: number; bytes: Uint8Array }) {
+  /** Fetches the newest vault, so opening it needs the server, then decrypts it. */
+  private async open(identity: string) {
     const { crypto } = this.options;
     const recipient = await crypto.recipientOf(identity);
+    await this.enqueue(() => this.pull());
+    const latest = this.requireLocked();
     const vault = decodeVault(await crypto.decrypt(identity, latest.bytes));
     this.becomeUnlocked(identity, recipient, vault, latest.version);
-    if (this.online) void this.refresh();
   }
 
   private becomeUnlocked(identity: string, recipient: string, vault: VaultDoc, version: number) {
@@ -522,7 +468,7 @@ export class Session implements VaultSession {
       status: { kind: 'unlocked' },
       vault,
       version,
-      sync: this.online ? { kind: 'idle', savedAt: vault.savedAt } : this.snapshot.sync,
+      sync: { kind: 'idle', savedAt: vault.savedAt },
     });
     this.watch();
   }
@@ -581,7 +527,6 @@ export class Session implements VaultSession {
 
   private async saveNow(change: (draft: VaultDoc) => void): Promise<void> {
     const { recipient, identity, vault } = this.requireUnlocked();
-    this.requireOnline();
     const { storage, crypto, host } = this.options;
     const mine = structuredClone(vault);
     change(mine);
@@ -608,32 +553,29 @@ export class Session implements VaultSession {
         const theirs = await this.fetchNewest(identity);
         return attempt(theirs.vault, theirs.version, rebase(base, doc, theirs.vault), tries + 1);
       }
-      await this.commit(doc, version, bytes);
+      this.commit(doc, version, bytes);
     };
 
     try {
       await attempt(vault, this.snapshot.version ?? 0, mine, 0);
     } catch (error) {
-      if (error instanceof OfflineError) this.online = false;
       this.update({ sync: this.failedSync(error) });
       throw error;
     }
   }
 
   private async fetchNewest(identity: string) {
-    const { storage, crypto, cache } = this.options;
+    const { storage, crypto } = this.options;
     const version = highestVersion(await storage.list(VAULT_PREFIX));
     if (version === undefined) throw new Error('The vault is missing on the server.');
     const bytes = await storage.get(vaultKey(version));
     const vault = decodeVault(await crypto.decrypt(identity, bytes));
     this.latest = { version, bytes };
-    await cache.putVault(this.latest);
     return { version, vault };
   }
 
-  private async commit(vault: VaultDoc, version: number, bytes: Uint8Array) {
+  private commit(vault: VaultDoc, version: number, bytes: Uint8Array) {
     this.latest = { version, bytes };
-    await this.options.cache.putVault(this.latest);
     // A lock while the save was in flight must not bring the vault back.
     if (this.snapshot.status.kind !== 'unlocked') return;
     this.update({ vault, version, sync: { kind: 'idle', savedAt: vault.savedAt } });
@@ -672,14 +614,12 @@ export class Session implements VaultSession {
         });
       }
     } catch (error) {
-      if (error instanceof OfflineError) this.online = false;
       this.update({ sync: this.failedSync(error) });
     }
   }
 
   async putFile(bytes: Uint8Array): Promise<string> {
     const { recipient } = this.requireUnlocked();
-    this.requireOnline();
     const id = newId();
     const encrypted = await this.options.crypto.encrypt(recipient, bytes);
     if (encrypted.length > MAX_OBJECT_BYTES) throw new FileTooLargeError();
@@ -696,13 +636,12 @@ export class Session implements VaultSession {
   async addPasskey(label: string): Promise<void> {
     const cancelsAtStart = this.cancels;
     const { identity } = this.requireUnlocked();
-    this.requireOnline();
-    const { passkeys, cache, rpId } = this.options;
+    const { passkeys, hints, rpId } = this.options;
     const { ref, wrapped } = await this.withPrompt(async (signal) => {
       const created = await passkeys.create(label, signal);
       return { ref: created, wrapped: await passkeys.wrap(created, identity, signal) };
     }, cancelsAtStart);
-    await cache.putHint({ rpId, ...ref });
+    await hints?.putHint({ rpId, ...ref });
     await this.addSlot({ slotId: ref.slotId, type: 'passkey', label }, () =>
       Promise.resolve(wrapped),
     );
@@ -713,13 +652,11 @@ export class Session implements VaultSession {
     wrap: (identity: string) => Promise<Uint8Array>,
   ): Promise<void> {
     const { identity } = this.requireUnlocked();
-    this.requireOnline();
-    const { storage, cache, host } = this.options;
+    const { storage, host } = this.options;
     const wrapped = await wrap(identity);
     const key = slotKey(slot.slotId);
     await storage.put(key, wrapped);
     this.slotFiles = { ...this.slotFiles, [key]: wrapped };
-    await cache.putSlots(this.slotFiles);
     const createdAt = new Date(host.now()).toISOString();
     await this.save((draft) => {
       draft.slots = draft.slots.filter((s) => s.slotId !== slot.slotId);
@@ -729,18 +666,16 @@ export class Session implements VaultSession {
 
   async removeSlot(slotId: string): Promise<void> {
     this.requireUnlocked();
-    this.requireOnline();
     const key = slotKey(slotId);
     const passkeys = this.passkeySlotKeys();
     if (passkeys.includes(key) && passkeys.length === 1) throw new LastPasskeyError();
-    const { storage, cache } = this.options;
+    const { storage, hints } = this.options;
     if (key in this.slotFiles) {
       await storage.delete(key);
       const { [key]: _removed, ...rest } = this.slotFiles;
       this.slotFiles = rest;
-      await cache.putSlots(this.slotFiles);
     }
-    await cache.removeHint(slotId);
+    await hints?.removeHint(slotId);
     await this.save((draft) => {
       draft.slots = draft.slots.filter((s) => s.slotId !== slotId);
     });

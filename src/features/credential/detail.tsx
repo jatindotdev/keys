@@ -93,8 +93,7 @@ function Row({
 // @action credential.copy-name
 export function CredentialDetail({ id }: { id: string }) {
   const vault = useVault();
-  const { session, snapshot } = useSession();
-  const offline = snapshot.sync.kind === 'offline';
+  const { session } = useSession();
   const navigate = useNavigate();
   const secretKeys = useSecretKeys(vault);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -193,12 +192,7 @@ export function CredentialDetail({ id }: { id: string }) {
               Restore
             </Button>
           ) : (
-            <Button
-              icon={PencilEdit01Icon}
-              disabled={offline}
-              title={offline ? 'Editing needs a connection.' : undefined}
-              onClick={() => setUi({ editor: { mode: 'edit', id } })}
-            >
+            <Button icon={PencilEdit01Icon} onClick={() => setUi({ editor: { mode: 'edit', id } })}>
               Edit
             </Button>
           )}

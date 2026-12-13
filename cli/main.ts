@@ -65,7 +65,7 @@ import {
   totpCommand,
   VIEW_OPTIONS,
 } from './more-commands';
-import { paths } from './paths';
+import { paths, removeOldCache } from './paths';
 import {
   bundleDir,
   checkForUpdate,
@@ -962,7 +962,7 @@ async function status(ctx: Context, args: string[]) {
       : `Unlocked until ${lockTimeLabel(s.locksAt, ctx.now(), ctx.timeZone())}.`;
   const saved = s.savedAt ? `, saved ${s.savedAt.slice(0, 10)}` : '';
   ctx.say(`${until} Vault version ${s.version ?? '?'}${saved}. ${where}`);
-  if (s.syncError) ctx.warn(`Can’t reach Keys right now. ${s.syncError}`);
+  if (s.syncError) ctx.warn(s.syncError);
   return EXIT.ok;
 }
 
@@ -1024,6 +1024,7 @@ async function lock(ctx: Context, args: string[]) {
 async function afterUpdate(ctx: Context, args: string[]) {
   parse(args, {}, false);
   if (await lockAgent(ctx.paths.socket)) ctx.say('Locked, so the new build unlocks next time.');
+  await removeOldCache(ctx.paths);
 }
 
 /** A Keys URL for usage examples. */
@@ -1272,7 +1273,7 @@ async function agentProcess(): Promise<void> {
     const access = await readAccess(p);
     const host = new NodeHost();
     const settings = lockSettings(config);
-    const session = cliSession(remoteStorage(config.url, access), p.cache, host, {
+    const session = cliSession(remoteStorage(config.url, access), host, {
       idleLock: settings.mode === 'idle',
     });
     await session.unlockWithSlot(() => Promise.resolve(identity));

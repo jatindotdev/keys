@@ -2,27 +2,25 @@ import type { SlotType, VaultDoc } from '@/core/model';
 
 /**
  * What the UI sees of the vault session. The implementation (`session.ts`) holds
- * the vault key in memory only while unlocked, keeps the latest encrypted vault in
- * IndexedDB for offline reading, and saves through the Worker with create-only
+ * the vault key in memory only while unlocked, keeps no
+ * copy of the vault on the device, and saves through the Worker with create-only
  * writes, re-applying edits when another device saved first.
  */
 
 export type SessionStatus =
-  /** Reading what's stored (cache and server). */
+  /** Reading what's stored on the server. */
   | { kind: 'loading' }
   /** No vault exists yet: show setup. */
   | { kind: 'empty' }
   /** A vault exists and is locked. `slots` says which unlock methods exist. */
   | { kind: 'locked'; passkeys: number; hasRecovery: boolean }
   | { kind: 'unlocked' }
-  /** Storage couldn't be reached and nothing is cached. */
+  /** The server couldn't be reached. */
   | { kind: 'unavailable'; message: string };
 
 export type SyncState =
   | { kind: 'idle'; savedAt?: string }
   | { kind: 'saving' }
-  /** Offline: reading works from the cache, edits are refused. */
-  | { kind: 'offline' }
   | { kind: 'error'; message: string };
 
 export interface SessionSnapshot {

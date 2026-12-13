@@ -8,7 +8,6 @@ import { kind as kindDef, kindLabel } from '@/core/kinds';
 import type { CredentialVersion, FileRef, VaultDoc } from '@/core/model';
 import { APPLE_PURPOSES, recognizeFilesReport } from '@/core/recognize';
 import { FileTooLargeError, type Session } from '@/vault/session';
-import { OfflineError } from '@/vault/storage';
 
 import { MAX_OBJECT_BYTES } from '../shared/objects';
 import { handleMore, isMoreRequest } from './agent-more';
@@ -24,6 +23,7 @@ import {
   isAgentRequest,
   type StampedRequest,
 } from './protocol';
+import { refreshed } from './refreshed';
 import type { NodeHost } from './session';
 import {
   addCredential,
@@ -56,8 +56,7 @@ import {
  *   zone). Idle time never locks it; its `Session` must be made with `idleLock: false`.
  * - `idle`: `AGENT_IDLE_MS` after the last request, or when the vault's own
  *   auto-lock fires.
- * Both also lock on `keys lock`. Nothing decrypted is written to disk; the
- * ciphertext cache is.
+ * Both also lock on `keys lock`. No part of the vault is written to disk.
  */
 
 /** Idle mode: how long the agent stays unlocked after its last request. */
@@ -102,9 +101,6 @@ const TOO_LARGE = `Keys keeps files up to ${MAX_OBJECT_BYTES / MB} MB.`;
 function failure(error: unknown): { message: string; code: ExitCode } {
   if (error instanceof CliError) return { message: error.message, code: error.code };
   if (error instanceof FileTooLargeError) return { message: TOO_LARGE, code: EXIT.usage };
-  if (error instanceof OfflineError) {
-    return { message: 'Can’t reach Keys. Changes need a connection.', code: EXIT.failed };
-  }
   return {
     message: error instanceof Error ? error.message : 'Something went wrong.',
     code: EXIT.failed,
@@ -206,9 +202,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         locksInMs: Math.max(0, at - host.now()),
         mode: options.lock.mode,
         ...(dayMode ? { locksAt: at } : {}),
-        ...(snap.sync.kind === 'error' || snap.sync.kind === 'offline'
-          ? { syncError: snap.sync.kind === 'error' ? snap.sync.message : 'Offline.' }
-          : {}),
+        ...(snap.sync.kind === 'error' ? { syncError: snap.sync.message } : {}),
       },
     };
   };
@@ -438,13 +432,13 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       case 'status':
         return status();
       case 'list':
-        await session.refresh();
+        await refreshed(session);
         return { op: 'list', items: search(vault(), request.query) };
       case 'show':
-        await session.refresh();
+        await refreshed(session);
         return { op: 'show', detail: describe(vault(), request.ref) };
       case 'get': {
-        await session.refresh();
+        await refreshed(session);
         const v = vault();
         const value = request.notes
           ? getNotes(v, request.ref)
@@ -452,16 +446,16 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         return { op: 'get', ...value };
       }
       case 'file': {
-        await session.refresh();
+        await refreshed(session);
         const file = fileRef(vault(), request.ref, request.file);
         const bytes = await session.readFile(file.id);
         return { op: 'file', name: file.name, base64: Buffer.from(bytes).toString('base64') };
       }
       case 'tags':
-        await session.refresh();
+        await refreshed(session);
         return { op: 'tags', tags: listTags(vault()) };
       case 'copy': {
-        await session.refresh();
+        await refreshed(session);
         const v = vault();
         const { field, value } = request.notes
           ? getNotes(v, request.ref)
@@ -470,11 +464,11 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         return { op: 'copy', field, clearAfterSeconds: seconds };
       }
       case 'env': {
-        await session.refresh();
+        await refreshed(session);
         return { op: 'env', ...envEntries(vault(), request.tag, request.env) };
       }
       case 'set': {
-        await session.refresh();
+        await refreshed(session);
         let result: { created: boolean; field: string } | undefined;
         const { op: _op, ...set } = request;
         await options.beforeSave?.();
@@ -485,22 +479,22 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         return { op: 'set', ...result };
       }
       case 'edit':
-        await session.refresh();
+        await refreshed(session);
         return runEdit(request.edit);
       case 'attach':
-        await session.refresh();
+        await refreshed(session);
         return attach(request);
       case 'detach':
-        await session.refresh();
+        await refreshed(session);
         return detach(request);
       case 'expiry-read':
-        await session.refresh();
+        await refreshed(session);
         return readExpiryNow(request.ref);
       case 'new':
-        await session.refresh();
+        await refreshed(session);
         return create(request);
       case 'import': {
-        await session.refresh();
+        await refreshed(session);
         const { op: _op, ...importRequest } = request;
         return {
           op: 'import',
@@ -533,15 +527,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       request = parsed;
       host.touch();
       deadline = Math.max(deadline, host.now() + idleMs);
-      const result = await handle(request);
-      const sync = session.getSnapshot().sync;
-      response = {
-        ok: true,
-        result,
-        ...(sync.kind === 'error' || sync.kind === 'offline'
-          ? { syncError: sync.kind === 'error' ? sync.message : 'Offline.' }
-          : {}),
-      };
+      response = { ok: true, result: await handle(request) };
     } catch (error) {
       response = { ok: false, ...failure(error) };
     }

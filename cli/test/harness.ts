@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { ageOps } from '@/vault/age-ops';
 import { Session } from '@/vault/session';
-import { CiphertextCache } from '@/vault/storage';
+import { PasskeyHints } from '@/vault/storage';
 import { FakeHost, FakePasskeys, TEST_SCRYPT_LOG_N } from '@/vault/test/fakes';
 
 import { VERSION_PATH } from '../../shared/version';
@@ -132,11 +132,13 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
   /** The CLI's requests' hosts. */
   const hosts: string[] = [];
   let refuse = false;
+  let down = false;
   /** Replaces the Worker's answer to `/api/version`, as an older or newer app would give. */
   let versionAnswer: (() => Response) | undefined;
   const serve =
     (fromWeb: boolean): typeof fetch =>
     async (input, init) => {
+      if (down && !fromWeb) throw new TypeError('fetch failed');
       if (refuse)
         return new Response(null, { status: 302, headers: { location: 'https://login' } });
       const request = new Request(input, init);
@@ -158,7 +160,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
 
   const web = new Session({
     storage: remoteStorage(URL_BASE, undefined, serve(true)),
-    cache: new CiphertextCache(`cli-test-${dbCount++}`),
+    hints: new PasskeyHints(`cli-test-${dbCount++}`),
     crypto: ageOps,
     passkeys: new FakePasskeys(),
     rpId: 'localhost',
@@ -196,12 +198,9 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
       const config = await requireConfig(p);
       const host = new TestHost(clock);
       const lock = lockSettings(config);
-      const session = cliSession(
-        remoteStorage(config.url, await readAccess(p), fetcher),
-        p.cache,
-        host,
-        { idleLock: lock.mode === 'idle' },
-      );
+      const session = cliSession(remoteStorage(config.url, await readAccess(p), fetcher), host, {
+        idleLock: lock.mode === 'idle',
+      });
       await session.unlockWithSlot(() => Promise.resolve(identity));
       const access = await readAccess(p);
       agents.push(
@@ -272,6 +271,10 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     terminal: (on: boolean) => {
       tty = on;
     },
+    /** Makes the server unreachable for the CLI. */
+    serverDown: (on: boolean) => {
+      down = on;
+    },
     refuseAccess: (on: boolean) => {
       refuse = on;
     },
@@ -285,7 +288,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     },
     async cleanup() {
       await Promise.all(agents.map((a) => a.stop()));
-      // The agent's last cache write can land mid-removal (ENOTEMPTY); rm retries then.
+      // A write the agent still has in flight can land mid-removal (ENOTEMPTY); rm retries then.
       await rm(home, { recursive: true, force: true, maxRetries: 3 });
       delete process.env.KEYS_HOME;
     },

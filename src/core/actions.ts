@@ -291,7 +291,12 @@ export const ACTIONS: readonly Action[] = [
     web: 'generator',
     cli: ['gen --no-letters', 'gen --avoid-look-alikes', 'gen --separator', 'gen --capitalize'],
   },
-  { id: 'update', label: 'Update the app', web: 'update prompt', cli: ['update'] },
+  {
+    id: 'update',
+    label: 'Update the CLI',
+    cli: ['update'],
+    oneSided: 'The web app is served fresh on every load, so only the CLI has something to update.',
+  },
   { id: 'version', label: 'Version', web: 'About', cli: ['--version'] },
 ];
 

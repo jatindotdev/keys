@@ -59,7 +59,7 @@ export function Unlock({
   hasRecovery: boolean;
   leaving?: boolean;
 }) {
-  const { snapshot, session } = useSession();
+  const { session } = useSession();
   const [mode, setMode] = useState<Mode>(passkeys > 0 ? 'passkey' : 'recovery');
   // Nothing animates until the first switch, so the screen doesn't play its own entrance.
   const [switched, setSwitched] = useState(false);
@@ -101,29 +101,15 @@ export function Unlock({
   }
 
   // Only when Keys was just opened (`auto-prompt.ts`), and only once the page is visible and
-  // focused, so a tab opened in the background prompts when it's first looked at. An update
-  // already waiting means the page is about to reload itself; the prompt waits for that load,
-  // instead of flashing the system sheet and losing it.
+  // focused, so a tab opened in the background prompts when it's first looked at.
   useEffect(() => {
     if (passkeys === 0 || mode !== 'passkey' || leaving) return undefined;
-    let checking = false;
-    async function attempt() {
-      if (checking || !autoPromptAllowed()) return;
-      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
-      checking = true;
-      try {
-        const registration = await navigator.serviceWorker?.getRegistration();
-        if (registration?.waiting) return;
-      } catch {
-        // No service worker to ask: prompt as usual.
-      } finally {
-        checking = false;
-      }
+    function onChange() {
       if (!autoPromptAllowed()) return;
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
       spendAutoPrompt();
       autoUnlockWithPasskey();
     }
-    const onChange = () => void attempt();
     onChange();
     window.addEventListener('focus', onChange);
     document.addEventListener('visibilitychange', onChange);
@@ -188,7 +174,6 @@ export function Unlock({
   });
 
   const recovery = mode === 'recovery';
-  const offline = snapshot.sync.kind === 'offline';
   const badge: BadgeState = recovery ? 'idle' : busy ? 'waiting' : error ? 'failed' : 'idle';
   const subtitle = recovery
     ? 'Type or paste the key from your saved page.'
@@ -316,10 +301,6 @@ export function Unlock({
             </Button>
           )}
         </div>
-
-        {offline && (
-          <p className="lock-note">Offline. You can unlock and read. Saving needs a connection.</p>
-        )}
       </div>
     </main>
   );
