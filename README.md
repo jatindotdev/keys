@@ -46,7 +46,7 @@
 
 - **Kinds:** 24 of them, from API tokens, logins and license keys to Apple `.p8` keys, Android keystores, SSH and GPG keys, TLS certificates and service accounts. Each gets the right fields.
 - **Providers:** 198, from Stripe and Cloudflare to Razorpay and OpenRouter. Keys knows their usual env var names and where to rotate most keys. A client ID and secret import as one credential.
-- **Expiry:** read from certificates, keystores, SSH certificates, GPG keys and JWTs. Expiring soon lists what runs out in the next 30 days by default.
+- **Expiry:** read from certificates, keystores, SSH certificates, GPG keys and JWTs. Expiring soon lists what runs out in the next 30 days by default, and certificates 60 days ahead.
 - **Env names:** each value knows its variable. Copy a `.env` for a tag and environment, or run a command with them set.
 - **Import:** drop files or a folder. Keys works out what each one is, in your browser.
 

@@ -1,7 +1,7 @@
 import { Alert02Icon, CheckmarkCircle02Icon, File01Icon } from '@hugeicons/core-free-icons';
 import { useState, type ReactNode } from 'react';
 
-import { filePasswordFields, kind, kindLabel } from '@/core/kinds';
+import { filePasswordFields, kind, kindLabel, warningDaysFor } from '@/core/kinds';
 import type { CustomKind } from '@/core/model';
 import { lowerFirst, provider, providerCredential } from '@/core/providers';
 import {
@@ -134,7 +134,12 @@ export function ReviewRow({
           <Tag tone="accent">{kindLabel(c.kind, customKinds)}</Tag>
           {prov && <Tag>{provCred ? `${prov.name} ${lowerFirst(provCred.label)}` : prov.name}</Tag>}
           {c.environment && <EnvironmentTag environment={c.environment} />}
-          {c.expiresAt && <ExpiresTag iso={c.expiresAt} warningDays={warningDays} />}
+          {c.expiresAt && (
+            <ExpiresTag
+              iso={c.expiresAt}
+              warningDays={warningDaysFor(c.kind, warningDays, customKinds)}
+            />
+          )}
           {c.public && <Tag>Publishable</Tag>}
         </div>
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-secondary md:pl-11">

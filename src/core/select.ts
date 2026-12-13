@@ -1,4 +1,4 @@
-import { normalize } from './kinds';
+import { normalize, warningDaysFor } from './kinds';
 import { currentVersion, hasConflict } from './merge';
 import type { Credential, CredentialVersion, Environment, Tag, VaultDoc } from './model';
 
@@ -153,7 +153,10 @@ export function rows(
     if (filter.environment && current.environment !== filter.environment) continue;
     if (
       filter.view === 'expiring' &&
-      !(row.expiresInDays !== undefined && row.expiresInDays <= filter.warningDays)
+      !(
+        row.expiresInDays !== undefined &&
+        row.expiresInDays <= warningDaysFor(current.kind, filter.warningDays, vault.customKinds)
+      )
     )
       continue;
     if (
@@ -194,7 +197,11 @@ export function attention(
     if (row.current.deleted) continue;
     if (row.expiresInDays !== undefined) {
       if (row.expiresInDays < 0) counts.expired++;
-      else if (row.expiresInDays <= vault.settings.expiryWarningDays) counts.expiring++;
+      else if (
+        row.expiresInDays <=
+        warningDaysFor(row.current.kind, vault.settings.expiryWarningDays, vault.customKinds)
+      )
+        counts.expiring++;
     }
     if (row.rotationDueInDays !== undefined && row.rotationDueInDays <= 0) counts.rotation++;
     if (row.conflict) counts.conflicts++;

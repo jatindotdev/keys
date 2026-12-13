@@ -16,7 +16,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { envNames, toDotenv } from '@/core/env';
-import { filePasswordFields, kind, kindLabel } from '@/core/kinds';
+import { filePasswordFields, kind, kindLabel, warningDaysFor } from '@/core/kinds';
 import { appendVersion, currentVersion, hasConflict } from '@/core/merge';
 import type { CredentialVersion } from '@/core/model';
 import { lowerFirst, provider, providerCredential } from '@/core/providers';
@@ -244,7 +244,14 @@ export function CredentialDetail({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-1.5">
             {v.deleted && <Tag tone="danger">Deleted</Tag>}
             {v.environment && <EnvironmentTag environment={v.environment} />}
-            <ExpiryTag days={expiresInDays} warningDays={vault.settings.expiryWarningDays} />
+            <ExpiryTag
+              days={expiresInDays}
+              warningDays={warningDaysFor(
+                v.kind,
+                vault.settings.expiryWarningDays,
+                vault.customKinds,
+              )}
+            />
             {tags.map((tag) => (
               <Link
                 key={tag.id}

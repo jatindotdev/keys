@@ -15,7 +15,7 @@ import { useMemo, useRef, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { exportDotenvFor } from '@/core/env';
-import { kindLabel } from '@/core/kinds';
+import { kindLabel, warningDaysFor } from '@/core/kinds';
 import type { Tag as TagModel } from '@/core/model';
 import { provider } from '@/core/providers';
 import type { Row } from '@/core/select';
@@ -365,7 +365,11 @@ function CredentialRow({
         {row.conflict && <Tag tone="warning">Two edits</Tag>}
         <ExpiryTag
           days={row.expiresInDays}
-          warningDays={vault.settings.expiryWarningDays}
+          warningDays={warningDaysFor(
+            current.kind,
+            vault.settings.expiryWarningDays,
+            vault.customKinds,
+          )}
           compact
         />
         {current.environment && <EnvironmentTag environment={current.environment} compact />}

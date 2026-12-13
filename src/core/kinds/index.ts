@@ -296,9 +296,10 @@ export const KINDS: readonly KindDef[] = [
   }),
   shape({
     id: 'signing-key',
-    label: 'Signing key (JWT, HMAC)',
+    label: 'Signing key (JWT, HMAC, EdDSA)',
     fields: [
-      f('value', 'HMAC secret', true),
+      f('value', 'Secret or private key', true),
+      f('public_key', 'Public key', false),
       f('algorithm', 'Algorithm', false),
       f('key_id', 'Key ID', false),
     ],
@@ -308,7 +309,15 @@ export const KINDS: readonly KindDef[] = [
     family: 'secret',
     colour: 'purple',
     mainSecret: 'value',
-    searchTerms: ['jwt secret', 'hmac secret', 'private key', 'jwk'],
+    searchTerms: [
+      'jwt secret',
+      'hmac secret',
+      'private key',
+      'public key',
+      'keypair',
+      'eddsa',
+      'jwk',
+    ],
   }),
   shape({
     id: 'apple.p8',
@@ -579,6 +588,20 @@ export function customKindDef(custom: CustomKind & CustomKindExtras): KindDef {
   if (picked.has('expiry')) def.expiry = MANUAL;
   if (custom.fields.length === 1 && custom.fields[0]) def.mainSecret = custom.fields[0].key;
   return def;
+}
+
+/** Certificates take longer to replace, so they warn at least this many days ahead. */
+export const CERTIFICATE_WARNING_DAYS = 60;
+
+/** How many days ahead a credential of this kind counts as expiring. */
+export function warningDaysFor(
+  kindId: string,
+  days: number,
+  customKinds?: readonly CustomKind[],
+): number {
+  return kind(kindId, customKinds)?.family === 'certificate'
+    ? Math.max(days, CERTIFICATE_WARNING_DAYS)
+    : days;
 }
 
 /** A built-in shape, or a custom kind (`custom:<id>`) found in `custom`. */
