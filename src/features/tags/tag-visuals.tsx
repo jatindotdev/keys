@@ -99,14 +99,11 @@ export function TagChip({
   className,
   children,
   outline,
-  touch,
 }: {
   tag: Pick<Tag, 'icon' | 'colour' | 'name'>;
   onRemove?: () => void;
   /** A hairline ring instead of the tint: an unselected filter chip. */
   outline?: boolean;
-  /** Touch-target height, for the phone's filter row. */
-  touch?: boolean;
   className?: string;
   /** Replaces the name, for a chip that's a link or a Base UI part. */
   children?: ReactNode;
@@ -116,8 +113,7 @@ export function TagChip({
       style={colourStyle(tag.colour)}
       title={tag.name}
       className={cn(
-        'inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs text-callout font-medium text-(--tag-fg)',
-        touch ? 'h-(--size-touch-target) px-2.5' : 'h-6 pr-1.5 pl-1',
+        'inline-flex h-6 max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs pr-1.5 pl-1 text-callout font-medium text-(--tag-fg)',
         outline ? 'ring-1 ring-boundary ring-inset' : 'bg-(--tag-tint)',
         className,
       )}

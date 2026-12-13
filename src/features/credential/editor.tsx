@@ -947,7 +947,7 @@ function PasswordField({
       <FormField label={label} error={error}>
         <SecretInput label={label} secret value={value} onChange={onChange} />
       </FormField>
-      <div className="-mt-1 flex min-h-(--size-button-small-height) items-center justify-between gap-2">
+      <div className="-mt-1 flex min-h-(--size-button-small-height) items-center justify-between gap-2 max-md:min-h-(--size-touch-target)">
         <p className="tabular text-caption text-secondary" aria-live="polite">
           {strength && (
             <>

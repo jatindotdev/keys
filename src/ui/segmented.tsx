@@ -31,7 +31,7 @@ export function Segmented<T extends string>({
         <Toggle
           key={option.value}
           value={option.value}
-          className="pressable h-6 rounded-sm px-2.5 text-callout font-medium text-secondary transition-[background-color,color,box-shadow,transform] duration-(--motion-duration-hover) ease-out data-pressed:bg-pill data-pressed:text-primary data-pressed:shadow-knob max-md:h-8"
+          className="pressable touch-hit h-6 rounded-sm px-2.5 max-md:min-w-(--size-touch-target) text-callout font-medium text-secondary transition-[background-color,color,box-shadow,transform] duration-(--motion-duration-hover) ease-out data-pressed:bg-pill data-pressed:text-primary data-pressed:shadow-knob"
         >
           {option.label}
         </Toggle>

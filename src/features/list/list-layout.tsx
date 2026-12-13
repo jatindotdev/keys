@@ -29,6 +29,7 @@ import { Kbd } from '@/ui/kbd';
 import { Menu } from '@/ui/menu';
 import { Segmented } from '@/ui/segmented';
 import { ENVIRONMENT_LABELS, EnvironmentTag, Tag } from '@/ui/tag';
+import { useScrollEdges } from '@/ui/use-scroll-edges';
 
 import { KindGlyph } from '../kind-glyph';
 import { SyncStatus } from '../shell/sync-status';
@@ -276,7 +277,9 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
 
 /**
  * The phone's tag filter (no sidebar there): a row of chips that scrolls sideways. A tap
- * adds or removes a tag, so several combine as on the desktop with ⌘ click.
+ * adds or removes a tag, so several combine as on the desktop with ⌘ click. Each chip keeps
+ * its desktop size inside a touch-target-tall button (`.touch-frame`), long names truncate,
+ * and an edge fades while there's more to scroll that way (`.scroll-fade-x`).
  */
 function PhoneTagFilter({
   tags,
@@ -287,11 +290,13 @@ function PhoneTagFilter({
   selected: readonly string[];
   onChange: (next: string[]) => void;
 }) {
+  const row = useScrollEdges();
   return (
     <div
+      ref={row}
       role="group"
       aria-label="Filter by tag"
-      className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:hidden"
+      className="scroll-fade-x -mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] md:hidden"
     >
       {tags.map((tag) => {
         const on = selected.includes(tag.id);
@@ -300,12 +305,13 @@ function PhoneTagFilter({
             key={tag.id}
             type="button"
             aria-pressed={on}
+            title={tag.name}
             onClick={() =>
               onChange(on ? selected.filter((id) => id !== tag.id) : [...selected, tag.id])
             }
-            className="max-w-(--keys-phone-tag-max) shrink-0 rounded-xs outline-offset-1"
+            className="touch-frame flex h-(--size-touch-target) max-w-(--keys-phone-tag-max) min-w-(--size-touch-target) shrink-0 items-center justify-center"
           >
-            <TagChip tag={tag} outline={!on} touch />
+            <TagChip tag={tag} outline={!on} />
           </button>
         );
       })}

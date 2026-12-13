@@ -32,7 +32,7 @@ export interface ButtonProps extends Omit<ComponentProps<typeof BaseButton>, 'cl
 
 /**
  * A button from the kit: primary, secondary, ghost or danger. It gives way on
- * press, and on a phone it's at least a touch target tall.
+ * press. On a phone it keeps its size and gets an invisible touch target (`.touch-hit`).
  */
 export function Button({
   variant = 'secondary',
@@ -46,10 +46,10 @@ export function Button({
     <BaseButton
       {...props}
       className={cn(
-        'pressable inline-flex items-center justify-center whitespace-nowrap rounded-control select-none',
+        'pressable touch-hit inline-flex items-center justify-center whitespace-nowrap rounded-control select-none',
         // Listing transform keeps `.pressable`'s press, which this utility would otherwise replace.
         'transition-[background-color,color,filter,transform] duration-(--keys-duration-press) ease-out',
-        'disabled:opacity-(--keys-disabled-opacity) disabled:pointer-events-none max-md:min-h-(--size-touch-target)',
+        'disabled:opacity-(--keys-disabled-opacity) disabled:pointer-events-none',
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -63,7 +63,8 @@ export function Button({
 
 /**
  * A square button with only a glyph. The label is required: it's the accessible
- * name and the tooltip.
+ * name and the tooltip. On a phone the button is a touch target and draws its desktop
+ * square inside it (`.icon-button`).
  */
 export function IconButton({
   icon,
@@ -87,10 +88,10 @@ export function IconButton({
       {...props}
       aria-label={label}
       className={cn(
-        'pressable inline-flex size-(--size-glass-toolbar-button-height) items-center justify-center rounded-control text-secondary',
+        'pressable icon-button inline-flex size-(--size-glass-toolbar-button-height) items-center justify-center rounded-control text-secondary',
         'hover:bg-card hover:text-primary active:bg-track',
         'transition-[background-color,color,transform] duration-(--keys-duration-press) ease-out',
-        'disabled:opacity-(--keys-disabled-opacity) disabled:pointer-events-none max-md:size-(--size-touch-target)',
+        'disabled:opacity-(--keys-disabled-opacity) disabled:pointer-events-none max-md:size-(--size-touch-target) max-md:active:bg-transparent',
         className,
       )}
     >

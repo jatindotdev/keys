@@ -66,7 +66,7 @@ export function Sheet({
                   {children}
                 </div>
                 {footer && (
-                  <footer className="flex flex-col-reverse gap-2 border-t border-hairline px-5 py-3">
+                  <footer className="flex flex-col-reverse gap-4 border-t border-hairline px-5 py-3">
                     {footer}
                   </footer>
                 )}

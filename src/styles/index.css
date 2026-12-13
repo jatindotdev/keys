@@ -534,6 +534,89 @@
     transform: scale(var(--keys-press-scale));
   }
 
+  /* A sideways scroller fades at an edge while there's more that way (`useScrollEdges`). */
+  .scroll-fade-x {
+    --fade-start: 0px;
+    --fade-end: 0px;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent
+    );
+  }
+
+  .scroll-fade-x[data-more-start] {
+    --fade-start: var(--space-xl);
+  }
+
+  .scroll-fade-x[data-more-end] {
+    --fade-end: var(--space-xl);
+  }
+
+  /*
+   * On a phone a button keeps its desktop look and gets a touch target it doesn't draw.
+   * A text button (`.touch-hit`) reaches it with an invisible box centred on the button.
+   * An icon button (`.icon-button`) is the touch target itself, transparent, and draws its
+   * desktop square (pressed fill, focus ring) centred inside it, so neighbours never overlap.
+   */
+  @media (max-width: 767px) {
+    .touch-hit {
+      position: relative;
+    }
+
+    .touch-hit::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--size-touch-target));
+      height: max(100%, var(--size-touch-target));
+      transform: translate(-50%, -50%);
+    }
+
+    /* A touch target that draws nothing itself: its child is the control you see. */
+    .touch-frame:focus-visible {
+      outline: none;
+    }
+
+    .touch-frame:focus-visible > * {
+      outline: var(--border-focus-ring) solid var(--color-role-focus-ring);
+      outline-offset: var(--border-focus-offset);
+    }
+
+    .icon-button {
+      position: relative;
+      isolation: isolate;
+    }
+
+    .icon-button::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      margin: auto;
+      width: var(--size-glass-toolbar-button-height);
+      height: var(--size-glass-toolbar-button-height);
+      border-radius: var(--radius-control);
+      transition: background-color var(--keys-duration-press) var(--keys-ease-out);
+    }
+
+    .icon-button:active:not(:disabled, [data-disabled])::before {
+      background-color: var(--color-track);
+    }
+
+    .icon-button:focus-visible {
+      outline: none;
+    }
+
+    .icon-button:focus-visible::before {
+      outline: var(--border-focus-ring) solid var(--color-role-focus-ring);
+      outline-offset: var(--border-focus-offset);
+    }
+  }
+
   /* Popups (menus, popovers, tooltips) grow from their trigger. */
   .popup {
     transform-origin: var(--transform-origin);
