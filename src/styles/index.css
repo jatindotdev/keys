@@ -186,6 +186,10 @@
   /* The kind glyph in the corner of a logo tile. */
   --keys-kind-badge-icon: calc(var(--size-icon-row) - var(--space-xxs));
 
+  /* A one-line toast, and the widest one gets before its text wraps. */
+  --keys-toast-height: var(--size-button-hero-height);
+  --keys-toast-max-width: 420px;
+
   /* How far a new row or panel rises as it fades in. */
   --keys-enter-offset: var(--motion-distance-swap-offset);
 
@@ -961,5 +965,93 @@
   label,
   [role='status'] {
     display: none !important;
+  }
+}
+
+/*
+ * Toasts are pills, as wide as their text and centred. Outside a layer, with these
+ * selectors, so they win over Sonner's own unlayered styles. The radius is half a
+ * one-line toast, so a wrapped one stays evenly rounded.
+ */
+[data-sonner-toaster][data-sonner-theme] {
+  --width: var(--keys-toast-max-width) !important;
+  font-family: var(--font-sans);
+
+  /* Sonner's phone rule makes the list as wide as the screen, then offsets it. */
+  @media (width <= 600px) {
+    width: auto;
+  }
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--keys-toast-height);
+  margin-inline: auto;
+  gap: var(--space-s);
+  padding: var(--space-xxs) var(--space-l) var(--space-xxs) var(--space-m);
+  border: 1px solid var(--color-hairline);
+  border-radius: calc(var(--keys-toast-height) / 2);
+  background: var(--color-base);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-menu);
+  font-size: var(--type-body-size);
+
+  &:has([data-button]) {
+    padding-right: var(--space-xxs);
+  }
+
+  &:focus-visible {
+    box-shadow:
+      var(--shadow-menu),
+      0 0 0 2px var(--color-action);
+  }
+
+  [data-icon] {
+    width: var(--size-icon-row-large);
+    height: var(--size-icon-row-large);
+    margin: 0;
+  }
+
+  [data-icon] > svg {
+    margin: 0;
+  }
+
+  [data-title] {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: var(--line-height-interface);
+    font-weight: 500;
+  }
+
+  [data-button] {
+    height: var(--size-button-small-height);
+    margin-left: var(--space-xs);
+    padding-inline: var(--size-button-small-padding-x);
+    border-radius: var(--radius-pill);
+    background: var(--color-action);
+    color: var(--color-on-action);
+    font-size: var(--type-body-size);
+  }
+
+  &[data-type='success'] [data-icon] {
+    color: var(--color-success);
+  }
+
+  &[data-type='error'] [data-icon] {
+    color: var(--color-danger);
+  }
+
+  &[data-type='warning'] [data-icon] {
+    color: var(--color-warning);
+  }
+
+  &[data-type='info'] [data-icon] {
+    color: var(--color-secondary);
   }
 }

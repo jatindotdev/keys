@@ -59,10 +59,7 @@ export async function copySecret(
       if (pending?.token === token) void clear();
     }, clearAfterSeconds * MS_PER_SECOND),
   };
-  toast.success(`${label} copied`, {
-    id: COPY_TOAST,
-    description: `Clears in ${clearAfterSeconds} s.`,
-  });
+  toast.success(`${label} copied · clears in ${clearAfterSeconds}s`, { id: COPY_TOAST });
   return true;
 }
 
@@ -74,7 +71,6 @@ export async function copyPlain(value: string, label: string): Promise<boolean> 
     toast.error('Couldn’t copy. Your browser blocked the clipboard.', { id: COPY_TOAST });
     return false;
   }
-  // No description: replacing a secret's toast must not keep its "Clears in" line.
-  toast.success(`${label} copied`, { id: COPY_TOAST, description: undefined });
+  toast.success(`${label} copied`, { id: COPY_TOAST });
   return true;
 }

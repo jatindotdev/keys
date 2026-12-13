@@ -1,6 +1,14 @@
+import {
+  Alert02Icon,
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
+  InformationCircleIcon,
+} from '@hugeicons/core-free-icons';
 import { Toaster as Sonner } from 'sonner';
 
 import { useIsPhone } from '@/lib/media';
+
+import { Icon } from './icon';
 
 /** Space between stacked toasts: the kit's `space.s`. */
 const TOAST_GAP = 8;
@@ -13,27 +21,31 @@ const PHONE_OFFSET = {
   bottom: 'calc(var(--keys-phone-tabbar) + env(safe-area-inset-bottom) + var(--space-s))',
 };
 
+const ICONS = {
+  success: <Icon icon={CheckmarkCircle02Icon} />,
+  error: <Icon icon={AlertCircleIcon} />,
+  warning: <Icon icon={Alert02Icon} />,
+  info: <Icon icon={InformationCircleIcon} />,
+};
+
 /**
- * Toasts in the kit's look on a solid surface, so nothing shows through. On a
- * wide screen they sit bottom right, clear of centred sheets and their buttons;
- * on a phone just above the tab bar, swiping away downward, the way they came in. They follow Keys' appearance setting
- * (Sonner's own icons and close button default to light otherwise).
+ * One-line pills, as wide as their text, at the bottom centre; on a phone just
+ * above the tab bar, swiping away downward, the way they came in. They're listed
+ * apart rather than stacked, since pills of different widths don't nest. The pill
+ * itself is styled in `styles/index.css`. They follow Keys' appearance setting
+ * (Sonner's own colours default to light otherwise).
  */
 export function Toaster({ theme }: { theme: 'system' | 'light' | 'dark' }) {
   const phone = useIsPhone();
   return (
     <Sonner
-      position={phone ? 'bottom-center' : 'bottom-right'}
+      position="bottom-center"
       theme={theme}
       gap={TOAST_GAP}
+      expand
+      icons={ICONS}
+      offset={phone ? PHONE_OFFSET : undefined}
       mobileOffset={PHONE_OFFSET}
-      toastOptions={{
-        classNames: {
-          toast: '!bg-base !text-primary !border-hairline !shadow-menu !rounded-menu !font-sans',
-          description: '!text-secondary',
-          actionButton: '!bg-action !text-on-action',
-        },
-      }}
     />
   );
 }
