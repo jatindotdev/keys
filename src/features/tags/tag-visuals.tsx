@@ -1,9 +1,10 @@
-import { Cancel01Icon } from '@hugeicons/core-free-icons';
+import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { isTagColour, type Tag, type TagColour } from '@/core/model';
 import { cn } from '@/lib/cn';
 import { Icon, type IconSize } from '@/ui/icon';
+import { Tag as Label } from '@/ui/tag';
 
 import { tagIcon } from './tag-icons';
 
@@ -98,12 +99,9 @@ export function TagChip({
   onRemove,
   className,
   children,
-  outline,
 }: {
   tag: Pick<Tag, 'icon' | 'colour' | 'name'>;
   onRemove?: () => void;
-  /** A hairline ring instead of the tint: an unselected filter chip. */
-  outline?: boolean;
   className?: string;
   /** Replaces the name, for a chip that's a link or a Base UI part. */
   children?: ReactNode;
@@ -113,8 +111,7 @@ export function TagChip({
       style={colourStyle(tag.colour)}
       title={tag.name}
       className={cn(
-        'inline-flex h-6 max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs pr-1.5 pl-1 text-callout font-medium text-(--tag-fg)',
-        outline ? 'ring-1 ring-boundary ring-inset' : 'bg-(--tag-tint)',
+        'inline-flex h-6 max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs bg-(--tag-tint) pr-1.5 pl-1 text-callout font-medium text-(--tag-fg)',
         className,
       )}
     >
@@ -131,5 +128,29 @@ export function TagChip({
         </button>
       )}
     </span>
+  );
+}
+
+/**
+ * A tag in a filter row, drawn as the list's own labels (`Tag` from `@/ui/tag`): the tag's
+ * tint, or its colour filled solid with a tick once chosen. Short names get a minimum width
+ * with the content centred; long names truncate.
+ */
+export function TagFilterChip({
+  tag,
+  selected,
+}: {
+  tag: Pick<Tag, 'icon' | 'colour' | 'name'>;
+  selected: boolean;
+}) {
+  return (
+    <Label
+      tone={selected ? 'colourStrong' : 'colour'}
+      style={colourStyle(tag.colour)}
+      className="min-w-(--keys-phone-chip-min) justify-center"
+    >
+      <Icon icon={selected ? Tick02Icon : tagIcon(tag.icon)} size="body" />
+      <span className="truncate">{tag.name}</span>
+    </Label>
   );
 }

@@ -117,6 +117,8 @@ describe('tag and kind colours', () => {
         // Chip text and the kind icon share the foreground: text needs 4.5:1, which covers the icon's 3:1.
         expect(ratio(fg, tint)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
         expect(ratio(dot, page)).toBeGreaterThanOrEqual(MARK_CONTRAST);
+        // A chosen filter chip is the ground colour on the foreground.
+        expect(ratio(page, fg)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
       });
     }
   }

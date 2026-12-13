@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 import type { Environment } from '@/core/model';
 import { cn } from '@/lib/cn';
 
-type Tone = 'neutral' | 'warning' | 'danger' | 'good' | 'accent';
+type Tone = 'neutral' | 'warning' | 'danger' | 'good' | 'accent' | 'colour' | 'colourStrong';
 
 const TONES: Record<Tone, string> = {
   neutral: 'bg-card text-secondary',
@@ -11,6 +11,10 @@ const TONES: Record<Tone, string> = {
   danger: 'bg-danger-fill text-danger',
   good: 'bg-highlight text-good',
   accent: 'bg-highlight text-primary',
+  /** A tag colour's tint, from `--tag-tint` and `--tag-fg` (`colourStyle`). */
+  colour: 'bg-(--tag-tint) text-(--tag-fg)',
+  /** The same colour filled solid, for a chosen filter. */
+  colourStrong: 'bg-(--tag-fg) text-(--color-base)',
 };
 
 /**
@@ -21,13 +25,16 @@ export function Tag({
   children,
   tone = 'neutral',
   className,
+  style,
 }: {
   children: ReactNode;
   tone?: Tone;
   className?: string;
+  style?: CSSProperties;
 }) {
   return (
     <span
+      style={style}
       title={typeof children === 'string' ? children : undefined}
       className={cn(
         'inline-flex h-5 max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium',

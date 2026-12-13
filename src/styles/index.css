@@ -206,7 +206,11 @@
   /* An import folder's or row's tag picker on a wide screen: room for two chips. */
   --keys-import-tags-width: 280px;
   /* The longest a tag chip gets in the phone's filter row before its name truncates. */
-  --keys-phone-tag-max: 200px;
+  --keys-phone-tag-max: 160px;
+  /* The narrowest a filter chip gets, so a short name like "Jo" isn't a sliver (56 px). */
+  --keys-phone-chip-min: calc(var(--space-xxl) + var(--space-xl));
+  /* How far a filter chip's touch target reaches past it on each side. */
+  --keys-phone-chip-pad: var(--space-xxs);
   --keys-detail-max: 720px;
   --keys-row-height: 52px;
   --keys-phone-tabbar: 56px;
