@@ -114,6 +114,7 @@ function buildProviders(): unknown {
           expires: str(c, 'expires'),
           rotateUrl: str(c, 'rotate_url'),
           public: c.public === true ? true : undefined,
+          fieldEnv: c.fields === undefined ? undefined : asTable(c.fields),
           environmentByPrefix:
             c.environment_by_prefix === undefined ? undefined : asTable(c.environment_by_prefix),
         }),

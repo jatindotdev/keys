@@ -135,6 +135,7 @@ export function CredentialGlyph({
       <span
         className={cn(
           'inline-flex size-full items-center justify-center rounded-[inherit] border border-hairline bg-raised',
+          logo.plate && 'dark:bg-(--keys-logo-plate)',
         )}
       >
         <LogoImage src={logo.src} className={cn(box, logo.darkSrc && 'dark:hidden')} />

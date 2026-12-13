@@ -40,6 +40,8 @@ import { newId, type Environment, type ExpiresSource } from '../model';
 import {
   describeSuggestion,
   provider,
+  envPair,
+  lowerFirst,
   recognizeName,
   recognizeValue,
   type Suggestion,
@@ -272,6 +274,22 @@ function isSshPrivateKey(p: PathParts, text: string | undefined): boolean {
   return (p.stem.startsWith('id_') || p.parentName === '.ssh') && text.includes('PRIVATE KEY-----');
 }
 
+/** Makes `c` the one credential a pair of env lines is (client id and secret), if they are. */
+function asPair(c: Candidate, entries: readonly { key: string; value: string }[]): boolean {
+  const pair = envPair(entries);
+  if (!pair) return false;
+  c.kind = pair.kind;
+  c.fields = pair.fields;
+  c.env = pair.env;
+  if (pair.provider) tag(c, pair.provider.id, pair.credential?.id);
+  if (pair.environment) c.environment = pair.environment;
+  c.name = pair.provider
+    ? `${pair.provider.name} ${lowerFirst(pair.credential?.label ?? 'client')}`
+    : humanize(entries[0]?.key.replace(/_(CLIENT_)?(ID|SECRET)$/, '') ?? '');
+  c.note = 'two variables that make one credential';
+  return true;
+}
+
 /** Recognises one file, adding a candidate or a skip. */
 async function recognizeOne(
   ctx: Context,
@@ -348,6 +366,7 @@ async function recognizeOne(
       report.skipped.push({ path: p.path, reason: 'an .env file with no KEY=VALUE lines' });
       return;
     }
+    if (asPair(c, entries)) return void push();
     c.kind = ENV_BUNDLE;
     c.name = `${p.parentName} ${p.fileName}`.trim();
     c.note = `${entries.length} variables`;
@@ -815,6 +834,10 @@ export async function recognizeText(text: string): Promise<Candidate[]> {
     if (entries.length === 1 && only) return [await singleEnvLine(only.key, only.value)];
     if (entries.length > 1) {
       const c = emptyCandidate(parts(PASTED), new Uint8Array());
+      if (asPair(c, entries)) {
+        c.fingerprint = await fingerprintText(text);
+        return [c];
+      }
       c.kind = ENV_BUNDLE;
       c.name = '.env';
       c.note = `${entries.length} variables`;

@@ -14,9 +14,17 @@ export interface BundledLogo {
   src: string;
   /** A variant for the dark look, where the mark needs one. */
   darkSrc?: string;
+  /** Needs a white plate under it in the dark look. */
+  plate?: boolean;
 }
 
-const LOGOS = new Map(Object.entries(manifest));
+interface Entry {
+  dark: boolean;
+  plate?: boolean;
+  domains: string[];
+}
+
+const LOGOS = new Map<string, Entry>(Object.entries(manifest));
 
 /** The fields a credential's website can be in, best first. */
 const WEBSITE_FIELDS = ['url', 'website', 'product_url', 'host'] as const;
@@ -57,6 +65,7 @@ function logo(id: string): BundledLogo | undefined {
   if (!entry) return undefined;
   const found: BundledLogo = { id, src: `/logos/${id}.svg` };
   if (entry.dark) found.darkSrc = `/logos/${id}.dark.svg`;
+  if (entry.plate) found.plate = true;
   return found;
 }
 

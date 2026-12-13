@@ -10,7 +10,7 @@
 # Per credential: id, label, shape, env (first is the default; the rest are recognised on import),
 # prefixes (literal, case-sensitive), gitleaks (ids in data/gitleaks.toml), regex (only for formats
 # with neither), expires (never | optional | always; absent when the vendor doesn't say), rotate_url,
-# public (safe to ship, not a secret), environment_by_prefix (a prefix that implies an environment, by id: production, staging, development, test).
+# fields (a pair's env var name per field, so both export), public (safe to ship, not a secret), environment_by_prefix (a prefix that implies an environment, by id: production, staging, development, test).
 #
 # Sources and what's verified: .claude/research/credential-kinds.md.
 
@@ -193,6 +193,13 @@ id = "r2-keys"
 label = "R2 access keys"
 shape = "access-key"
 expires = "optional"
+
+[[provider.credential]]
+id = "access-service-token"
+label = "Access service token"
+shape = "oauth-client"
+env = ["CF_ACCESS_CLIENT_SECRET", "CF_ACCESS_CLIENT_ID"]
+fields = { "client_id" = "CF_ACCESS_CLIENT_ID", "client_secret" = "CF_ACCESS_CLIENT_SECRET" }
 
 [[provider]]
 id = "aws"
@@ -1009,3 +1016,1905 @@ env = ["MAPBOX_ACCESS_TOKEN"]
 gitleaks = ["mapbox-api-token"]
 expires = "never"
 rotate_url = "https://account.mapbox.com/access-tokens"
+
+[[provider]]
+id = "sparkle"
+name = "Sparkle"
+console = "https://sparkle-project.org/documentation/"
+docs = "https://sparkle-project.org/documentation/"
+
+[[provider.credential]]
+id = "eddsa-key"
+label = "EdDSA signing key"
+shape = "signing-key"
+
+[[provider]]
+id = "auth-js"
+name = "Auth.js"
+aliases = ["nextauth", "next-auth"]
+docs = "https://authjs.dev/getting-started/installation"
+
+[[provider.credential]]
+id = "secret"
+label = "Auth secret"
+shape = "signing-key"
+env = ["AUTH_SECRET", "NEXTAUTH_SECRET"]
+fields = { "value" = "AUTH_SECRET" }
+
+[[provider]]
+id = "better-auth"
+name = "Better Auth"
+docs = "https://www.better-auth.com/docs/installation"
+
+[[provider.credential]]
+id = "secret"
+label = "Auth secret"
+shape = "signing-key"
+env = ["BETTER_AUTH_SECRET"]
+fields = { "value" = "BETTER_AUTH_SECRET" }
+
+[[provider]]
+id = "workos"
+name = "WorkOS"
+console = "https://dashboard.workos.com"
+docs = "https://workos.com/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["WORKOS_API_KEY"]
+prefixes = ["sk_test_"]
+
+[[provider]]
+id = "okta"
+name = "Okta"
+docs = "https://developer.okta.com/docs/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["OKTA_CLIENT_TOKEN"]
+gitleaks = ["okta-access-token"]
+
+[[provider]]
+id = "stytch"
+name = "Stytch"
+console = "https://stytch.com/dashboard"
+docs = "https://stytch.com/docs"
+
+[[provider.credential]]
+id = "project-secret"
+label = "Project ID and secret"
+shape = "oauth-client"
+
+[[provider]]
+id = "kinde"
+name = "Kinde"
+docs = "https://docs.kinde.com"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+env = ["KINDE_CLIENT_ID"]
+
+[[provider]]
+id = "meta-platforms"
+name = "Meta (Facebook)"
+aliases = ["facebook", "instagram", "whatsapp"]
+console = "https://developers.facebook.com/apps"
+docs = "https://developers.facebook.com/docs"
+
+[[provider.credential]]
+id = "app-secret"
+label = "App ID and secret"
+shape = "oauth-client"
+gitleaks = ["facebook-secret"]
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+gitleaks = ["facebook-access-token", "facebook-page-access-token"]
+
+[[provider]]
+id = "x-twitter"
+name = "X (Twitter)"
+aliases = ["twitter"]
+console = "https://developer.x.com/en/portal/dashboard"
+docs = "https://docs.x.com"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+gitleaks = ["twitter-api-key", "twitter-api-secret"]
+
+[[provider.credential]]
+id = "bearer-token"
+label = "Bearer token"
+shape = "token"
+gitleaks = ["twitter-bearer-token"]
+
+[[provider]]
+id = "linkedin"
+name = "LinkedIn"
+console = "https://www.linkedin.com/developers/apps"
+docs = "https://learn.microsoft.com/en-us/linkedin/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+gitleaks = ["linkedin-client-id", "linkedin-client-secret"]
+
+[[provider]]
+id = "twitch"
+name = "Twitch"
+console = "https://dev.twitch.tv/console/apps"
+docs = "https://dev.twitch.tv/docs/authentication/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+gitleaks = ["twitch-api-token"]
+
+[[provider]]
+id = "dropbox"
+name = "Dropbox"
+console = "https://www.dropbox.com/developers/apps"
+docs = "https://www.dropbox.com/developers/documentation"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+gitleaks = ["dropbox-short-lived-api-token", "dropbox-long-lived-api-token", "dropbox-api-token"]
+
+[[provider]]
+id = "asana"
+name = "Asana"
+console = "https://app.asana.com/0/my-apps"
+docs = "https://developers.asana.com/docs"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+gitleaks = ["asana-client-id", "asana-client-secret"]
+
+[[provider]]
+id = "bitbucket"
+name = "Bitbucket"
+console = "https://bitbucket.org"
+docs = "https://developer.atlassian.com/cloud/bitbucket/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+gitleaks = ["bitbucket-client-id", "bitbucket-client-secret"]
+
+[[provider]]
+id = "spotify"
+name = "Spotify"
+console = "https://developer.spotify.com/dashboard"
+docs = "https://developer.spotify.com/documentation/web-api"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "reddit"
+name = "Reddit"
+console = "https://www.reddit.com/prefs/apps"
+docs = "https://www.reddit.com/dev/api/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "zoom"
+name = "Zoom"
+console = "https://marketplace.zoom.us"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "figma"
+name = "Figma"
+console = "https://www.figma.com/developers/apps"
+docs = "https://developers.figma.com/docs/rest-api/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider.credential]]
+id = "personal-token"
+label = "Personal access token"
+shape = "token"
+
+[[provider]]
+id = "hubspot"
+name = "HubSpot"
+console = "https://app.hubspot.com"
+docs = "https://developers.hubspot.com/docs"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key or private app token"
+shape = "token"
+gitleaks = ["hubspot-api-key"]
+
+[[provider]]
+id = "salesforce"
+name = "Salesforce"
+console = "https://login.salesforce.com"
+docs = "https://developer.salesforce.com/docs"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "zoho"
+name = "Zoho"
+console = "https://api-console.zoho.com"
+docs = "https://www.zoho.com/accounts/protocol/oauth.html"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "intercom"
+name = "Intercom"
+console = "https://app.intercom.com"
+docs = "https://developers.intercom.com/docs"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+gitleaks = ["intercom-api-key"]
+
+[[provider]]
+id = "zendesk"
+name = "Zendesk"
+docs = "https://developer.zendesk.com"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+gitleaks = ["zendesk-secret-key"]
+
+[[provider]]
+id = "airtable"
+name = "Airtable"
+console = "https://airtable.com/create/tokens"
+docs = "https://airtable.com/developers/web/api"
+
+[[provider.credential]]
+id = "personal-token"
+label = "Personal access token"
+shape = "token"
+env = ["AIRTABLE_API_KEY"]
+gitleaks = ["airtable-personnal-access-token", "airtable-api-key"]
+
+[[provider]]
+id = "yandex"
+name = "Yandex"
+console = "https://console.yandex.cloud"
+docs = "https://yandex.cloud/en/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+gitleaks = ["yandex-api-key", "yandex-access-token"]
+
+[[provider]]
+id = "hetzner"
+name = "Hetzner"
+aliases = ["hcloud"]
+console = "https://console.hetzner.cloud"
+docs = "https://docs.hetzner.cloud"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["HCLOUD_TOKEN"]
+
+[[provider]]
+id = "linode"
+name = "Linode (Akamai)"
+console = "https://cloud.linode.com/profile/tokens"
+docs = "https://techdocs.akamai.com/linode-api"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["LINODE_TOKEN"]
+
+[[provider]]
+id = "vultr"
+name = "Vultr"
+console = "https://my.vultr.com/settings/#settingsapi"
+docs = "https://www.vultr.com/api/"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["VULTR_API_KEY"]
+
+[[provider]]
+id = "scaleway"
+name = "Scaleway"
+console = "https://console.scaleway.com/iam/api-keys"
+docs = "https://www.scaleway.com/en/developers/api/"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API keys"
+shape = "access-key"
+env = ["SCW_SECRET_KEY", "SCW_ACCESS_KEY"]
+fields = { "access_key_id" = "SCW_ACCESS_KEY", "secret_access_key" = "SCW_SECRET_KEY" }
+
+[[provider]]
+id = "backblaze"
+name = "Backblaze B2"
+aliases = ["b2"]
+console = "https://secure.backblaze.com/app_keys.htm"
+docs = "https://www.backblaze.com/docs/cloud-storage"
+
+[[provider.credential]]
+id = "application-key"
+label = "Application key"
+shape = "access-key"
+env = ["B2_APPLICATION_KEY", "B2_APPLICATION_KEY_ID"]
+fields = { "access_key_id" = "B2_APPLICATION_KEY_ID", "secret_access_key" = "B2_APPLICATION_KEY" }
+
+[[provider]]
+id = "tailscale"
+name = "Tailscale"
+console = "https://login.tailscale.com/admin/settings/keys"
+docs = "https://tailscale.com/kb/"
+
+[[provider.credential]]
+id = "auth-key"
+label = "Auth key"
+shape = "token"
+
+[[provider.credential]]
+id = "api-token"
+label = "API access token"
+shape = "token"
+prefixes = ["tskey-api-"]
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+env = ["TS_API_CLIENT_SECRET", "TS_API_CLIENT_ID"]
+fields = { "client_id" = "TS_API_CLIENT_ID", "client_secret" = "TS_API_CLIENT_SECRET" }
+
+[[provider]]
+id = "ngrok"
+name = "ngrok"
+console = "https://dashboard.ngrok.com/get-started/your-authtoken"
+docs = "https://ngrok.com/docs"
+
+[[provider.credential]]
+id = "authtoken"
+label = "Authtoken"
+shape = "token"
+env = ["NGROK_AUTHTOKEN"]
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["NGROK_API_KEY"]
+
+[[provider]]
+id = "fastly"
+name = "Fastly"
+console = "https://manage.fastly.com/account/personal/tokens"
+docs = "https://www.fastly.com/documentation/"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["FASTLY_API_TOKEN", "FASTLY_API_KEY"]
+gitleaks = ["fastly-api-token"]
+
+[[provider]]
+id = "bunny"
+name = "bunny.net"
+aliases = ["bunnycdn"]
+console = "https://dash.bunny.net/account/api-key"
+docs = "https://docs.bunny.net"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["BUNNYNET_API_KEY"]
+
+[[provider]]
+id = "hashicorp-vault"
+name = "HashiCorp Vault"
+docs = "https://developer.hashicorp.com/vault/docs"
+
+[[provider.credential]]
+id = "token"
+label = "Token"
+shape = "token"
+env = ["VAULT_TOKEN"]
+prefixes = ["hvs.", "hvb."]
+gitleaks = ["vault-service-token", "vault-batch-token"]
+
+[[provider]]
+id = "infisical"
+name = "Infisical"
+console = "https://app.infisical.com"
+docs = "https://infisical.com/docs"
+
+[[provider.credential]]
+id = "machine-identity"
+label = "Machine identity (universal auth)"
+shape = "oauth-client"
+env = ["INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"]
+fields = { "client_id" = "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "client_secret" = "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET" }
+
+[[provider.credential]]
+id = "token"
+label = "Token"
+shape = "token"
+env = ["INFISICAL_TOKEN"]
+
+[[provider]]
+id = "koyeb"
+name = "Koyeb"
+console = "https://app.koyeb.com"
+docs = "https://www.koyeb.com/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "razorpay"
+name = "Razorpay"
+console = "https://dashboard.razorpay.com/app/keys"
+docs = "https://razorpay.com/docs/api/authentication/"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API keys"
+shape = "access-key"
+env = ["RAZORPAY_KEY_SECRET", "RAZORPAY_KEY_ID"]
+fields = { "access_key_id" = "RAZORPAY_KEY_ID", "secret_access_key" = "RAZORPAY_KEY_SECRET" }
+prefixes = ["rzp_live_", "rzp_test_"]
+environment_by_prefix = { "rzp_live_" = "production", "rzp_test_" = "test" }
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+
+[[provider]]
+id = "cashfree"
+name = "Cashfree"
+console = "https://merchant.cashfree.com"
+docs = "https://www.cashfree.com/docs/"
+
+[[provider.credential]]
+id = "api-keys"
+label = "Client ID and secret"
+shape = "oauth-client"
+
+[[provider]]
+id = "payu"
+name = "PayU"
+console = "https://onboarding.payu.in"
+docs = "https://docs.payu.in"
+
+[[provider.credential]]
+id = "merchant-key"
+label = "Merchant key and salt"
+shape = "token"
+
+[[provider]]
+id = "phonepe"
+name = "PhonePe"
+console = "https://business.phonepe.com"
+docs = "https://developer.phonepe.com"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "paytm"
+name = "Paytm"
+console = "https://dashboard.paytm.com"
+docs = "https://business.paytm.com/docs/"
+
+[[provider.credential]]
+id = "merchant-key"
+label = "Merchant key"
+shape = "token"
+
+[[provider]]
+id = "paypal"
+name = "PayPal"
+console = "https://developer.paypal.com/dashboard/applications"
+docs = "https://developer.paypal.com/api/rest/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "REST app client"
+shape = "oauth-client"
+
+[[provider]]
+id = "paddle"
+name = "Paddle"
+console = "https://vendors.paddle.com/authentication-v2"
+docs = "https://developer.paddle.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["PADDLE_API_KEY"]
+prefixes = ["pdl_live_apikey_", "pdl_sdbx_apikey_"]
+environment_by_prefix = { "pdl_live_apikey_" = "production", "pdl_sdbx_apikey_" = "test" }
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+env = ["PADDLE_WEBHOOK_SECRET_KEY"]
+prefixes = ["pdl_ntfset_"]
+
+[[provider]]
+id = "lemon-squeezy"
+name = "Lemon Squeezy"
+console = "https://app.lemonsqueezy.com/settings/api"
+docs = "https://docs.lemonsqueezy.com/api"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["LEMONSQUEEZY_API_KEY"]
+
+[[provider]]
+id = "polar"
+name = "Polar"
+console = "https://polar.sh"
+docs = "https://polar.sh/docs"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["POLAR_ACCESS_TOKEN"]
+prefixes = ["polar_oat_"]
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+env = ["POLAR_WEBHOOK_SECRET"]
+
+[[provider]]
+id = "revenuecat"
+name = "RevenueCat"
+console = "https://app.revenuecat.com"
+docs = "https://www.revenuecat.com/docs"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret API key"
+shape = "token"
+prefixes = ["sk_"]
+
+[[provider]]
+id = "dodo-payments"
+name = "Dodo Payments"
+console = "https://app.dodopayments.com"
+docs = "https://docs.dodopayments.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["DODO_PAYMENTS_API_KEY"]
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+
+[[provider]]
+id = "square"
+name = "Square"
+console = "https://developer.squareup.com/apps"
+docs = "https://developer.squareup.com/docs"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["SQUARE_TOKEN", "SQUARE_ACCESS_TOKEN"]
+gitleaks = ["square-access-token"]
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "plaid"
+name = "Plaid"
+console = "https://dashboard.plaid.com/developers/keys"
+docs = "https://plaid.com/docs/"
+
+[[provider.credential]]
+id = "api-keys"
+label = "Client ID and secret"
+shape = "oauth-client"
+env = ["PLAID_SECRET", "PLAID_CLIENT_ID"]
+fields = { "client_id" = "PLAID_CLIENT_ID", "client_secret" = "PLAID_SECRET" }
+gitleaks = ["plaid-client-id", "plaid-secret-key"]
+
+[[provider]]
+id = "flutterwave"
+name = "Flutterwave"
+console = "https://app.flutterwave.com"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret key"
+shape = "token"
+gitleaks = ["flutterwave-secret-key"]
+
+[[provider]]
+id = "coinbase"
+name = "Coinbase"
+console = "https://portal.cdp.coinbase.com"
+docs = "https://docs.cdp.coinbase.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+gitleaks = ["coinbase-access-token"]
+
+[[provider]]
+id = "zerodha"
+name = "Zerodha Kite"
+aliases = ["kite"]
+console = "https://developers.kite.trade"
+docs = "https://kite.trade/docs/connect/v3/"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "upstox"
+name = "Upstox"
+console = "https://account.upstox.com/developer/apps"
+docs = "https://upstox.com/developer/api-documentation"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "openrouter"
+name = "OpenRouter"
+console = "https://openrouter.ai/settings/keys"
+docs = "https://openrouter.ai/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["OPENROUTER_API_KEY"]
+prefixes = ["sk-or-v1-"]
+
+[[provider]]
+id = "deepseek"
+name = "DeepSeek"
+console = "https://platform.deepseek.com/api_keys"
+docs = "https://api-docs.deepseek.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["DEEPSEEK_API_KEY"]
+
+[[provider]]
+id = "xai"
+name = "xAI"
+aliases = ["grok"]
+console = "https://console.x.ai"
+docs = "https://docs.x.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["XAI_API_KEY"]
+
+[[provider]]
+id = "perplexity"
+name = "Perplexity"
+console = "https://www.perplexity.ai/settings/api"
+docs = "https://docs.perplexity.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["PERPLEXITY_API_KEY"]
+prefixes = ["pplx-"]
+gitleaks = ["perplexity-api-key"]
+
+[[provider]]
+id = "cohere"
+name = "Cohere"
+console = "https://dashboard.cohere.com/api-keys"
+docs = "https://docs.cohere.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["CO_API_KEY"]
+gitleaks = ["cohere-api-token"]
+
+[[provider]]
+id = "together"
+name = "Together AI"
+console = "https://api.together.ai/settings/api-keys"
+docs = "https://docs.together.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["TOGETHER_API_KEY"]
+
+[[provider]]
+id = "fireworks"
+name = "Fireworks AI"
+console = "https://app.fireworks.ai/settings/users/api-keys"
+docs = "https://docs.fireworks.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["FIREWORKS_API_KEY"]
+
+[[provider]]
+id = "cerebras"
+name = "Cerebras"
+console = "https://cloud.cerebras.ai"
+docs = "https://inference-docs.cerebras.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["CEREBRAS_API_KEY"]
+
+[[provider]]
+id = "nvidia"
+name = "NVIDIA"
+docs = "https://docs.api.nvidia.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["NVIDIA_API_KEY"]
+prefixes = ["nvapi-"]
+
+[[provider]]
+id = "elevenlabs"
+name = "ElevenLabs"
+console = "https://elevenlabs.io/app/settings/api-keys"
+docs = "https://elevenlabs.io/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["ELEVENLABS_API_KEY"]
+
+[[provider]]
+id = "deepgram"
+name = "Deepgram"
+console = "https://console.deepgram.com"
+docs = "https://developers.deepgram.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["DEEPGRAM_API_KEY"]
+
+[[provider]]
+id = "assemblyai"
+name = "AssemblyAI"
+console = "https://www.assemblyai.com/app/api-keys"
+docs = "https://www.assemblyai.com/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["ASSEMBLYAI_API_KEY"]
+
+[[provider]]
+id = "fal"
+name = "fal"
+console = "https://fal.ai/dashboard/keys"
+docs = "https://docs.fal.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["FAL_KEY"]
+
+[[provider]]
+id = "tavily"
+name = "Tavily"
+console = "https://app.tavily.com"
+docs = "https://docs.tavily.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["TAVILY_API_KEY"]
+prefixes = ["tvly-"]
+
+[[provider]]
+id = "exa"
+name = "Exa"
+console = "https://dashboard.exa.ai/api-keys"
+docs = "https://docs.exa.ai"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["EXA_API_KEY"]
+
+[[provider]]
+id = "firecrawl"
+name = "Firecrawl"
+console = "https://www.firecrawl.dev/app/api-keys"
+docs = "https://docs.firecrawl.dev"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["FIRECRAWL_API_KEY"]
+prefixes = ["fc-"]
+
+[[provider]]
+id = "pinecone"
+name = "Pinecone"
+console = "https://app.pinecone.io"
+docs = "https://docs.pinecone.io"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["PINECONE_API_KEY"]
+
+[[provider]]
+id = "qdrant"
+name = "Qdrant"
+console = "https://cloud.qdrant.io"
+docs = "https://qdrant.tech/documentation/"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["QDRANT_API_KEY"]
+
+[[provider]]
+id = "weaviate"
+name = "Weaviate"
+console = "https://console.weaviate.cloud"
+docs = "https://docs.weaviate.io"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["WEAVIATE_API_KEY"]
+
+[[provider]]
+id = "langsmith"
+name = "LangSmith"
+aliases = ["langchain"]
+console = "https://smith.langchain.com"
+docs = "https://docs.smith.langchain.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["LANGSMITH_API_KEY"]
+
+[[provider]]
+id = "langfuse"
+name = "Langfuse"
+console = "https://cloud.langfuse.com"
+docs = "https://langfuse.com/docs"
+
+[[provider.credential]]
+id = "project-keys"
+label = "Project keys"
+shape = "access-key"
+env = ["LANGFUSE_SECRET_KEY", "LANGFUSE_PUBLIC_KEY"]
+fields = { "access_key_id" = "LANGFUSE_PUBLIC_KEY", "secret_access_key" = "LANGFUSE_SECRET_KEY" }
+prefixes = ["sk-lf-"]
+
+[[provider]]
+id = "stability"
+name = "Stability AI"
+console = "https://platform.stability.ai/account/keys"
+docs = "https://platform.stability.ai/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "runway"
+name = "Runway"
+console = "https://dev.runwayml.com"
+docs = "https://docs.dev.runwayml.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["RUNWAYML_API_SECRET"]
+
+[[provider]]
+id = "databricks"
+name = "Databricks"
+docs = "https://docs.databricks.com"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["DATABRICKS_TOKEN"]
+prefixes = ["dapi"]
+gitleaks = ["databricks-api-token"]
+
+[[provider.credential]]
+id = "oauth-client"
+label = "Service principal client"
+shape = "oauth-client"
+env = ["DATABRICKS_CLIENT_ID"]
+
+[[provider]]
+id = "clickhouse"
+name = "ClickHouse Cloud"
+console = "https://console.clickhouse.cloud"
+docs = "https://clickhouse.com/docs"
+
+[[provider.credential]]
+id = "api-secret"
+label = "API key secret"
+shape = "token"
+gitleaks = ["clickhouse-cloud-api-secret-key"]
+
+[[provider]]
+id = "convex"
+name = "Convex"
+console = "https://dashboard.convex.dev"
+docs = "https://docs.convex.dev"
+
+[[provider.credential]]
+id = "deploy-key"
+label = "Deploy key"
+shape = "token"
+env = ["CONVEX_DEPLOY_KEY"]
+
+[[provider]]
+id = "redis"
+name = "Redis Cloud"
+console = "https://cloud.redis.io"
+
+[[provider.credential]]
+id = "connection-string"
+label = "Connection string"
+shape = "database.url"
+env = ["REDIS_URL"]
+
+[[provider]]
+id = "cockroachdb"
+name = "CockroachDB"
+console = "https://cockroachlabs.cloud"
+docs = "https://www.cockroachlabs.com/docs/"
+
+[[provider.credential]]
+id = "connection-string"
+label = "Connection string"
+shape = "database.url"
+
+[[provider]]
+id = "aiven"
+name = "Aiven"
+console = "https://console.aiven.io/profile/auth"
+docs = "https://aiven.io/docs"
+
+[[provider.credential]]
+id = "token"
+label = "Token"
+shape = "token"
+env = ["AIVEN_TOKEN"]
+
+[[provider]]
+id = "appwrite"
+name = "Appwrite"
+console = "https://cloud.appwrite.io"
+docs = "https://appwrite.io/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "firebase"
+name = "Firebase"
+console = "https://console.firebase.google.com"
+docs = "https://firebase.google.com/docs"
+
+[[provider.credential]]
+id = "ci-token"
+label = "CI token"
+shape = "token"
+env = ["FIREBASE_TOKEN"]
+
+[[provider]]
+id = "cloudinary"
+name = "Cloudinary"
+console = "https://console.cloudinary.com/settings/api-keys"
+docs = "https://cloudinary.com/documentation"
+
+[[provider.credential]]
+id = "environment-url"
+label = "API environment variable"
+shape = "database.url"
+env = ["CLOUDINARY_URL"]
+fields = { "url" = "CLOUDINARY_URL" }
+
+[[provider.credential]]
+id = "api-keys"
+label = "API key and secret"
+shape = "access-key"
+env = ["CLOUDINARY_API_SECRET", "CLOUDINARY_API_KEY"]
+fields = { "access_key_id" = "CLOUDINARY_API_KEY", "secret_access_key" = "CLOUDINARY_API_SECRET" }
+
+[[provider]]
+id = "uploadthing"
+name = "UploadThing"
+console = "https://uploadthing.com/dashboard"
+docs = "https://docs.uploadthing.com"
+
+[[provider.credential]]
+id = "token"
+label = "Token"
+shape = "token"
+env = ["UPLOADTHING_TOKEN"]
+
+[[provider]]
+id = "imagekit"
+name = "ImageKit"
+console = "https://imagekit.io/dashboard/developer/api-keys"
+docs = "https://imagekit.io/docs"
+
+[[provider.credential]]
+id = "private-key"
+label = "Private key"
+shape = "token"
+env = ["IMAGEKIT_PRIVATE_KEY"]
+prefixes = ["private_"]
+
+[[provider]]
+id = "mux"
+name = "Mux"
+console = "https://dashboard.mux.com/settings/access-tokens"
+docs = "https://www.mux.com/docs"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "access-key"
+env = ["MUX_TOKEN_SECRET", "MUX_TOKEN_ID"]
+fields = { "access_key_id" = "MUX_TOKEN_ID", "secret_access_key" = "MUX_TOKEN_SECRET" }
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+env = ["MUX_WEBHOOK_SECRET"]
+
+[[provider]]
+id = "contentful"
+name = "Contentful"
+console = "https://app.contentful.com"
+docs = "https://www.contentful.com/developers/docs/"
+
+[[provider.credential]]
+id = "management-token"
+label = "Management token"
+shape = "token"
+env = ["CONTENTFUL_MANAGEMENT_ACCESS_TOKEN"]
+
+[[provider.credential]]
+id = "delivery-token"
+label = "Delivery token"
+shape = "token"
+gitleaks = ["contentful-delivery-api-token"]
+
+[[provider]]
+id = "sanity"
+name = "Sanity"
+console = "https://www.sanity.io/manage"
+docs = "https://www.sanity.io/docs"
+
+[[provider.credential]]
+id = "auth-token"
+label = "Auth token"
+shape = "token"
+env = ["SANITY_AUTH_TOKEN"]
+
+[[provider]]
+id = "brevo"
+name = "Brevo"
+aliases = ["sendinblue"]
+console = "https://app.brevo.com/settings/keys/api"
+docs = "https://developers.brevo.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+prefixes = ["xkeysib-"]
+gitleaks = ["sendinblue-api-token"]
+
+[[provider]]
+id = "mailchimp"
+name = "Mailchimp"
+console = "https://admin.mailchimp.com/account/api/"
+docs = "https://mailchimp.com/developer/"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+gitleaks = ["mailchimp-api-key"]
+
+[[provider]]
+id = "mailjet"
+name = "Mailjet"
+console = "https://app.mailjet.com/account/apikeys"
+docs = "https://dev.mailjet.com"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API keys"
+shape = "access-key"
+env = ["MJ_APIKEY_PRIVATE", "MJ_APIKEY_PUBLIC"]
+fields = { "access_key_id" = "MJ_APIKEY_PUBLIC", "secret_access_key" = "MJ_APIKEY_PRIVATE" }
+
+[[provider]]
+id = "loops"
+name = "Loops"
+console = "https://app.loops.so/settings?page=api"
+docs = "https://loops.so/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["LOOPS_API_KEY"]
+
+[[provider]]
+id = "plivo"
+name = "Plivo"
+console = "https://console.plivo.com"
+docs = "https://www.plivo.com/docs/"
+
+[[provider.credential]]
+id = "auth"
+label = "Auth ID and token"
+shape = "access-key"
+env = ["PLIVO_AUTH_TOKEN", "PLIVO_AUTH_ID"]
+fields = { "access_key_id" = "PLIVO_AUTH_ID", "secret_access_key" = "PLIVO_AUTH_TOKEN" }
+
+[[provider]]
+id = "vonage"
+name = "Vonage"
+console = "https://dashboard.vonage.com"
+docs = "https://developer.vonage.com"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API key and secret"
+shape = "oauth-client"
+
+[[provider]]
+id = "messagebird"
+name = "Bird (MessageBird)"
+console = "https://app.bird.com"
+docs = "https://docs.bird.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+gitleaks = ["messagebird-api-token"]
+
+[[provider]]
+id = "msg91"
+name = "MSG91"
+console = "https://control.msg91.com"
+docs = "https://docs.msg91.com"
+
+[[provider.credential]]
+id = "auth-key"
+label = "Auth key"
+shape = "token"
+
+[[provider]]
+id = "gupshup"
+name = "Gupshup"
+console = "https://www.gupshup.io"
+docs = "https://docs.gupshup.io"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "exotel"
+name = "Exotel"
+docs = "https://developer.exotel.com"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API key and token"
+shape = "oauth-client"
+
+[[provider]]
+id = "pusher"
+name = "Pusher"
+console = "https://dashboard.pusher.com"
+docs = "https://pusher.com/docs"
+
+[[provider.credential]]
+id = "app-keys"
+label = "App key and secret"
+shape = "oauth-client"
+
+[[provider]]
+id = "ably"
+name = "Ably"
+console = "https://ably.com/accounts"
+docs = "https://ably.com/docs"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "livekit"
+name = "LiveKit"
+console = "https://cloud.livekit.io"
+docs = "https://docs.livekit.io"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API key and secret"
+shape = "access-key"
+env = ["LIVEKIT_API_SECRET", "LIVEKIT_API_KEY"]
+fields = { "access_key_id" = "LIVEKIT_API_KEY", "secret_access_key" = "LIVEKIT_API_SECRET" }
+
+[[provider]]
+id = "knock"
+name = "Knock"
+console = "https://dashboard.knock.app"
+docs = "https://docs.knock.app"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["KNOCK_API_KEY"]
+
+[[provider]]
+id = "novu"
+name = "Novu"
+console = "https://dashboard.novu.co"
+docs = "https://docs.novu.co"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret key"
+shape = "token"
+env = ["NOVU_SECRET_KEY"]
+
+[[provider]]
+id = "onesignal"
+name = "OneSignal"
+console = "https://dashboard.onesignal.com"
+docs = "https://documentation.onesignal.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "new-relic"
+name = "New Relic"
+console = "https://one.newrelic.com/api-keys"
+docs = "https://docs.newrelic.com"
+
+[[provider.credential]]
+id = "license-key"
+label = "License key"
+shape = "token"
+
+[[provider.credential]]
+id = "user-key"
+label = "User API key"
+shape = "token"
+env = ["NEW_RELIC_API_KEY"]
+prefixes = ["NRAK-"]
+gitleaks = ["new-relic-user-api-key"]
+
+[[provider]]
+id = "grafana"
+name = "Grafana"
+console = "https://grafana.com/orgs"
+docs = "https://grafana.com/docs/"
+
+[[provider.credential]]
+id = "service-account-token"
+label = "Service account token"
+shape = "token"
+env = ["GRAFANA_SERVICE_ACCOUNT_TOKEN"]
+prefixes = ["glsa_"]
+gitleaks = ["grafana-service-account-token"]
+
+[[provider.credential]]
+id = "cloud-token"
+label = "Cloud access token"
+shape = "token"
+prefixes = ["glc_"]
+gitleaks = ["grafana-cloud-api-token"]
+
+[[provider]]
+id = "honeycomb"
+name = "Honeycomb"
+console = "https://ui.honeycomb.io"
+docs = "https://docs.honeycomb.io"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["HONEYCOMB_API_KEY"]
+
+[[provider]]
+id = "axiom"
+name = "Axiom"
+console = "https://app.axiom.co"
+docs = "https://axiom.co/docs"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+
+[[provider]]
+id = "better-stack"
+name = "Better Stack"
+aliases = ["logtail"]
+docs = "https://betterstack.com/docs/"
+
+[[provider.credential]]
+id = "source-token"
+label = "Source token"
+shape = "token"
+
+[[provider]]
+id = "dynatrace"
+name = "Dynatrace"
+docs = "https://docs.dynatrace.com"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+prefixes = ["dt0c01."]
+gitleaks = ["dynatrace-api-token"]
+
+[[provider]]
+id = "sumologic"
+name = "Sumo Logic"
+docs = "https://help.sumologic.com"
+
+[[provider.credential]]
+id = "access-keys"
+label = "Access ID and key"
+shape = "access-key"
+env = ["SUMOLOGIC_ACCESSKEY", "SUMOLOGIC_ACCESSID"]
+fields = { "access_key_id" = "SUMOLOGIC_ACCESSID", "secret_access_key" = "SUMOLOGIC_ACCESSKEY" }
+gitleaks = ["sumologic-access-id", "sumologic-access-token"]
+
+[[provider]]
+id = "rollbar"
+name = "Rollbar"
+docs = "https://docs.rollbar.com"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["ROLLBAR_ACCESS_TOKEN"]
+
+[[provider]]
+id = "bugsnag"
+name = "BugSnag"
+console = "https://app.bugsnag.com"
+docs = "https://docs.bugsnag.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "mixpanel"
+name = "Mixpanel"
+console = "https://mixpanel.com/settings/project"
+docs = "https://docs.mixpanel.com"
+
+[[provider.credential]]
+id = "project-token"
+label = "Project token"
+shape = "token"
+public = true
+
+[[provider]]
+id = "amplitude"
+name = "Amplitude"
+console = "https://app.amplitude.com"
+docs = "https://amplitude.com/docs"
+
+[[provider.credential]]
+id = "api-keys"
+label = "API key and secret"
+shape = "oauth-client"
+
+[[provider]]
+id = "segment"
+name = "Segment"
+console = "https://app.segment.com"
+docs = "https://segment.com/docs/"
+
+[[provider.credential]]
+id = "write-key"
+label = "Write key"
+shape = "token"
+
+[[provider]]
+id = "statsig"
+name = "Statsig"
+console = "https://console.statsig.com"
+docs = "https://docs.statsig.com"
+
+[[provider.credential]]
+id = "server-secret"
+label = "Server secret"
+shape = "token"
+
+[[provider]]
+id = "launchdarkly"
+name = "LaunchDarkly"
+console = "https://app.launchdarkly.com"
+docs = "https://launchdarkly.com/docs"
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+prefixes = ["api-"]
+gitleaks = ["launchdarkly-access-token"]
+
+[[provider.credential]]
+id = "sdk-key"
+label = "SDK key"
+shape = "token"
+env = ["LAUNCHDARKLY_SDK_KEY"]
+prefixes = ["sdk-"]
+
+[[provider]]
+id = "circleci"
+name = "CircleCI"
+console = "https://app.circleci.com/settings/user/tokens"
+docs = "https://circleci.com/docs/"
+
+[[provider.credential]]
+id = "token"
+label = "API token"
+shape = "token"
+env = ["CIRCLECI_TOKEN"]
+
+[[provider]]
+id = "travis-ci"
+name = "Travis CI"
+console = "https://app.travis-ci.com/account/preferences"
+docs = "https://docs.travis-ci.com"
+
+[[provider.credential]]
+id = "token"
+label = "Access token"
+shape = "token"
+gitleaks = ["travisci-access-token"]
+
+[[provider]]
+id = "buildkite"
+name = "Buildkite"
+console = "https://buildkite.com/user/api-access-tokens"
+docs = "https://buildkite.com/docs"
+
+[[provider.credential]]
+id = "api-token"
+label = "API access token"
+shape = "token"
+env = ["BUILDKITE_API_TOKEN"]
+prefixes = ["bkua_"]
+
+[[provider]]
+id = "codecov"
+name = "Codecov"
+console = "https://app.codecov.io"
+docs = "https://docs.codecov.com"
+
+[[provider.credential]]
+id = "upload-token"
+label = "Upload token"
+shape = "token"
+env = ["CODECOV_TOKEN"]
+gitleaks = ["codecov-access-token"]
+
+[[provider]]
+id = "sonar"
+name = "SonarQube Cloud"
+aliases = ["sonarcloud", "sonarqube"]
+console = "https://sonarcloud.io/account/security"
+docs = "https://docs.sonarsource.com"
+
+[[provider.credential]]
+id = "token"
+label = "Token"
+shape = "token"
+env = ["SONAR_TOKEN"]
+gitleaks = ["sonar-api-token"]
+
+[[provider]]
+id = "snyk"
+name = "Snyk"
+console = "https://app.snyk.io/account"
+docs = "https://docs.snyk.io"
+
+[[provider.credential]]
+id = "token"
+label = "API token"
+shape = "token"
+env = ["SNYK_TOKEN"]
+gitleaks = ["snyk-api-token"]
+
+[[provider]]
+id = "chromatic"
+name = "Chromatic"
+console = "https://www.chromatic.com"
+docs = "https://www.chromatic.com/docs/"
+
+[[provider.credential]]
+id = "project-token"
+label = "Project token"
+shape = "token"
+env = ["CHROMATIC_PROJECT_TOKEN"]
+
+[[provider]]
+id = "turborepo"
+name = "Turborepo Remote Cache"
+aliases = ["turbo"]
+console = "https://vercel.com/account/tokens"
+docs = "https://turborepo.com/docs/core-concepts/remote-caching"
+
+[[provider.credential]]
+id = "token"
+label = "Token"
+shape = "token"
+env = ["TURBO_TOKEN"]
+
+[[provider]]
+id = "postman"
+name = "Postman"
+console = "https://web.postman.co/settings/me/api-keys"
+docs = "https://learning.postman.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["POSTMAN_API_KEY"]
+prefixes = ["PMAK-"]
+gitleaks = ["postman-api-token"]
+
+[[provider]]
+id = "trigger-dev"
+name = "Trigger.dev"
+console = "https://cloud.trigger.dev"
+docs = "https://trigger.dev/docs"
+
+[[provider.credential]]
+id = "secret-key"
+label = "Secret key"
+shape = "token"
+env = ["TRIGGER_SECRET_KEY"]
+prefixes = ["tr_dev_", "tr_prod_", "tr_stg_"]
+environment_by_prefix = { "tr_dev_" = "development", "tr_prod_" = "production", "tr_stg_" = "staging" }
+
+[[provider.credential]]
+id = "access-token"
+label = "Access token"
+shape = "token"
+env = ["TRIGGER_ACCESS_TOKEN"]
+
+[[provider]]
+id = "inngest"
+name = "Inngest"
+console = "https://app.inngest.com"
+docs = "https://www.inngest.com/docs"
+
+[[provider.credential]]
+id = "webhook-secret"
+label = "Webhook signing secret"
+shape = "webhook-secret"
+env = ["INNGEST_SIGNING_KEY"]
+
+[[provider.credential]]
+id = "event-key"
+label = "Event key"
+shape = "token"
+
+[[provider]]
+id = "readme"
+name = "ReadMe"
+console = "https://dash.readme.com"
+docs = "https://docs.readme.com"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+prefixes = ["rdme_"]
+gitleaks = ["readme-api-token"]
+
+[[provider]]
+id = "crates-io"
+name = "crates.io"
+aliases = ["cargo"]
+console = "https://crates.io/settings/tokens"
+docs = "https://doc.rust-lang.org/cargo/reference/publishing.html"
+
+[[provider.credential]]
+id = "api-token"
+label = "API token"
+shape = "token"
+env = ["CARGO_REGISTRY_TOKEN"]
+
+[[provider]]
+id = "rubygems"
+name = "RubyGems"
+console = "https://rubygems.org/profile/api_keys"
+docs = "https://guides.rubygems.org"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+env = ["GEM_HOST_API_KEY"]
+prefixes = ["rubygems_"]
+gitleaks = ["rubygems-api-token"]
+
+[[provider]]
+id = "nuget"
+name = "NuGet"
+console = "https://www.nuget.org/account/apikeys"
+docs = "https://learn.microsoft.com/en-us/nuget/"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key"
+shape = "token"
+
+[[provider]]
+id = "clojars"
+name = "Clojars"
+console = "https://clojars.org/tokens"
+docs = "https://github.com/clojars/clojars-web/wiki/Deploy-Tokens"
+
+[[provider.credential]]
+id = "deploy-token"
+label = "Deploy token"
+shape = "token"
+prefixes = ["CLOJARS_"]
+gitleaks = ["clojars-api-token"]
+
+[[provider]]
+id = "jfrog"
+name = "JFrog Artifactory"
+aliases = ["artifactory"]
+docs = "https://jfrog.com/help/"
+
+[[provider.credential]]
+id = "api-key"
+label = "API key or identity token"
+shape = "token"
+gitleaks = [
+  "jfrog-api-key",
+  "jfrog-identity-token",
+  "artifactory-api-key",
+  "artifactory-reference-token",
+]
+
+[[provider]]
+id = "open-vsx"
+name = "Open VSX"
+aliases = ["ovsx"]
+console = "https://open-vsx.org/user-settings/tokens"
+docs = "https://github.com/eclipse/openvsx/wiki"
+
+[[provider.credential]]
+id = "token"
+label = "Access token"
+shape = "token"
+env = ["OVSX_PAT"]
+
+[[provider]]
+id = "vs-marketplace"
+name = "Visual Studio Marketplace"
+aliases = ["vsce"]
+console = "https://marketplace.visualstudio.com/manage"
+docs = "https://code.visualstudio.com/api/working-with-extensions/publishing-extension"
+
+[[provider.credential]]
+id = "token"
+label = "Personal access token"
+shape = "token"
+env = ["VSCE_PAT"]
+
+[[provider]]
+id = "firefox-addons"
+name = "Firefox Add-ons"
+aliases = ["amo", "mozilla"]
+console = "https://addons.mozilla.org/developers/addon/api/key/"
+docs = "https://extensionworkshop.com/documentation/develop/web-ext-command-reference/"
+
+[[provider.credential]]
+id = "api-credentials"
+label = "JWT issuer and secret"
+shape = "access-key"
+env = ["WEB_EXT_API_SECRET", "WEB_EXT_API_KEY"]
+fields = { "access_key_id" = "WEB_EXT_API_KEY", "secret_access_key" = "WEB_EXT_API_SECRET" }
+
+[[provider]]
+id = "chrome-web-store"
+name = "Chrome Web Store"
+console = "https://chrome.google.com/webstore/devconsole"
+docs = "https://developer.chrome.com/docs/webstore/using-api"
+
+[[provider.credential]]
+id = "oauth-client"
+label = "OAuth client"
+shape = "oauth-client"
+
+[[provider]]
+id = "steam"
+name = "Steam"
+console = "https://steamcommunity.com/dev/apikey"
+docs = "https://partner.steamgames.com/doc/webapi_overview"
+
+[[provider.credential]]
+id = "web-api-key"
+label = "Web API key"
+shape = "token"
+
+[[provider]]
+id = "homebrew-tap"
+name = "Homebrew"
+aliases = ["brew"]
+docs = "https://docs.brew.sh"
+
+[[provider.credential]]
+id = "tap-token"
+label = "Tap token"
+shape = "token"
+env = ["HOMEBREW_GITHUB_API_TOKEN"]

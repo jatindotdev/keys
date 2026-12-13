@@ -36,6 +36,8 @@ export interface ProviderCredentialDef {
   expires?: Expires;
   /** A prefix that implies the environment it's for (`sk_live_` → production). */
   environmentByPrefix: Partial<Record<string, Environment>>;
+  /** The env var name of each field of a pair (client id and secret), by field key. */
+  fieldEnv?: Partial<Record<string, string>>;
 }
 
 export interface ProviderDef {
@@ -62,6 +64,7 @@ interface RawCredential {
   public?: boolean;
   /** JSON imports type unlisted keys as optional, hence `undefined`. */
   environmentByPrefix?: Record<string, string | undefined>;
+  fieldEnv?: Record<string, string | undefined>;
 }
 
 interface RawProvider {
@@ -107,6 +110,7 @@ function credential(raw: RawCredential): ProviderCredentialDef {
   if (isExpires(raw.expires)) out.expires = raw.expires;
   if (raw.rotateUrl !== undefined) out.rotateUrl = raw.rotateUrl;
   if (raw.public) out.public = true;
+  if (raw.fieldEnv !== undefined) out.fieldEnv = raw.fieldEnv;
   return out;
 }
 
@@ -337,4 +341,84 @@ export function recognizeName(name: string, shape?: string): Suggestion[] {
     out.push(s);
   }
   return out;
+}
+
+/** The two halves of a pair, by the end of their env var names, and the kind they make. */
+const PAIR_NAMES = [
+  { id: /^(.+)_CLIENT_ID$/, secret: '_CLIENT_SECRET' },
+  { id: /^(AUTH_.+)_ID$/, secret: '_SECRET' },
+] as const;
+
+/** One credential made of two env vars. */
+export interface EnvPair {
+  kind: 'oauth-client' | 'access-key';
+  /** Field key to value. */
+  fields: Record<string, string>;
+  /** Field key to the env var name it came from, so export writes the same names. */
+  env: Record<string, string>;
+  provider?: ProviderDef;
+  credential?: ProviderCredentialDef;
+  /** The environment a value's prefix implies. */
+  environment?: Environment;
+}
+
+type EnvLine = { key: string; value: string };
+
+/** A catalog pair whose two env var names are exactly these two lines'. */
+function catalogPair(lines: readonly EnvLine[]): EnvPair | undefined {
+  for (const p of PROVIDERS) {
+    for (const c of p.credentials) {
+      const names = Object.entries(c.fieldEnv ?? {});
+      if (names.length !== lines.length) continue;
+      if (c.shape !== 'oauth-client' && c.shape !== 'access-key') continue;
+      const fields: Record<string, string> = {};
+      const env: Record<string, string> = {};
+      for (const [field, name] of names) {
+        const line = lines.find((l) => l.key === name);
+        if (!line || name === undefined) break;
+        fields[field] = line.value;
+        env[field] = line.key;
+      }
+      if (Object.keys(fields).length === lines.length)
+        return { kind: c.shape, fields, env, provider: p, credential: c };
+    }
+  }
+  return undefined;
+}
+
+/** `<NAME>_CLIENT_ID` with `<NAME>_CLIENT_SECRET` (or Auth.js's `AUTH_<NAME>_ID` and `_SECRET`). */
+function clientPair(lines: readonly EnvLine[]): EnvPair | undefined {
+  for (const { id, secret } of PAIR_NAMES) {
+    for (const line of lines) {
+      const stem = id.exec(line.key)?.[1];
+      const other =
+        stem === undefined ? undefined : lines.find((l) => l.key === `${stem}${secret}`);
+      if (stem === undefined || !other) continue;
+      const found: EnvPair = {
+        kind: 'oauth-client',
+        fields: { client_id: line.value, client_secret: other.value },
+        env: { client_id: line.key, client_secret: other.key },
+      };
+      const [suggestion] = recognizeName(stem.replace(/^(AUTH|NEXT_PUBLIC)_/, ''), 'oauth-client');
+      if (suggestion) {
+        found.provider = suggestion.provider;
+        if (suggestion.credential) found.credential = suggestion.credential;
+      }
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The single credential two env lines make (an OAuth client, a key and its secret), or
+ * undefined when they're anything else and belong in a `.env` bundle.
+ */
+export function envPair(lines: readonly EnvLine[]): EnvPair | undefined {
+  if (lines.length !== 2 || lines.some((l) => !l.value)) return undefined;
+  const found = catalogPair(lines) ?? clientPair(lines);
+  if (!found) return undefined;
+  const environment = lines.map((l) => environmentByPrefix(l.value)).find(Boolean);
+  if (environment) found.environment = environment;
+  return found;
 }

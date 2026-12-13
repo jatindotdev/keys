@@ -4,7 +4,9 @@
     {
       "id": "stripe",
       "name": "Stripe",
-      "aliases": ["stripe.com"],
+      "aliases": [
+        "stripe.com"
+      ],
       "console": "https://dashboard.stripe.com/apikeys",
       "docs": "https://docs.stripe.com/keys",
       "credentials": [
@@ -12,9 +14,18 @@
           "id": "secret-key",
           "label": "Secret key",
           "shape": "token",
-          "env": ["STRIPE_SECRET_KEY"],
-          "prefixes": ["sk_live_", "sk_test_", "rk_live_", "rk_test_"],
-          "gitleaks": ["stripe-access-token"],
+          "env": [
+            "STRIPE_SECRET_KEY"
+          ],
+          "prefixes": [
+            "sk_live_",
+            "sk_test_",
+            "rk_live_",
+            "rk_test_"
+          ],
+          "gitleaks": [
+            "stripe-access-token"
+          ],
           "expires": "never",
           "rotateUrl": "https://dashboard.stripe.com/apikeys",
           "environmentByPrefix": {
@@ -29,7 +40,10 @@
           "label": "Publishable key",
           "shape": "token",
           "env": [],
-          "prefixes": ["pk_live_", "pk_test_"],
+          "prefixes": [
+            "pk_live_",
+            "pk_test_"
+          ],
           "gitleaks": [],
           "expires": "never",
           "public": true,
@@ -42,8 +56,12 @@
           "id": "webhook-secret",
           "label": "Webhook signing secret",
           "shape": "webhook-secret",
-          "env": ["STRIPE_WEBHOOK_SECRET"],
-          "prefixes": ["whsec_"],
+          "env": [
+            "STRIPE_WEBHOOK_SECRET"
+          ],
+          "prefixes": [
+            "whsec_"
+          ],
           "gitleaks": [],
           "expires": "never",
           "rotateUrl": "https://dashboard.stripe.com/webhooks"
@@ -60,9 +78,18 @@
           "id": "personal-access-token",
           "label": "Personal access token",
           "shape": "token",
-          "env": ["GH_TOKEN", "GITHUB_TOKEN"],
-          "prefixes": ["ghp_", "github_pat_"],
-          "gitleaks": ["github-pat", "github-fine-grained-pat"],
+          "env": [
+            "GH_TOKEN",
+            "GITHUB_TOKEN"
+          ],
+          "prefixes": [
+            "ghp_",
+            "github_pat_"
+          ],
+          "gitleaks": [
+            "github-pat",
+            "github-fine-grained-pat"
+          ],
           "expires": "optional",
           "rotateUrl": "https://github.com/settings/tokens"
         },
@@ -71,8 +98,12 @@
           "label": "OAuth token",
           "shape": "token",
           "env": [],
-          "prefixes": ["gho_"],
-          "gitleaks": ["github-oauth"],
+          "prefixes": [
+            "gho_"
+          ],
+          "gitleaks": [
+            "github-oauth"
+          ],
           "expires": "optional"
         },
         {
@@ -80,8 +111,15 @@
           "label": "App token",
           "shape": "token",
           "env": [],
-          "prefixes": ["ghu_", "ghs_", "ghr_"],
-          "gitleaks": ["github-app-token", "github-refresh-token"],
+          "prefixes": [
+            "ghu_",
+            "ghs_",
+            "ghr_"
+          ],
+          "gitleaks": [
+            "github-app-token",
+            "github-refresh-token"
+          ],
           "expires": "always"
         },
         {
@@ -114,9 +152,16 @@
           "id": "access-token",
           "label": "Personal, project or group access token",
           "shape": "token",
-          "env": ["GITLAB_TOKEN"],
-          "prefixes": ["glpat-"],
-          "gitleaks": ["gitlab-pat", "gitlab-pat-routable"],
+          "env": [
+            "GITLAB_TOKEN"
+          ],
+          "prefixes": [
+            "glpat-"
+          ],
+          "gitleaks": [
+            "gitlab-pat",
+            "gitlab-pat-routable"
+          ],
           "expires": "always",
           "rotateUrl": "https://gitlab.com/-/user_settings/personal_access_tokens"
         },
@@ -125,8 +170,12 @@
           "label": "Deploy token",
           "shape": "token",
           "env": [],
-          "prefixes": ["gldt-"],
-          "gitleaks": ["gitlab-deploy-token"],
+          "prefixes": [
+            "gldt-"
+          ],
+          "gitleaks": [
+            "gitlab-deploy-token"
+          ],
           "expires": "optional"
         },
         {
@@ -134,7 +183,9 @@
           "label": "Runner token",
           "shape": "token",
           "env": [],
-          "prefixes": ["glrt-"],
+          "prefixes": [
+            "glrt-"
+          ],
           "gitleaks": [
             "gitlab-runner-authentication-token",
             "gitlab-runner-authentication-token-routable"
@@ -152,9 +203,17 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["OPENAI_API_KEY"],
-          "prefixes": ["sk-proj-", "sk-svcacct-", "sk-admin-"],
-          "gitleaks": ["openai-api-key"],
+          "env": [
+            "OPENAI_API_KEY"
+          ],
+          "prefixes": [
+            "sk-proj-",
+            "sk-svcacct-",
+            "sk-admin-"
+          ],
+          "gitleaks": [
+            "openai-api-key"
+          ],
           "rotateUrl": "https://platform.openai.com/api-keys"
         }
       ]
@@ -162,16 +221,24 @@
     {
       "id": "anthropic",
       "name": "Anthropic",
-      "aliases": ["claude"],
+      "aliases": [
+        "claude"
+      ],
       "console": "https://platform.claude.com/settings/keys",
       "credentials": [
         {
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["ANTHROPIC_API_KEY"],
-          "prefixes": ["sk-ant-api03-"],
-          "gitleaks": ["anthropic-api-key"],
+          "env": [
+            "ANTHROPIC_API_KEY"
+          ],
+          "prefixes": [
+            "sk-ant-api03-"
+          ],
+          "gitleaks": [
+            "anthropic-api-key"
+          ],
           "expires": "optional",
           "rotateUrl": "https://platform.claude.com/settings/keys"
         },
@@ -180,8 +247,12 @@
           "label": "Admin key",
           "shape": "token",
           "env": [],
-          "prefixes": ["sk-ant-admin01-"],
-          "gitleaks": ["anthropic-admin-api-key"],
+          "prefixes": [
+            "sk-ant-admin01-"
+          ],
+          "gitleaks": [
+            "anthropic-admin-api-key"
+          ],
           "expires": "optional",
           "rotateUrl": "https://platform.claude.com/settings/keys"
         }
@@ -190,16 +261,28 @@
     {
       "id": "cloudflare",
       "name": "Cloudflare",
-      "aliases": ["r2", "workers", "wrangler"],
+      "aliases": [
+        "r2",
+        "workers",
+        "wrangler"
+      ],
       "console": "https://dash.cloudflare.com/profile/api-tokens",
       "credentials": [
         {
           "id": "api-token",
           "label": "API token",
           "shape": "token",
-          "env": ["CLOUDFLARE_API_TOKEN"],
-          "prefixes": ["cfut_", "cfat_", "cfoat_"],
-          "gitleaks": ["cloudflare-api-key"],
+          "env": [
+            "CLOUDFLARE_API_TOKEN"
+          ],
+          "prefixes": [
+            "cfut_",
+            "cfat_",
+            "cfoat_"
+          ],
+          "gitleaks": [
+            "cloudflare-api-key"
+          ],
           "expires": "optional",
           "rotateUrl": "https://dash.cloudflare.com/profile/api-tokens"
         },
@@ -207,9 +290,15 @@
           "id": "global-key",
           "label": "Global API key",
           "shape": "token",
-          "env": ["CLOUDFLARE_API_KEY"],
-          "prefixes": ["cfk_"],
-          "gitleaks": ["cloudflare-global-api-key"],
+          "env": [
+            "CLOUDFLARE_API_KEY"
+          ],
+          "prefixes": [
+            "cfk_"
+          ],
+          "gitleaks": [
+            "cloudflare-global-api-key"
+          ],
           "rotateUrl": "https://dash.cloudflare.com/profile/api-tokens"
         },
         {
@@ -220,22 +309,49 @@
           "prefixes": [],
           "gitleaks": [],
           "expires": "optional"
+        },
+        {
+          "id": "access-service-token",
+          "label": "Access service token",
+          "shape": "oauth-client",
+          "env": [
+            "CF_ACCESS_CLIENT_SECRET",
+            "CF_ACCESS_CLIENT_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "client_id": "CF_ACCESS_CLIENT_ID",
+            "client_secret": "CF_ACCESS_CLIENT_SECRET"
+          }
         }
       ]
     },
     {
       "id": "aws",
       "name": "AWS",
-      "aliases": ["amazon web services", "amazon"],
+      "aliases": [
+        "amazon web services",
+        "amazon"
+      ],
       "console": "https://console.aws.amazon.com/iam",
       "credentials": [
         {
           "id": "access-key",
           "label": "Access key pair",
           "shape": "access-key",
-          "env": ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"],
-          "prefixes": ["AKIA", "ASIA"],
-          "gitleaks": ["aws-access-token"],
+          "env": [
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN"
+          ],
+          "prefixes": [
+            "AKIA",
+            "ASIA"
+          ],
+          "gitleaks": [
+            "aws-access-token"
+          ],
           "expires": "never",
           "rotateUrl": "https://console.aws.amazon.com/iam"
         }
@@ -244,14 +360,22 @@
     {
       "id": "google-cloud",
       "name": "Google Cloud",
-      "aliases": ["google", "gcp", "gemini", "firebase", "google play"],
+      "aliases": [
+        "google",
+        "gcp",
+        "gemini",
+        "firebase",
+        "google play"
+      ],
       "console": "https://console.cloud.google.com/iam-admin/serviceaccounts",
       "credentials": [
         {
           "id": "service-account",
           "label": "Service account",
           "shape": "gcp.service-account",
-          "env": ["GOOGLE_APPLICATION_CREDENTIALS"],
+          "env": [
+            "GOOGLE_APPLICATION_CREDENTIALS"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "expires": "never",
@@ -261,9 +385,16 @@
           "id": "api-key",
           "label": "API key (Cloud or Gemini)",
           "shape": "token",
-          "env": ["GOOGLE_API_KEY", "GEMINI_API_KEY"],
-          "prefixes": ["AIza"],
-          "gitleaks": ["gcp-api-key"],
+          "env": [
+            "GOOGLE_API_KEY",
+            "GEMINI_API_KEY"
+          ],
+          "prefixes": [
+            "AIza"
+          ],
+          "gitleaks": [
+            "gcp-api-key"
+          ],
           "expires": "never",
           "rotateUrl": "https://console.cloud.google.com/apis/credentials"
         },
@@ -310,23 +441,33 @@
     {
       "id": "azure",
       "name": "Microsoft Azure",
-      "aliases": ["azure", "entra", "microsoft"],
+      "aliases": [
+        "azure",
+        "entra",
+        "microsoft"
+      ],
       "console": "https://entra.microsoft.com",
       "credentials": [
         {
           "id": "client-secret",
           "label": "Client secret (Entra)",
           "shape": "oauth-client",
-          "env": ["AZURE_CLIENT_SECRET"],
+          "env": [
+            "AZURE_CLIENT_SECRET"
+          ],
           "prefixes": [],
-          "gitleaks": ["azure-ad-client-secret"],
+          "gitleaks": [
+            "azure-ad-client-secret"
+          ],
           "expires": "always"
         },
         {
           "id": "storage-connection-string",
           "label": "Storage connection string",
           "shape": "database.url",
-          "env": ["AZURE_STORAGE_CONNECTION_STRING"],
+          "env": [
+            "AZURE_STORAGE_CONNECTION_STRING"
+          ],
           "prefixes": [],
           "gitleaks": []
         }
@@ -335,7 +476,10 @@
     {
       "id": "apple",
       "name": "Apple",
-      "aliases": ["app store connect", "apns"],
+      "aliases": [
+        "app store connect",
+        "apns"
+      ],
       "console": "https://appstoreconnect.apple.com/access/integrations/api",
       "credentials": [
         {
@@ -361,14 +505,19 @@
     {
       "id": "expo",
       "name": "Expo (EAS)",
-      "aliases": ["expo", "eas"],
+      "aliases": [
+        "expo",
+        "eas"
+      ],
       "console": "https://expo.dev/settings/access-tokens",
       "credentials": [
         {
           "id": "access-token",
           "label": "Access token",
           "shape": "token",
-          "env": ["EXPO_TOKEN"],
+          "env": [
+            "EXPO_TOKEN"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "rotateUrl": "https://expo.dev/settings/access-tokens"
@@ -385,8 +534,12 @@
           "id": "secret-key",
           "label": "Secret key",
           "shape": "token",
-          "env": ["SUPABASE_SECRET_KEY"],
-          "prefixes": ["sb_secret_"],
+          "env": [
+            "SUPABASE_SECRET_KEY"
+          ],
+          "prefixes": [
+            "sb_secret_"
+          ],
           "gitleaks": [],
           "expires": "never",
           "rotateUrl": "https://supabase.com/dashboard/project/_/settings/api-keys"
@@ -396,7 +549,9 @@
           "label": "Publishable key",
           "shape": "token",
           "env": [],
-          "prefixes": ["sb_publishable_"],
+          "prefixes": [
+            "sb_publishable_"
+          ],
           "gitleaks": [],
           "expires": "never",
           "public": true
@@ -405,7 +560,10 @@
           "id": "database-url",
           "label": "Database connection string",
           "shape": "database.url",
-          "env": ["SUPABASE_URL", "DATABASE_URL"],
+          "env": [
+            "SUPABASE_URL",
+            "DATABASE_URL"
+          ],
           "prefixes": [],
           "gitleaks": []
         }
@@ -421,8 +579,16 @@
           "id": "access-token",
           "label": "Access token",
           "shape": "token",
-          "env": ["VERCEL_TOKEN"],
-          "prefixes": ["vcp_", "vci_", "vca_", "vcr_", "vck_"],
+          "env": [
+            "VERCEL_TOKEN"
+          ],
+          "prefixes": [
+            "vcp_",
+            "vci_",
+            "vca_",
+            "vcr_",
+            "vck_"
+          ],
           "gitleaks": [],
           "expires": "optional",
           "rotateUrl": "https://vercel.com/account/tokens"
@@ -439,9 +605,13 @@
           "id": "access-token",
           "label": "Personal access token",
           "shape": "token",
-          "env": ["NETLIFY_AUTH_TOKEN"],
+          "env": [
+            "NETLIFY_AUTH_TOKEN"
+          ],
           "prefixes": [],
-          "gitleaks": ["netlify-access-token"],
+          "gitleaks": [
+            "netlify-access-token"
+          ],
           "expires": "optional",
           "rotateUrl": "https://app.netlify.com/user/applications"
         }
@@ -450,16 +620,26 @@
     {
       "id": "flyio",
       "name": "Fly.io",
-      "aliases": ["fly"],
+      "aliases": [
+        "fly"
+      ],
       "console": "https://fly.io/dashboard",
       "credentials": [
         {
           "id": "access-token",
           "label": "Deploy, org or read-only token",
           "shape": "token",
-          "env": ["FLY_API_TOKEN"],
-          "prefixes": ["fm2_", "fm1a_", "fo1_"],
-          "gitleaks": ["flyio-access-token"],
+          "env": [
+            "FLY_API_TOKEN"
+          ],
+          "prefixes": [
+            "fm2_",
+            "fm1a_",
+            "fo1_"
+          ],
+          "gitleaks": [
+            "flyio-access-token"
+          ],
           "expires": "always"
         }
       ]
@@ -474,7 +654,10 @@
           "id": "access-token",
           "label": "Project or account token",
           "shape": "token",
-          "env": ["RAILWAY_TOKEN", "RAILWAY_API_TOKEN"],
+          "env": [
+            "RAILWAY_TOKEN",
+            "RAILWAY_API_TOKEN"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "rotateUrl": "https://railway.com/account/tokens"
@@ -491,7 +674,9 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["RENDER_API_KEY"],
+          "env": [
+            "RENDER_API_KEY"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "rotateUrl": "https://dashboard.render.com/u/settings"
@@ -508,9 +693,16 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["HEROKU_API_KEY"],
-          "prefixes": ["HRKU-"],
-          "gitleaks": ["heroku-api-key", "heroku-api-key-v2"],
+          "env": [
+            "HEROKU_API_KEY"
+          ],
+          "prefixes": [
+            "HRKU-"
+          ],
+          "gitleaks": [
+            "heroku-api-key",
+            "heroku-api-key-v2"
+          ],
           "rotateUrl": "https://dashboard.heroku.com/account"
         }
       ]
@@ -525,8 +717,14 @@
           "id": "access-token",
           "label": "Personal access token",
           "shape": "token",
-          "env": ["DIGITALOCEAN_ACCESS_TOKEN"],
-          "prefixes": ["dop_v1_", "doo_v1_", "dor_v1_"],
+          "env": [
+            "DIGITALOCEAN_ACCESS_TOKEN"
+          ],
+          "prefixes": [
+            "dop_v1_",
+            "doo_v1_",
+            "dor_v1_"
+          ],
           "gitleaks": [
             "digitalocean-pat",
             "digitalocean-access-token",
@@ -555,8 +753,15 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["NEON_API_KEY"],
-          "prefixes": ["napi_", "neon_api_key_", "neon_org_key_", "neon_project_key_"],
+          "env": [
+            "NEON_API_KEY"
+          ],
+          "prefixes": [
+            "napi_",
+            "neon_api_key_",
+            "neon_org_key_",
+            "neon_project_key_"
+          ],
           "gitleaks": [],
           "expires": "never",
           "rotateUrl": "https://console.neon.tech/app/settings/api-keys"
@@ -565,7 +770,9 @@
           "id": "database-url",
           "label": "Connection string",
           "shape": "database.url",
-          "env": ["DATABASE_URL"],
+          "env": [
+            "DATABASE_URL"
+          ],
           "prefixes": [],
           "gitleaks": []
         }
@@ -581,17 +788,28 @@
           "id": "service-token",
           "label": "Service token",
           "shape": "token",
-          "env": ["PLANETSCALE_SERVICE_TOKEN"],
-          "prefixes": ["pscale_tkn_"],
-          "gitleaks": ["planetscale-api-token", "planetscale-oauth-token"]
+          "env": [
+            "PLANETSCALE_SERVICE_TOKEN"
+          ],
+          "prefixes": [
+            "pscale_tkn_"
+          ],
+          "gitleaks": [
+            "planetscale-api-token",
+            "planetscale-oauth-token"
+          ]
         },
         {
           "id": "database-password",
           "label": "Database password",
           "shape": "database.url",
           "env": [],
-          "prefixes": ["pscale_pw_"],
-          "gitleaks": ["planetscale-password"]
+          "prefixes": [
+            "pscale_pw_"
+          ],
+          "gitleaks": [
+            "planetscale-password"
+          ]
         }
       ]
     },
@@ -605,7 +823,9 @@
           "id": "redis-rest-token",
           "label": "REST token (Redis)",
           "shape": "token",
-          "env": ["UPSTASH_REDIS_REST_TOKEN"],
+          "env": [
+            "UPSTASH_REDIS_REST_TOKEN"
+          ],
           "prefixes": [],
           "gitleaks": []
         }
@@ -614,7 +834,9 @@
     {
       "id": "mongodb-atlas",
       "name": "MongoDB Atlas",
-      "aliases": ["atlas"],
+      "aliases": [
+        "atlas"
+      ],
       "console": "https://cloud.mongodb.com",
       "credentials": [
         {
@@ -630,8 +852,12 @@
           "id": "connection-string",
           "label": "Connection string",
           "shape": "database.url",
-          "env": ["MONGODB_URI"],
-          "prefixes": ["mongodb+srv://"],
+          "env": [
+            "MONGODB_URI"
+          ],
+          "prefixes": [
+            "mongodb+srv://"
+          ],
           "gitleaks": []
         }
       ]
@@ -645,7 +871,9 @@
           "id": "database-token",
           "label": "Database token",
           "shape": "token",
-          "env": ["TURSO_AUTH_TOKEN"],
+          "env": [
+            "TURSO_AUTH_TOKEN"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "expires": "optional"
@@ -662,9 +890,18 @@
           "id": "auth-token",
           "label": "User or org auth token",
           "shape": "token",
-          "env": ["SENTRY_AUTH_TOKEN"],
-          "prefixes": ["sntryu_", "sntrys_"],
-          "gitleaks": ["sentry-user-token", "sentry-org-token", "sentry-access-token"],
+          "env": [
+            "SENTRY_AUTH_TOKEN"
+          ],
+          "prefixes": [
+            "sntryu_",
+            "sntrys_"
+          ],
+          "gitleaks": [
+            "sentry-user-token",
+            "sentry-org-token",
+            "sentry-access-token"
+          ],
           "rotateUrl": "https://sentry.io/settings/account/api/auth-tokens"
         }
       ]
@@ -679,9 +916,13 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["DD_API_KEY"],
+          "env": [
+            "DD_API_KEY"
+          ],
           "prefixes": [],
-          "gitleaks": ["datadog-access-token"],
+          "gitleaks": [
+            "datadog-access-token"
+          ],
           "expires": "never",
           "rotateUrl": "https://app.datadoghq.com/organization-settings/api-keys"
         },
@@ -689,7 +930,9 @@
           "id": "application-key",
           "label": "Application key",
           "shape": "token",
-          "env": ["DD_APP_KEY"],
+          "env": [
+            "DD_APP_KEY"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "expires": "never"
@@ -706,8 +949,13 @@
           "id": "personal-api-key",
           "label": "Personal API key",
           "shape": "token",
-          "env": ["POSTHOG_PERSONAL_API_KEY"],
-          "prefixes": ["phx_", "phs_"],
+          "env": [
+            "POSTHOG_PERSONAL_API_KEY"
+          ],
+          "prefixes": [
+            "phx_",
+            "phs_"
+          ],
           "gitleaks": [],
           "rotateUrl": "https://app.posthog.com/settings/user-api-keys"
         }
@@ -723,9 +971,13 @@
           "id": "auth-token",
           "label": "Auth token or API key secret",
           "shape": "token",
-          "env": ["TWILIO_AUTH_TOKEN"],
+          "env": [
+            "TWILIO_AUTH_TOKEN"
+          ],
           "prefixes": [],
-          "gitleaks": ["twilio-api-key"]
+          "gitleaks": [
+            "twilio-api-key"
+          ]
         }
       ]
     },
@@ -739,9 +991,15 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["SENDGRID_API_KEY"],
-          "prefixes": ["SG."],
-          "gitleaks": ["sendgrid-api-token"],
+          "env": [
+            "SENDGRID_API_KEY"
+          ],
+          "prefixes": [
+            "SG."
+          ],
+          "gitleaks": [
+            "sendgrid-api-token"
+          ],
           "rotateUrl": "https://app.sendgrid.com/settings/api_keys"
         }
       ]
@@ -756,8 +1014,12 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["RESEND_API_KEY"],
-          "prefixes": ["re_"],
+          "env": [
+            "RESEND_API_KEY"
+          ],
+          "prefixes": [
+            "re_"
+          ],
           "gitleaks": [],
           "rotateUrl": "https://resend.com/api-keys"
         }
@@ -773,7 +1035,9 @@
           "id": "server-token",
           "label": "Server or account token",
           "shape": "token",
-          "env": ["POSTMARK_SERVER_TOKEN"],
+          "env": [
+            "POSTMARK_SERVER_TOKEN"
+          ],
           "prefixes": [],
           "gitleaks": []
         }
@@ -789,9 +1053,13 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["MAILGUN_API_KEY"],
+          "env": [
+            "MAILGUN_API_KEY"
+          ],
           "prefixes": [],
-          "gitleaks": ["mailgun-private-api-token"]
+          "gitleaks": [
+            "mailgun-private-api-token"
+          ]
         },
         {
           "id": "smtp-login",
@@ -807,7 +1075,9 @@
           "shape": "webhook-secret",
           "env": [],
           "prefixes": [],
-          "gitleaks": ["mailgun-signing-key"]
+          "gitleaks": [
+            "mailgun-signing-key"
+          ]
         }
       ]
     },
@@ -821,9 +1091,16 @@
           "id": "bot-token",
           "label": "Bot token",
           "shape": "token",
-          "env": ["SLACK_BOT_TOKEN"],
-          "prefixes": ["xoxb-"],
-          "gitleaks": ["slack-bot-token", "slack-legacy-bot-token"],
+          "env": [
+            "SLACK_BOT_TOKEN"
+          ],
+          "prefixes": [
+            "xoxb-"
+          ],
+          "gitleaks": [
+            "slack-bot-token",
+            "slack-legacy-bot-token"
+          ],
           "expires": "never",
           "rotateUrl": "https://api.slack.com/apps"
         },
@@ -832,24 +1109,37 @@
           "label": "User token",
           "shape": "token",
           "env": [],
-          "prefixes": ["xoxp-"],
-          "gitleaks": ["slack-user-token", "slack-legacy-token"],
+          "prefixes": [
+            "xoxp-"
+          ],
+          "gitleaks": [
+            "slack-user-token",
+            "slack-legacy-token"
+          ],
           "expires": "never"
         },
         {
           "id": "app-token",
           "label": "App token",
           "shape": "token",
-          "env": ["SLACK_APP_TOKEN"],
-          "prefixes": ["xapp-"],
-          "gitleaks": ["slack-app-token"],
+          "env": [
+            "SLACK_APP_TOKEN"
+          ],
+          "prefixes": [
+            "xapp-"
+          ],
+          "gitleaks": [
+            "slack-app-token"
+          ],
           "expires": "never"
         },
         {
           "id": "signing-secret",
           "label": "Signing secret",
           "shape": "webhook-secret",
-          "env": ["SLACK_SIGNING_SECRET"],
+          "env": [
+            "SLACK_SIGNING_SECRET"
+          ],
           "prefixes": [],
           "gitleaks": []
         },
@@ -858,8 +1148,12 @@
           "label": "Incoming webhook URL",
           "shape": "token",
           "env": [],
-          "prefixes": ["https://hooks.slack.com/"],
-          "gitleaks": ["slack-webhook-url"]
+          "prefixes": [
+            "https://hooks.slack.com/"
+          ],
+          "gitleaks": [
+            "slack-webhook-url"
+          ]
         }
       ]
     },
@@ -873,9 +1167,13 @@
           "id": "bot-token",
           "label": "Bot token",
           "shape": "token",
-          "env": ["DISCORD_TOKEN"],
+          "env": [
+            "DISCORD_TOKEN"
+          ],
           "prefixes": [],
-          "gitleaks": ["discord-api-token"],
+          "gitleaks": [
+            "discord-api-token"
+          ],
           "expires": "never"
         },
         {
@@ -884,7 +1182,9 @@
           "shape": "oauth-client",
           "env": [],
           "prefixes": [],
-          "gitleaks": ["discord-client-secret"]
+          "gitleaks": [
+            "discord-client-secret"
+          ]
         }
       ]
     },
@@ -898,9 +1198,13 @@
           "id": "bot-token",
           "label": "Bot token",
           "shape": "token",
-          "env": ["TELEGRAM_BOT_TOKEN"],
+          "env": [
+            "TELEGRAM_BOT_TOKEN"
+          ],
           "prefixes": [],
-          "gitleaks": ["telegram-bot-api-token"],
+          "gitleaks": [
+            "telegram-bot-api-token"
+          ],
           "expires": "never"
         }
       ]
@@ -915,9 +1219,15 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["LINEAR_API_KEY"],
-          "prefixes": ["lin_api_"],
-          "gitleaks": ["linear-api-key"],
+          "env": [
+            "LINEAR_API_KEY"
+          ],
+          "prefixes": [
+            "lin_api_"
+          ],
+          "gitleaks": [
+            "linear-api-key"
+          ],
           "rotateUrl": "https://linear.app/settings/account/security"
         },
         {
@@ -926,7 +1236,9 @@
           "shape": "oauth-client",
           "env": [],
           "prefixes": [],
-          "gitleaks": ["linear-client-secret"]
+          "gitleaks": [
+            "linear-client-secret"
+          ]
         }
       ]
     },
@@ -940,25 +1252,43 @@
           "id": "integration-token",
           "label": "Integration token",
           "shape": "token",
-          "env": ["NOTION_TOKEN"],
-          "prefixes": ["ntn_", "secret_"],
-          "gitleaks": ["notion-api-token"]
+          "env": [
+            "NOTION_TOKEN"
+          ],
+          "prefixes": [
+            "ntn_",
+            "secret_"
+          ],
+          "gitleaks": [
+            "notion-api-token"
+          ]
         }
       ]
     },
     {
       "id": "atlassian",
       "name": "Atlassian (Jira)",
-      "aliases": ["atlassian", "jira", "confluence"],
+      "aliases": [
+        "atlassian",
+        "jira",
+        "confluence"
+      ],
       "console": "https://id.atlassian.com/manage-profile/security/api-tokens",
       "credentials": [
         {
           "id": "api-token",
           "label": "API token",
           "shape": "token",
-          "env": ["JIRA_API_TOKEN", "ATLASSIAN_API_TOKEN"],
-          "prefixes": ["ATATT"],
-          "gitleaks": ["atlassian-api-token"],
+          "env": [
+            "JIRA_API_TOKEN",
+            "ATLASSIAN_API_TOKEN"
+          ],
+          "prefixes": [
+            "ATATT"
+          ],
+          "gitleaks": [
+            "atlassian-api-token"
+          ],
           "expires": "always",
           "rotateUrl": "https://id.atlassian.com/manage-profile/security/api-tokens"
         }
@@ -967,16 +1297,24 @@
     {
       "id": "npm",
       "name": "npm",
-      "aliases": ["npmjs"],
+      "aliases": [
+        "npmjs"
+      ],
       "console": "https://www.npmjs.com/settings/~/tokens",
       "credentials": [
         {
           "id": "access-token",
           "label": "Access token",
           "shape": "token",
-          "env": ["NPM_TOKEN"],
-          "prefixes": ["npm_"],
-          "gitleaks": ["npm-access-token"],
+          "env": [
+            "NPM_TOKEN"
+          ],
+          "prefixes": [
+            "npm_"
+          ],
+          "gitleaks": [
+            "npm-access-token"
+          ],
           "expires": "always",
           "rotateUrl": "https://www.npmjs.com/settings/~/tokens"
         }
@@ -992,9 +1330,15 @@
           "id": "api-token",
           "label": "API token",
           "shape": "token",
-          "env": ["TWINE_PASSWORD"],
-          "prefixes": ["pypi-"],
-          "gitleaks": ["pypi-upload-token"],
+          "env": [
+            "TWINE_PASSWORD"
+          ],
+          "prefixes": [
+            "pypi-"
+          ],
+          "gitleaks": [
+            "pypi-upload-token"
+          ],
           "expires": "never"
         }
       ]
@@ -1002,7 +1346,10 @@
     {
       "id": "docker-hub",
       "name": "Docker Hub",
-      "aliases": ["docker", "dockerhub"],
+      "aliases": [
+        "docker",
+        "dockerhub"
+      ],
       "console": "https://app.docker.com/settings/personal-access-tokens",
       "credentials": [
         {
@@ -1010,7 +1357,10 @@
           "label": "Access token",
           "shape": "docker.registry",
           "env": [],
-          "prefixes": ["dckr_pat_", "dckr_oat_"],
+          "prefixes": [
+            "dckr_pat_",
+            "dckr_oat_"
+          ],
           "gitleaks": [],
           "expires": "optional",
           "rotateUrl": "https://app.docker.com/settings/personal-access-tokens"
@@ -1027,9 +1377,16 @@
           "id": "access-token",
           "label": "Access token",
           "shape": "token",
-          "env": ["HF_TOKEN"],
-          "prefixes": ["hf_"],
-          "gitleaks": ["huggingface-access-token", "huggingface-organization-api-token"],
+          "env": [
+            "HF_TOKEN"
+          ],
+          "prefixes": [
+            "hf_"
+          ],
+          "gitleaks": [
+            "huggingface-access-token",
+            "huggingface-organization-api-token"
+          ],
           "rotateUrl": "https://huggingface.co/settings/tokens"
         }
       ]
@@ -1044,8 +1401,12 @@
           "id": "api-token",
           "label": "API token",
           "shape": "token",
-          "env": ["REPLICATE_API_TOKEN"],
-          "prefixes": ["r8_"],
+          "env": [
+            "REPLICATE_API_TOKEN"
+          ],
+          "prefixes": [
+            "r8_"
+          ],
           "gitleaks": [],
           "rotateUrl": "https://replicate.com/account/api-tokens"
         }
@@ -1061,8 +1422,12 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["GROQ_API_KEY"],
-          "prefixes": ["gsk_"],
+          "env": [
+            "GROQ_API_KEY"
+          ],
+          "prefixes": [
+            "gsk_"
+          ],
           "gitleaks": [],
           "rotateUrl": "https://console.groq.com/keys"
         }
@@ -1078,7 +1443,9 @@
           "id": "api-key",
           "label": "API key",
           "shape": "token",
-          "env": ["MISTRAL_API_KEY"],
+          "env": [
+            "MISTRAL_API_KEY"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "expires": "optional",
@@ -1096,9 +1463,13 @@
           "id": "admin-api-key",
           "label": "Admin API key",
           "shape": "token",
-          "env": ["ALGOLIA_API_KEY"],
+          "env": [
+            "ALGOLIA_API_KEY"
+          ],
           "prefixes": [],
-          "gitleaks": ["algolia-api-key"],
+          "gitleaks": [
+            "algolia-api-key"
+          ],
           "expires": "never"
         }
       ]
@@ -1113,8 +1484,13 @@
           "id": "secret-key",
           "label": "Secret key",
           "shape": "token",
-          "env": ["CLERK_SECRET_KEY"],
-          "prefixes": ["sk_live_", "sk_test_"],
+          "env": [
+            "CLERK_SECRET_KEY"
+          ],
+          "prefixes": [
+            "sk_live_",
+            "sk_test_"
+          ],
           "gitleaks": [],
           "environmentByPrefix": {
             "sk_live_": "production",
@@ -1126,7 +1502,10 @@
           "label": "Publishable key",
           "shape": "token",
           "env": [],
-          "prefixes": ["pk_live_", "pk_test_"],
+          "prefixes": [
+            "pk_live_",
+            "pk_test_"
+          ],
           "gitleaks": [],
           "public": true,
           "environmentByPrefix": {
@@ -1146,7 +1525,9 @@
           "id": "application",
           "label": "Application",
           "shape": "oauth-client",
-          "env": ["AUTH0_CLIENT_SECRET"],
+          "env": [
+            "AUTH0_CLIENT_SECRET"
+          ],
           "prefixes": [],
           "gitleaks": [],
           "expires": "never"
@@ -1163,8 +1544,14 @@
           "id": "admin-api-token",
           "label": "Admin API token",
           "shape": "token",
-          "env": ["SHOPIFY_API_KEY"],
-          "prefixes": ["shpat_", "shpca_", "shppa_"],
+          "env": [
+            "SHOPIFY_API_KEY"
+          ],
+          "prefixes": [
+            "shpat_",
+            "shpca_",
+            "shppa_"
+          ],
           "gitleaks": [
             "shopify-access-token",
             "shopify-custom-access-token",
@@ -1176,9 +1563,15 @@
           "id": "app-secret",
           "label": "App secret",
           "shape": "oauth-client",
-          "env": ["SHOPIFY_API_SECRET"],
-          "prefixes": ["shpss_"],
-          "gitleaks": ["shopify-shared-secret"]
+          "env": [
+            "SHOPIFY_API_SECRET"
+          ],
+          "prefixes": [
+            "shpss_"
+          ],
+          "gitleaks": [
+            "shopify-shared-secret"
+          ]
         }
       ]
     },
@@ -1192,9 +1585,16 @@
           "id": "token",
           "label": "Service or personal token",
           "shape": "token",
-          "env": ["DOPPLER_TOKEN"],
-          "prefixes": ["dp.pt.", "dp.st."],
-          "gitleaks": ["doppler-api-token"],
+          "env": [
+            "DOPPLER_TOKEN"
+          ],
+          "prefixes": [
+            "dp.pt.",
+            "dp.st."
+          ],
+          "gitleaks": [
+            "doppler-api-token"
+          ],
           "expires": "optional"
         }
       ]
@@ -1202,16 +1602,24 @@
     {
       "id": "1password",
       "name": "1Password",
-      "aliases": ["one password"],
+      "aliases": [
+        "one password"
+      ],
       "console": "https://my.1password.com/developer-tools",
       "credentials": [
         {
           "id": "service-account-token",
           "label": "Service account token",
           "shape": "token",
-          "env": ["OP_SERVICE_ACCOUNT_TOKEN"],
-          "prefixes": ["ops_eyJ"],
-          "gitleaks": ["1password-service-account-token"],
+          "env": [
+            "OP_SERVICE_ACCOUNT_TOKEN"
+          ],
+          "prefixes": [
+            "ops_eyJ"
+          ],
+          "gitleaks": [
+            "1password-service-account-token"
+          ],
           "expires": "optional"
         }
       ]
@@ -1219,16 +1627,24 @@
     {
       "id": "terraform-cloud",
       "name": "HCP Terraform",
-      "aliases": ["terraform", "terraform cloud", "hcp"],
+      "aliases": [
+        "terraform",
+        "terraform cloud",
+        "hcp"
+      ],
       "console": "https://app.terraform.io/app/settings/tokens",
       "credentials": [
         {
           "id": "api-token",
           "label": "User, team or org token",
           "shape": "token",
-          "env": ["TF_TOKEN_app_terraform_io"],
+          "env": [
+            "TF_TOKEN_app_terraform_io"
+          ],
           "prefixes": [],
-          "gitleaks": ["hashicorp-tf-api-token"],
+          "gitleaks": [
+            "hashicorp-tf-api-token"
+          ],
           "expires": "always",
           "rotateUrl": "https://app.terraform.io/app/settings/tokens"
         }
@@ -1244,9 +1660,15 @@
           "id": "access-token",
           "label": "Access token",
           "shape": "token",
-          "env": ["PULUMI_ACCESS_TOKEN"],
-          "prefixes": ["pul-"],
-          "gitleaks": ["pulumi-api-token"],
+          "env": [
+            "PULUMI_ACCESS_TOKEN"
+          ],
+          "prefixes": [
+            "pul-"
+          ],
+          "gitleaks": [
+            "pulumi-api-token"
+          ],
           "expires": "optional",
           "rotateUrl": "https://app.pulumi.com/account/tokens"
         }
@@ -1262,11 +1684,3136 @@
           "id": "secret-token",
           "label": "Secret token",
           "shape": "token",
-          "env": ["MAPBOX_ACCESS_TOKEN"],
+          "env": [
+            "MAPBOX_ACCESS_TOKEN"
+          ],
           "prefixes": [],
-          "gitleaks": ["mapbox-api-token"],
+          "gitleaks": [
+            "mapbox-api-token"
+          ],
           "expires": "never",
           "rotateUrl": "https://account.mapbox.com/access-tokens"
+        }
+      ]
+    },
+    {
+      "id": "sparkle",
+      "name": "Sparkle",
+      "aliases": [],
+      "console": "https://sparkle-project.org/documentation/",
+      "docs": "https://sparkle-project.org/documentation/",
+      "credentials": [
+        {
+          "id": "eddsa-key",
+          "label": "EdDSA signing key",
+          "shape": "signing-key",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "auth-js",
+      "name": "Auth.js",
+      "aliases": [
+        "nextauth",
+        "next-auth"
+      ],
+      "docs": "https://authjs.dev/getting-started/installation",
+      "credentials": [
+        {
+          "id": "secret",
+          "label": "Auth secret",
+          "shape": "signing-key",
+          "env": [
+            "AUTH_SECRET",
+            "NEXTAUTH_SECRET"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "value": "AUTH_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "better-auth",
+      "name": "Better Auth",
+      "aliases": [],
+      "docs": "https://www.better-auth.com/docs/installation",
+      "credentials": [
+        {
+          "id": "secret",
+          "label": "Auth secret",
+          "shape": "signing-key",
+          "env": [
+            "BETTER_AUTH_SECRET"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "value": "BETTER_AUTH_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "workos",
+      "name": "WorkOS",
+      "aliases": [],
+      "console": "https://dashboard.workos.com",
+      "docs": "https://workos.com/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "WORKOS_API_KEY"
+          ],
+          "prefixes": [
+            "sk_test_"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "okta",
+      "name": "Okta",
+      "aliases": [],
+      "docs": "https://developer.okta.com/docs/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "OKTA_CLIENT_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "okta-access-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stytch",
+      "name": "Stytch",
+      "aliases": [],
+      "console": "https://stytch.com/dashboard",
+      "docs": "https://stytch.com/docs",
+      "credentials": [
+        {
+          "id": "project-secret",
+          "label": "Project ID and secret",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "kinde",
+      "name": "Kinde",
+      "aliases": [],
+      "docs": "https://docs.kinde.com",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [
+            "KINDE_CLIENT_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "meta-platforms",
+      "name": "Meta (Facebook)",
+      "aliases": [
+        "facebook",
+        "instagram",
+        "whatsapp"
+      ],
+      "console": "https://developers.facebook.com/apps",
+      "docs": "https://developers.facebook.com/docs",
+      "credentials": [
+        {
+          "id": "app-secret",
+          "label": "App ID and secret",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "facebook-secret"
+          ]
+        },
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "facebook-access-token",
+            "facebook-page-access-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-twitter",
+      "name": "X (Twitter)",
+      "aliases": [
+        "twitter"
+      ],
+      "console": "https://developer.x.com/en/portal/dashboard",
+      "docs": "https://docs.x.com",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "twitter-api-key",
+            "twitter-api-secret"
+          ]
+        },
+        {
+          "id": "bearer-token",
+          "label": "Bearer token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "twitter-bearer-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linkedin",
+      "name": "LinkedIn",
+      "aliases": [],
+      "console": "https://www.linkedin.com/developers/apps",
+      "docs": "https://learn.microsoft.com/en-us/linkedin/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "linkedin-client-id",
+            "linkedin-client-secret"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "aliases": [],
+      "console": "https://dev.twitch.tv/console/apps",
+      "docs": "https://dev.twitch.tv/docs/authentication/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "twitch-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "aliases": [],
+      "console": "https://www.dropbox.com/developers/apps",
+      "docs": "https://www.dropbox.com/developers/documentation",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "dropbox-short-lived-api-token",
+            "dropbox-long-lived-api-token",
+            "dropbox-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asana",
+      "name": "Asana",
+      "aliases": [],
+      "console": "https://app.asana.com/0/my-apps",
+      "docs": "https://developers.asana.com/docs",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "asana-client-id",
+            "asana-client-secret"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bitbucket",
+      "name": "Bitbucket",
+      "aliases": [],
+      "console": "https://bitbucket.org",
+      "docs": "https://developer.atlassian.com/cloud/bitbucket/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "bitbucket-client-id",
+            "bitbucket-client-secret"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "aliases": [],
+      "console": "https://developer.spotify.com/dashboard",
+      "docs": "https://developer.spotify.com/documentation/web-api",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "reddit",
+      "name": "Reddit",
+      "aliases": [],
+      "console": "https://www.reddit.com/prefs/apps",
+      "docs": "https://www.reddit.com/dev/api/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "aliases": [],
+      "console": "https://marketplace.zoom.us",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "aliases": [],
+      "console": "https://www.figma.com/developers/apps",
+      "docs": "https://developers.figma.com/docs/rest-api/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "personal-token",
+          "label": "Personal access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "hubspot",
+      "name": "HubSpot",
+      "aliases": [],
+      "console": "https://app.hubspot.com",
+      "docs": "https://developers.hubspot.com/docs",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "api-key",
+          "label": "API key or private app token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "hubspot-api-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "salesforce",
+      "name": "Salesforce",
+      "aliases": [],
+      "console": "https://login.salesforce.com",
+      "docs": "https://developer.salesforce.com/docs",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "zoho",
+      "name": "Zoho",
+      "aliases": [],
+      "console": "https://api-console.zoho.com",
+      "docs": "https://www.zoho.com/accounts/protocol/oauth.html",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "intercom",
+      "name": "Intercom",
+      "aliases": [],
+      "console": "https://app.intercom.com",
+      "docs": "https://developers.intercom.com/docs",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "intercom-api-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zendesk",
+      "name": "Zendesk",
+      "aliases": [],
+      "docs": "https://developer.zendesk.com",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "zendesk-secret-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "aliases": [],
+      "console": "https://airtable.com/create/tokens",
+      "docs": "https://airtable.com/developers/web/api",
+      "credentials": [
+        {
+          "id": "personal-token",
+          "label": "Personal access token",
+          "shape": "token",
+          "env": [
+            "AIRTABLE_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "airtable-personnal-access-token",
+            "airtable-api-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yandex",
+      "name": "Yandex",
+      "aliases": [],
+      "console": "https://console.yandex.cloud",
+      "docs": "https://yandex.cloud/en/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "yandex-api-key",
+            "yandex-access-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hetzner",
+      "name": "Hetzner",
+      "aliases": [
+        "hcloud"
+      ],
+      "console": "https://console.hetzner.cloud",
+      "docs": "https://docs.hetzner.cloud",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "HCLOUD_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "linode",
+      "name": "Linode (Akamai)",
+      "aliases": [],
+      "console": "https://cloud.linode.com/profile/tokens",
+      "docs": "https://techdocs.akamai.com/linode-api",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "LINODE_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "vultr",
+      "name": "Vultr",
+      "aliases": [],
+      "console": "https://my.vultr.com/settings/#settingsapi",
+      "docs": "https://www.vultr.com/api/",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "VULTR_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "scaleway",
+      "name": "Scaleway",
+      "aliases": [],
+      "console": "https://console.scaleway.com/iam/api-keys",
+      "docs": "https://www.scaleway.com/en/developers/api/",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API keys",
+          "shape": "access-key",
+          "env": [
+            "SCW_SECRET_KEY",
+            "SCW_ACCESS_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "SCW_ACCESS_KEY",
+            "secret_access_key": "SCW_SECRET_KEY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "backblaze",
+      "name": "Backblaze B2",
+      "aliases": [
+        "b2"
+      ],
+      "console": "https://secure.backblaze.com/app_keys.htm",
+      "docs": "https://www.backblaze.com/docs/cloud-storage",
+      "credentials": [
+        {
+          "id": "application-key",
+          "label": "Application key",
+          "shape": "access-key",
+          "env": [
+            "B2_APPLICATION_KEY",
+            "B2_APPLICATION_KEY_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "B2_APPLICATION_KEY_ID",
+            "secret_access_key": "B2_APPLICATION_KEY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tailscale",
+      "name": "Tailscale",
+      "aliases": [],
+      "console": "https://login.tailscale.com/admin/settings/keys",
+      "docs": "https://tailscale.com/kb/",
+      "credentials": [
+        {
+          "id": "auth-key",
+          "label": "Auth key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "api-token",
+          "label": "API access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "tskey-api-"
+          ],
+          "gitleaks": []
+        },
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [
+            "TS_API_CLIENT_SECRET",
+            "TS_API_CLIENT_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "client_id": "TS_API_CLIENT_ID",
+            "client_secret": "TS_API_CLIENT_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ngrok",
+      "name": "ngrok",
+      "aliases": [],
+      "console": "https://dashboard.ngrok.com/get-started/your-authtoken",
+      "docs": "https://ngrok.com/docs",
+      "credentials": [
+        {
+          "id": "authtoken",
+          "label": "Authtoken",
+          "shape": "token",
+          "env": [
+            "NGROK_AUTHTOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "NGROK_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "fastly",
+      "name": "Fastly",
+      "aliases": [],
+      "console": "https://manage.fastly.com/account/personal/tokens",
+      "docs": "https://www.fastly.com/documentation/",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "FASTLY_API_TOKEN",
+            "FASTLY_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "fastly-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bunny",
+      "name": "bunny.net",
+      "aliases": [
+        "bunnycdn"
+      ],
+      "console": "https://dash.bunny.net/account/api-key",
+      "docs": "https://docs.bunny.net",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "BUNNYNET_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "hashicorp-vault",
+      "name": "HashiCorp Vault",
+      "aliases": [],
+      "docs": "https://developer.hashicorp.com/vault/docs",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Token",
+          "shape": "token",
+          "env": [
+            "VAULT_TOKEN"
+          ],
+          "prefixes": [
+            "hvs.",
+            "hvb."
+          ],
+          "gitleaks": [
+            "vault-service-token",
+            "vault-batch-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "infisical",
+      "name": "Infisical",
+      "aliases": [],
+      "console": "https://app.infisical.com",
+      "docs": "https://infisical.com/docs",
+      "credentials": [
+        {
+          "id": "machine-identity",
+          "label": "Machine identity (universal auth)",
+          "shape": "oauth-client",
+          "env": [
+            "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET",
+            "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "client_id": "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID",
+            "client_secret": "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"
+          }
+        },
+        {
+          "id": "token",
+          "label": "Token",
+          "shape": "token",
+          "env": [
+            "INFISICAL_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "koyeb",
+      "name": "Koyeb",
+      "aliases": [],
+      "console": "https://app.koyeb.com",
+      "docs": "https://www.koyeb.com/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "razorpay",
+      "name": "Razorpay",
+      "aliases": [],
+      "console": "https://dashboard.razorpay.com/app/keys",
+      "docs": "https://razorpay.com/docs/api/authentication/",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API keys",
+          "shape": "access-key",
+          "env": [
+            "RAZORPAY_KEY_SECRET",
+            "RAZORPAY_KEY_ID"
+          ],
+          "prefixes": [
+            "rzp_live_",
+            "rzp_test_"
+          ],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "RAZORPAY_KEY_ID",
+            "secret_access_key": "RAZORPAY_KEY_SECRET"
+          },
+          "environmentByPrefix": {
+            "rzp_live_": "production",
+            "rzp_test_": "test"
+          }
+        },
+        {
+          "id": "webhook-secret",
+          "label": "Webhook signing secret",
+          "shape": "webhook-secret",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "cashfree",
+      "name": "Cashfree",
+      "aliases": [],
+      "console": "https://merchant.cashfree.com",
+      "docs": "https://www.cashfree.com/docs/",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "Client ID and secret",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "payu",
+      "name": "PayU",
+      "aliases": [],
+      "console": "https://onboarding.payu.in",
+      "docs": "https://docs.payu.in",
+      "credentials": [
+        {
+          "id": "merchant-key",
+          "label": "Merchant key and salt",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "phonepe",
+      "name": "PhonePe",
+      "aliases": [],
+      "console": "https://business.phonepe.com",
+      "docs": "https://developer.phonepe.com",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "paytm",
+      "name": "Paytm",
+      "aliases": [],
+      "console": "https://dashboard.paytm.com",
+      "docs": "https://business.paytm.com/docs/",
+      "credentials": [
+        {
+          "id": "merchant-key",
+          "label": "Merchant key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "aliases": [],
+      "console": "https://developer.paypal.com/dashboard/applications",
+      "docs": "https://developer.paypal.com/api/rest/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "REST app client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "paddle",
+      "name": "Paddle",
+      "aliases": [],
+      "console": "https://vendors.paddle.com/authentication-v2",
+      "docs": "https://developer.paddle.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "PADDLE_API_KEY"
+          ],
+          "prefixes": [
+            "pdl_live_apikey_",
+            "pdl_sdbx_apikey_"
+          ],
+          "gitleaks": [],
+          "environmentByPrefix": {
+            "pdl_live_apikey_": "production",
+            "pdl_sdbx_apikey_": "test"
+          }
+        },
+        {
+          "id": "webhook-secret",
+          "label": "Webhook signing secret",
+          "shape": "webhook-secret",
+          "env": [
+            "PADDLE_WEBHOOK_SECRET_KEY"
+          ],
+          "prefixes": [
+            "pdl_ntfset_"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "lemon-squeezy",
+      "name": "Lemon Squeezy",
+      "aliases": [],
+      "console": "https://app.lemonsqueezy.com/settings/api",
+      "docs": "https://docs.lemonsqueezy.com/api",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "LEMONSQUEEZY_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "polar",
+      "name": "Polar",
+      "aliases": [],
+      "console": "https://polar.sh",
+      "docs": "https://polar.sh/docs",
+      "credentials": [
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [
+            "POLAR_ACCESS_TOKEN"
+          ],
+          "prefixes": [
+            "polar_oat_"
+          ],
+          "gitleaks": []
+        },
+        {
+          "id": "webhook-secret",
+          "label": "Webhook signing secret",
+          "shape": "webhook-secret",
+          "env": [
+            "POLAR_WEBHOOK_SECRET"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "revenuecat",
+      "name": "RevenueCat",
+      "aliases": [],
+      "console": "https://app.revenuecat.com",
+      "docs": "https://www.revenuecat.com/docs",
+      "credentials": [
+        {
+          "id": "secret-key",
+          "label": "Secret API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "sk_"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "dodo-payments",
+      "name": "Dodo Payments",
+      "aliases": [],
+      "console": "https://app.dodopayments.com",
+      "docs": "https://docs.dodopayments.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "DODO_PAYMENTS_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "webhook-secret",
+          "label": "Webhook signing secret",
+          "shape": "webhook-secret",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "aliases": [],
+      "console": "https://developer.squareup.com/apps",
+      "docs": "https://developer.squareup.com/docs",
+      "credentials": [
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [
+            "SQUARE_TOKEN",
+            "SQUARE_ACCESS_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "square-access-token"
+          ]
+        },
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "plaid",
+      "name": "Plaid",
+      "aliases": [],
+      "console": "https://dashboard.plaid.com/developers/keys",
+      "docs": "https://plaid.com/docs/",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "Client ID and secret",
+          "shape": "oauth-client",
+          "env": [
+            "PLAID_SECRET",
+            "PLAID_CLIENT_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "plaid-client-id",
+            "plaid-secret-key"
+          ],
+          "fieldEnv": {
+            "client_id": "PLAID_CLIENT_ID",
+            "client_secret": "PLAID_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "flutterwave",
+      "name": "Flutterwave",
+      "aliases": [],
+      "console": "https://app.flutterwave.com",
+      "credentials": [
+        {
+          "id": "secret-key",
+          "label": "Secret key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "flutterwave-secret-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "coinbase",
+      "name": "Coinbase",
+      "aliases": [],
+      "console": "https://portal.cdp.coinbase.com",
+      "docs": "https://docs.cdp.coinbase.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "coinbase-access-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zerodha",
+      "name": "Zerodha Kite",
+      "aliases": [
+        "kite"
+      ],
+      "console": "https://developers.kite.trade",
+      "docs": "https://kite.trade/docs/connect/v3/",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "upstox",
+      "name": "Upstox",
+      "aliases": [],
+      "console": "https://account.upstox.com/developer/apps",
+      "docs": "https://upstox.com/developer/api-documentation",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "aliases": [],
+      "console": "https://openrouter.ai/settings/keys",
+      "docs": "https://openrouter.ai/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "OPENROUTER_API_KEY"
+          ],
+          "prefixes": [
+            "sk-or-v1-"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "aliases": [],
+      "console": "https://platform.deepseek.com/api_keys",
+      "docs": "https://api-docs.deepseek.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "DEEPSEEK_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "xai",
+      "name": "xAI",
+      "aliases": [
+        "grok"
+      ],
+      "console": "https://console.x.ai",
+      "docs": "https://docs.x.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "XAI_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "perplexity",
+      "name": "Perplexity",
+      "aliases": [],
+      "console": "https://www.perplexity.ai/settings/api",
+      "docs": "https://docs.perplexity.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "PERPLEXITY_API_KEY"
+          ],
+          "prefixes": [
+            "pplx-"
+          ],
+          "gitleaks": [
+            "perplexity-api-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cohere",
+      "name": "Cohere",
+      "aliases": [],
+      "console": "https://dashboard.cohere.com/api-keys",
+      "docs": "https://docs.cohere.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "CO_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "cohere-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "together",
+      "name": "Together AI",
+      "aliases": [],
+      "console": "https://api.together.ai/settings/api-keys",
+      "docs": "https://docs.together.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "TOGETHER_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "fireworks",
+      "name": "Fireworks AI",
+      "aliases": [],
+      "console": "https://app.fireworks.ai/settings/users/api-keys",
+      "docs": "https://docs.fireworks.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "FIREWORKS_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "cerebras",
+      "name": "Cerebras",
+      "aliases": [],
+      "console": "https://cloud.cerebras.ai",
+      "docs": "https://inference-docs.cerebras.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "CEREBRAS_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA",
+      "aliases": [],
+      "docs": "https://docs.api.nvidia.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "NVIDIA_API_KEY"
+          ],
+          "prefixes": [
+            "nvapi-"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "elevenlabs",
+      "name": "ElevenLabs",
+      "aliases": [],
+      "console": "https://elevenlabs.io/app/settings/api-keys",
+      "docs": "https://elevenlabs.io/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "ELEVENLABS_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "deepgram",
+      "name": "Deepgram",
+      "aliases": [],
+      "console": "https://console.deepgram.com",
+      "docs": "https://developers.deepgram.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "DEEPGRAM_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "assemblyai",
+      "name": "AssemblyAI",
+      "aliases": [],
+      "console": "https://www.assemblyai.com/app/api-keys",
+      "docs": "https://www.assemblyai.com/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "ASSEMBLYAI_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "fal",
+      "name": "fal",
+      "aliases": [],
+      "console": "https://fal.ai/dashboard/keys",
+      "docs": "https://docs.fal.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "FAL_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily",
+      "aliases": [],
+      "console": "https://app.tavily.com",
+      "docs": "https://docs.tavily.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "TAVILY_API_KEY"
+          ],
+          "prefixes": [
+            "tvly-"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "exa",
+      "name": "Exa",
+      "aliases": [],
+      "console": "https://dashboard.exa.ai/api-keys",
+      "docs": "https://docs.exa.ai",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "EXA_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "aliases": [],
+      "console": "https://www.firecrawl.dev/app/api-keys",
+      "docs": "https://docs.firecrawl.dev",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "FIRECRAWL_API_KEY"
+          ],
+          "prefixes": [
+            "fc-"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "pinecone",
+      "name": "Pinecone",
+      "aliases": [],
+      "console": "https://app.pinecone.io",
+      "docs": "https://docs.pinecone.io",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "PINECONE_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "qdrant",
+      "name": "Qdrant",
+      "aliases": [],
+      "console": "https://cloud.qdrant.io",
+      "docs": "https://qdrant.tech/documentation/",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "QDRANT_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "weaviate",
+      "name": "Weaviate",
+      "aliases": [],
+      "console": "https://console.weaviate.cloud",
+      "docs": "https://docs.weaviate.io",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "WEAVIATE_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "langsmith",
+      "name": "LangSmith",
+      "aliases": [
+        "langchain"
+      ],
+      "console": "https://smith.langchain.com",
+      "docs": "https://docs.smith.langchain.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "LANGSMITH_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "langfuse",
+      "name": "Langfuse",
+      "aliases": [],
+      "console": "https://cloud.langfuse.com",
+      "docs": "https://langfuse.com/docs",
+      "credentials": [
+        {
+          "id": "project-keys",
+          "label": "Project keys",
+          "shape": "access-key",
+          "env": [
+            "LANGFUSE_SECRET_KEY",
+            "LANGFUSE_PUBLIC_KEY"
+          ],
+          "prefixes": [
+            "sk-lf-"
+          ],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "LANGFUSE_PUBLIC_KEY",
+            "secret_access_key": "LANGFUSE_SECRET_KEY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stability",
+      "name": "Stability AI",
+      "aliases": [],
+      "console": "https://platform.stability.ai/account/keys",
+      "docs": "https://platform.stability.ai/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "runway",
+      "name": "Runway",
+      "aliases": [],
+      "console": "https://dev.runwayml.com",
+      "docs": "https://docs.dev.runwayml.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "RUNWAYML_API_SECRET"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "databricks",
+      "name": "Databricks",
+      "aliases": [],
+      "docs": "https://docs.databricks.com",
+      "credentials": [
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [
+            "DATABRICKS_TOKEN"
+          ],
+          "prefixes": [
+            "dapi"
+          ],
+          "gitleaks": [
+            "databricks-api-token"
+          ]
+        },
+        {
+          "id": "oauth-client",
+          "label": "Service principal client",
+          "shape": "oauth-client",
+          "env": [
+            "DATABRICKS_CLIENT_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "clickhouse",
+      "name": "ClickHouse Cloud",
+      "aliases": [],
+      "console": "https://console.clickhouse.cloud",
+      "docs": "https://clickhouse.com/docs",
+      "credentials": [
+        {
+          "id": "api-secret",
+          "label": "API key secret",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "clickhouse-cloud-api-secret-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "convex",
+      "name": "Convex",
+      "aliases": [],
+      "console": "https://dashboard.convex.dev",
+      "docs": "https://docs.convex.dev",
+      "credentials": [
+        {
+          "id": "deploy-key",
+          "label": "Deploy key",
+          "shape": "token",
+          "env": [
+            "CONVEX_DEPLOY_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "name": "Redis Cloud",
+      "aliases": [],
+      "console": "https://cloud.redis.io",
+      "credentials": [
+        {
+          "id": "connection-string",
+          "label": "Connection string",
+          "shape": "database.url",
+          "env": [
+            "REDIS_URL"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "cockroachdb",
+      "name": "CockroachDB",
+      "aliases": [],
+      "console": "https://cockroachlabs.cloud",
+      "docs": "https://www.cockroachlabs.com/docs/",
+      "credentials": [
+        {
+          "id": "connection-string",
+          "label": "Connection string",
+          "shape": "database.url",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "aiven",
+      "name": "Aiven",
+      "aliases": [],
+      "console": "https://console.aiven.io/profile/auth",
+      "docs": "https://aiven.io/docs",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Token",
+          "shape": "token",
+          "env": [
+            "AIVEN_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "appwrite",
+      "name": "Appwrite",
+      "aliases": [],
+      "console": "https://cloud.appwrite.io",
+      "docs": "https://appwrite.io/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "firebase",
+      "name": "Firebase",
+      "aliases": [],
+      "console": "https://console.firebase.google.com",
+      "docs": "https://firebase.google.com/docs",
+      "credentials": [
+        {
+          "id": "ci-token",
+          "label": "CI token",
+          "shape": "token",
+          "env": [
+            "FIREBASE_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "cloudinary",
+      "name": "Cloudinary",
+      "aliases": [],
+      "console": "https://console.cloudinary.com/settings/api-keys",
+      "docs": "https://cloudinary.com/documentation",
+      "credentials": [
+        {
+          "id": "environment-url",
+          "label": "API environment variable",
+          "shape": "database.url",
+          "env": [
+            "CLOUDINARY_URL"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "url": "CLOUDINARY_URL"
+          }
+        },
+        {
+          "id": "api-keys",
+          "label": "API key and secret",
+          "shape": "access-key",
+          "env": [
+            "CLOUDINARY_API_SECRET",
+            "CLOUDINARY_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "CLOUDINARY_API_KEY",
+            "secret_access_key": "CLOUDINARY_API_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "uploadthing",
+      "name": "UploadThing",
+      "aliases": [],
+      "console": "https://uploadthing.com/dashboard",
+      "docs": "https://docs.uploadthing.com",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Token",
+          "shape": "token",
+          "env": [
+            "UPLOADTHING_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "imagekit",
+      "name": "ImageKit",
+      "aliases": [],
+      "console": "https://imagekit.io/dashboard/developer/api-keys",
+      "docs": "https://imagekit.io/docs",
+      "credentials": [
+        {
+          "id": "private-key",
+          "label": "Private key",
+          "shape": "token",
+          "env": [
+            "IMAGEKIT_PRIVATE_KEY"
+          ],
+          "prefixes": [
+            "private_"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "mux",
+      "name": "Mux",
+      "aliases": [],
+      "console": "https://dashboard.mux.com/settings/access-tokens",
+      "docs": "https://www.mux.com/docs",
+      "credentials": [
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "access-key",
+          "env": [
+            "MUX_TOKEN_SECRET",
+            "MUX_TOKEN_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "MUX_TOKEN_ID",
+            "secret_access_key": "MUX_TOKEN_SECRET"
+          }
+        },
+        {
+          "id": "webhook-secret",
+          "label": "Webhook signing secret",
+          "shape": "webhook-secret",
+          "env": [
+            "MUX_WEBHOOK_SECRET"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "contentful",
+      "name": "Contentful",
+      "aliases": [],
+      "console": "https://app.contentful.com",
+      "docs": "https://www.contentful.com/developers/docs/",
+      "credentials": [
+        {
+          "id": "management-token",
+          "label": "Management token",
+          "shape": "token",
+          "env": [
+            "CONTENTFUL_MANAGEMENT_ACCESS_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "delivery-token",
+          "label": "Delivery token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "contentful-delivery-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sanity",
+      "name": "Sanity",
+      "aliases": [],
+      "console": "https://www.sanity.io/manage",
+      "docs": "https://www.sanity.io/docs",
+      "credentials": [
+        {
+          "id": "auth-token",
+          "label": "Auth token",
+          "shape": "token",
+          "env": [
+            "SANITY_AUTH_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "brevo",
+      "name": "Brevo",
+      "aliases": [
+        "sendinblue"
+      ],
+      "console": "https://app.brevo.com/settings/keys/api",
+      "docs": "https://developers.brevo.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "xkeysib-"
+          ],
+          "gitleaks": [
+            "sendinblue-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mailchimp",
+      "name": "Mailchimp",
+      "aliases": [],
+      "console": "https://admin.mailchimp.com/account/api/",
+      "docs": "https://mailchimp.com/developer/",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "mailchimp-api-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mailjet",
+      "name": "Mailjet",
+      "aliases": [],
+      "console": "https://app.mailjet.com/account/apikeys",
+      "docs": "https://dev.mailjet.com",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API keys",
+          "shape": "access-key",
+          "env": [
+            "MJ_APIKEY_PRIVATE",
+            "MJ_APIKEY_PUBLIC"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "MJ_APIKEY_PUBLIC",
+            "secret_access_key": "MJ_APIKEY_PRIVATE"
+          }
+        }
+      ]
+    },
+    {
+      "id": "loops",
+      "name": "Loops",
+      "aliases": [],
+      "console": "https://app.loops.so/settings?page=api",
+      "docs": "https://loops.so/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "LOOPS_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "plivo",
+      "name": "Plivo",
+      "aliases": [],
+      "console": "https://console.plivo.com",
+      "docs": "https://www.plivo.com/docs/",
+      "credentials": [
+        {
+          "id": "auth",
+          "label": "Auth ID and token",
+          "shape": "access-key",
+          "env": [
+            "PLIVO_AUTH_TOKEN",
+            "PLIVO_AUTH_ID"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "PLIVO_AUTH_ID",
+            "secret_access_key": "PLIVO_AUTH_TOKEN"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vonage",
+      "name": "Vonage",
+      "aliases": [],
+      "console": "https://dashboard.vonage.com",
+      "docs": "https://developer.vonage.com",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API key and secret",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "messagebird",
+      "name": "Bird (MessageBird)",
+      "aliases": [],
+      "console": "https://app.bird.com",
+      "docs": "https://docs.bird.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "messagebird-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "msg91",
+      "name": "MSG91",
+      "aliases": [],
+      "console": "https://control.msg91.com",
+      "docs": "https://docs.msg91.com",
+      "credentials": [
+        {
+          "id": "auth-key",
+          "label": "Auth key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "gupshup",
+      "name": "Gupshup",
+      "aliases": [],
+      "console": "https://www.gupshup.io",
+      "docs": "https://docs.gupshup.io",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "exotel",
+      "name": "Exotel",
+      "aliases": [],
+      "docs": "https://developer.exotel.com",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API key and token",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "pusher",
+      "name": "Pusher",
+      "aliases": [],
+      "console": "https://dashboard.pusher.com",
+      "docs": "https://pusher.com/docs",
+      "credentials": [
+        {
+          "id": "app-keys",
+          "label": "App key and secret",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "ably",
+      "name": "Ably",
+      "aliases": [],
+      "console": "https://ably.com/accounts",
+      "docs": "https://ably.com/docs",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "livekit",
+      "name": "LiveKit",
+      "aliases": [],
+      "console": "https://cloud.livekit.io",
+      "docs": "https://docs.livekit.io",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API key and secret",
+          "shape": "access-key",
+          "env": [
+            "LIVEKIT_API_SECRET",
+            "LIVEKIT_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "LIVEKIT_API_KEY",
+            "secret_access_key": "LIVEKIT_API_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "knock",
+      "name": "Knock",
+      "aliases": [],
+      "console": "https://dashboard.knock.app",
+      "docs": "https://docs.knock.app",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "KNOCK_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "novu",
+      "name": "Novu",
+      "aliases": [],
+      "console": "https://dashboard.novu.co",
+      "docs": "https://docs.novu.co",
+      "credentials": [
+        {
+          "id": "secret-key",
+          "label": "Secret key",
+          "shape": "token",
+          "env": [
+            "NOVU_SECRET_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "onesignal",
+      "name": "OneSignal",
+      "aliases": [],
+      "console": "https://dashboard.onesignal.com",
+      "docs": "https://documentation.onesignal.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "new-relic",
+      "name": "New Relic",
+      "aliases": [],
+      "console": "https://one.newrelic.com/api-keys",
+      "docs": "https://docs.newrelic.com",
+      "credentials": [
+        {
+          "id": "license-key",
+          "label": "License key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "user-key",
+          "label": "User API key",
+          "shape": "token",
+          "env": [
+            "NEW_RELIC_API_KEY"
+          ],
+          "prefixes": [
+            "NRAK-"
+          ],
+          "gitleaks": [
+            "new-relic-user-api-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grafana",
+      "name": "Grafana",
+      "aliases": [],
+      "console": "https://grafana.com/orgs",
+      "docs": "https://grafana.com/docs/",
+      "credentials": [
+        {
+          "id": "service-account-token",
+          "label": "Service account token",
+          "shape": "token",
+          "env": [
+            "GRAFANA_SERVICE_ACCOUNT_TOKEN"
+          ],
+          "prefixes": [
+            "glsa_"
+          ],
+          "gitleaks": [
+            "grafana-service-account-token"
+          ]
+        },
+        {
+          "id": "cloud-token",
+          "label": "Cloud access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "glc_"
+          ],
+          "gitleaks": [
+            "grafana-cloud-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "honeycomb",
+      "name": "Honeycomb",
+      "aliases": [],
+      "console": "https://ui.honeycomb.io",
+      "docs": "https://docs.honeycomb.io",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "HONEYCOMB_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "axiom",
+      "name": "Axiom",
+      "aliases": [],
+      "console": "https://app.axiom.co",
+      "docs": "https://axiom.co/docs",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "better-stack",
+      "name": "Better Stack",
+      "aliases": [
+        "logtail"
+      ],
+      "docs": "https://betterstack.com/docs/",
+      "credentials": [
+        {
+          "id": "source-token",
+          "label": "Source token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "dynatrace",
+      "name": "Dynatrace",
+      "aliases": [],
+      "docs": "https://docs.dynatrace.com",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "dt0c01."
+          ],
+          "gitleaks": [
+            "dynatrace-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sumologic",
+      "name": "Sumo Logic",
+      "aliases": [],
+      "docs": "https://help.sumologic.com",
+      "credentials": [
+        {
+          "id": "access-keys",
+          "label": "Access ID and key",
+          "shape": "access-key",
+          "env": [
+            "SUMOLOGIC_ACCESSKEY",
+            "SUMOLOGIC_ACCESSID"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "sumologic-access-id",
+            "sumologic-access-token"
+          ],
+          "fieldEnv": {
+            "access_key_id": "SUMOLOGIC_ACCESSID",
+            "secret_access_key": "SUMOLOGIC_ACCESSKEY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rollbar",
+      "name": "Rollbar",
+      "aliases": [],
+      "docs": "https://docs.rollbar.com",
+      "credentials": [
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [
+            "ROLLBAR_ACCESS_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "bugsnag",
+      "name": "BugSnag",
+      "aliases": [],
+      "console": "https://app.bugsnag.com",
+      "docs": "https://docs.bugsnag.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "mixpanel",
+      "name": "Mixpanel",
+      "aliases": [],
+      "console": "https://mixpanel.com/settings/project",
+      "docs": "https://docs.mixpanel.com",
+      "credentials": [
+        {
+          "id": "project-token",
+          "label": "Project token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [],
+          "public": true
+        }
+      ]
+    },
+    {
+      "id": "amplitude",
+      "name": "Amplitude",
+      "aliases": [],
+      "console": "https://app.amplitude.com",
+      "docs": "https://amplitude.com/docs",
+      "credentials": [
+        {
+          "id": "api-keys",
+          "label": "API key and secret",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "segment",
+      "name": "Segment",
+      "aliases": [],
+      "console": "https://app.segment.com",
+      "docs": "https://segment.com/docs/",
+      "credentials": [
+        {
+          "id": "write-key",
+          "label": "Write key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "statsig",
+      "name": "Statsig",
+      "aliases": [],
+      "console": "https://console.statsig.com",
+      "docs": "https://docs.statsig.com",
+      "credentials": [
+        {
+          "id": "server-secret",
+          "label": "Server secret",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "launchdarkly",
+      "name": "LaunchDarkly",
+      "aliases": [],
+      "console": "https://app.launchdarkly.com",
+      "docs": "https://launchdarkly.com/docs",
+      "credentials": [
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "api-"
+          ],
+          "gitleaks": [
+            "launchdarkly-access-token"
+          ]
+        },
+        {
+          "id": "sdk-key",
+          "label": "SDK key",
+          "shape": "token",
+          "env": [
+            "LAUNCHDARKLY_SDK_KEY"
+          ],
+          "prefixes": [
+            "sdk-"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "circleci",
+      "name": "CircleCI",
+      "aliases": [],
+      "console": "https://app.circleci.com/settings/user/tokens",
+      "docs": "https://circleci.com/docs/",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "CIRCLECI_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "travis-ci",
+      "name": "Travis CI",
+      "aliases": [],
+      "console": "https://app.travis-ci.com/account/preferences",
+      "docs": "https://docs.travis-ci.com",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "travisci-access-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "buildkite",
+      "name": "Buildkite",
+      "aliases": [],
+      "console": "https://buildkite.com/user/api-access-tokens",
+      "docs": "https://buildkite.com/docs",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API access token",
+          "shape": "token",
+          "env": [
+            "BUILDKITE_API_TOKEN"
+          ],
+          "prefixes": [
+            "bkua_"
+          ],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "codecov",
+      "name": "Codecov",
+      "aliases": [],
+      "console": "https://app.codecov.io",
+      "docs": "https://docs.codecov.com",
+      "credentials": [
+        {
+          "id": "upload-token",
+          "label": "Upload token",
+          "shape": "token",
+          "env": [
+            "CODECOV_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "codecov-access-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sonar",
+      "name": "SonarQube Cloud",
+      "aliases": [
+        "sonarcloud",
+        "sonarqube"
+      ],
+      "console": "https://sonarcloud.io/account/security",
+      "docs": "https://docs.sonarsource.com",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Token",
+          "shape": "token",
+          "env": [
+            "SONAR_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "sonar-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snyk",
+      "name": "Snyk",
+      "aliases": [],
+      "console": "https://app.snyk.io/account",
+      "docs": "https://docs.snyk.io",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "SNYK_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": [
+            "snyk-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chromatic",
+      "name": "Chromatic",
+      "aliases": [],
+      "console": "https://www.chromatic.com",
+      "docs": "https://www.chromatic.com/docs/",
+      "credentials": [
+        {
+          "id": "project-token",
+          "label": "Project token",
+          "shape": "token",
+          "env": [
+            "CHROMATIC_PROJECT_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "turborepo",
+      "name": "Turborepo Remote Cache",
+      "aliases": [
+        "turbo"
+      ],
+      "console": "https://vercel.com/account/tokens",
+      "docs": "https://turborepo.com/docs/core-concepts/remote-caching",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Token",
+          "shape": "token",
+          "env": [
+            "TURBO_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "aliases": [],
+      "console": "https://web.postman.co/settings/me/api-keys",
+      "docs": "https://learning.postman.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "POSTMAN_API_KEY"
+          ],
+          "prefixes": [
+            "PMAK-"
+          ],
+          "gitleaks": [
+            "postman-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trigger-dev",
+      "name": "Trigger.dev",
+      "aliases": [],
+      "console": "https://cloud.trigger.dev",
+      "docs": "https://trigger.dev/docs",
+      "credentials": [
+        {
+          "id": "secret-key",
+          "label": "Secret key",
+          "shape": "token",
+          "env": [
+            "TRIGGER_SECRET_KEY"
+          ],
+          "prefixes": [
+            "tr_dev_",
+            "tr_prod_",
+            "tr_stg_"
+          ],
+          "gitleaks": [],
+          "environmentByPrefix": {
+            "tr_dev_": "development",
+            "tr_prod_": "production",
+            "tr_stg_": "staging"
+          }
+        },
+        {
+          "id": "access-token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [
+            "TRIGGER_ACCESS_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "inngest",
+      "name": "Inngest",
+      "aliases": [],
+      "console": "https://app.inngest.com",
+      "docs": "https://www.inngest.com/docs",
+      "credentials": [
+        {
+          "id": "webhook-secret",
+          "label": "Webhook signing secret",
+          "shape": "webhook-secret",
+          "env": [
+            "INNGEST_SIGNING_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        },
+        {
+          "id": "event-key",
+          "label": "Event key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "readme",
+      "name": "ReadMe",
+      "aliases": [],
+      "console": "https://dash.readme.com",
+      "docs": "https://docs.readme.com",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "rdme_"
+          ],
+          "gitleaks": [
+            "readme-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crates-io",
+      "name": "crates.io",
+      "aliases": [
+        "cargo"
+      ],
+      "console": "https://crates.io/settings/tokens",
+      "docs": "https://doc.rust-lang.org/cargo/reference/publishing.html",
+      "credentials": [
+        {
+          "id": "api-token",
+          "label": "API token",
+          "shape": "token",
+          "env": [
+            "CARGO_REGISTRY_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "rubygems",
+      "name": "RubyGems",
+      "aliases": [],
+      "console": "https://rubygems.org/profile/api_keys",
+      "docs": "https://guides.rubygems.org",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [
+            "GEM_HOST_API_KEY"
+          ],
+          "prefixes": [
+            "rubygems_"
+          ],
+          "gitleaks": [
+            "rubygems-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nuget",
+      "name": "NuGet",
+      "aliases": [],
+      "console": "https://www.nuget.org/account/apikeys",
+      "docs": "https://learn.microsoft.com/en-us/nuget/",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "clojars",
+      "name": "Clojars",
+      "aliases": [],
+      "console": "https://clojars.org/tokens",
+      "docs": "https://github.com/clojars/clojars-web/wiki/Deploy-Tokens",
+      "credentials": [
+        {
+          "id": "deploy-token",
+          "label": "Deploy token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [
+            "CLOJARS_"
+          ],
+          "gitleaks": [
+            "clojars-api-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jfrog",
+      "name": "JFrog Artifactory",
+      "aliases": [
+        "artifactory"
+      ],
+      "docs": "https://jfrog.com/help/",
+      "credentials": [
+        {
+          "id": "api-key",
+          "label": "API key or identity token",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": [
+            "jfrog-api-key",
+            "jfrog-identity-token",
+            "artifactory-api-key",
+            "artifactory-reference-token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "open-vsx",
+      "name": "Open VSX",
+      "aliases": [
+        "ovsx"
+      ],
+      "console": "https://open-vsx.org/user-settings/tokens",
+      "docs": "https://github.com/eclipse/openvsx/wiki",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Access token",
+          "shape": "token",
+          "env": [
+            "OVSX_PAT"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "vs-marketplace",
+      "name": "Visual Studio Marketplace",
+      "aliases": [
+        "vsce"
+      ],
+      "console": "https://marketplace.visualstudio.com/manage",
+      "docs": "https://code.visualstudio.com/api/working-with-extensions/publishing-extension",
+      "credentials": [
+        {
+          "id": "token",
+          "label": "Personal access token",
+          "shape": "token",
+          "env": [
+            "VSCE_PAT"
+          ],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "firefox-addons",
+      "name": "Firefox Add-ons",
+      "aliases": [
+        "amo",
+        "mozilla"
+      ],
+      "console": "https://addons.mozilla.org/developers/addon/api/key/",
+      "docs": "https://extensionworkshop.com/documentation/develop/web-ext-command-reference/",
+      "credentials": [
+        {
+          "id": "api-credentials",
+          "label": "JWT issuer and secret",
+          "shape": "access-key",
+          "env": [
+            "WEB_EXT_API_SECRET",
+            "WEB_EXT_API_KEY"
+          ],
+          "prefixes": [],
+          "gitleaks": [],
+          "fieldEnv": {
+            "access_key_id": "WEB_EXT_API_KEY",
+            "secret_access_key": "WEB_EXT_API_SECRET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "chrome-web-store",
+      "name": "Chrome Web Store",
+      "aliases": [],
+      "console": "https://chrome.google.com/webstore/devconsole",
+      "docs": "https://developer.chrome.com/docs/webstore/using-api",
+      "credentials": [
+        {
+          "id": "oauth-client",
+          "label": "OAuth client",
+          "shape": "oauth-client",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "aliases": [],
+      "console": "https://steamcommunity.com/dev/apikey",
+      "docs": "https://partner.steamgames.com/doc/webapi_overview",
+      "credentials": [
+        {
+          "id": "web-api-key",
+          "label": "Web API key",
+          "shape": "token",
+          "env": [],
+          "prefixes": [],
+          "gitleaks": []
+        }
+      ]
+    },
+    {
+      "id": "homebrew-tap",
+      "name": "Homebrew",
+      "aliases": [
+        "brew"
+      ],
+      "docs": "https://docs.brew.sh",
+      "credentials": [
+        {
+          "id": "tap-token",
+          "label": "Tap token",
+          "shape": "token",
+          "env": [
+            "HOMEBREW_GITHUB_API_TOKEN"
+          ],
+          "prefixes": [],
+          "gitleaks": []
         }
       ]
     }

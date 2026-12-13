@@ -130,6 +130,14 @@ export function envPlan(version: NamingInput, custom?: readonly CustomKind[]): E
   }
 
   if (def && hasCapability(def, 'env')) {
+    // A provider's pair names both its fields, over the kind's own defaults.
+    const pair =
+      version.provider && version.providerCredential
+        ? providerCredential(version.provider, version.providerCredential)?.fieldEnv
+        : undefined;
+    for (const [key, name] of Object.entries(pair ?? {})) {
+      if (name && fieldKeys?.has(key) && !chosen.has(key)) chosen.set(key, name);
+    }
     for (const [key, name] of Object.entries(def.customId ? def.defaultEnv : {})) {
       if (isValidEnvName(name) && !chosen.has(key)) chosen.set(key, name);
     }

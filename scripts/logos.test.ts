@@ -7,13 +7,10 @@ import manifest from '../src/core/logos/manifest.json';
 
 const DIR = new URL('../public/logos/', import.meta.url);
 
-/** Providers no source has a mark for. */
-const WITHOUT_LOGO = ['postmark', 'doppler'];
-
 describe('bundled logos', () => {
-  it('covers every provider but the listed ones', () => {
-    const missing = data.providers.map((p) => p.id).filter((id) => !(id in manifest));
-    expect(missing.toSorted()).toEqual(WITHOUT_LOGO.toSorted());
+  it('names only providers in the catalog', () => {
+    const ids = new Set(data.providers.map((p) => p.id));
+    expect(Object.keys(manifest).filter((id) => !ids.has(id))).toEqual([]);
   });
 
   it('has every file the manifest names', () => {

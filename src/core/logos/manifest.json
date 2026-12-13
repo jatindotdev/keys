@@ -258,5 +258,605 @@
     "dark": true,
     "domains": ["mapbox.com"],
     "source": "iconify:mapbox-icon"
+  },
+  "auth-js": {
+    "dark": false,
+    "domains": ["authjs.dev"],
+    "source": "svgl:/authjs.svg"
+  },
+  "better-auth": {
+    "dark": true,
+    "domains": ["better-auth.com"],
+    "source": "svgl:better-auth_light.svg"
+  },
+  "workos": {
+    "dark": true,
+    "domains": ["workos.com"],
+    "source": "svgl:workos.svg"
+  },
+  "okta": {
+    "dark": false,
+    "domains": ["okta.com"],
+    "source": "iconify:okta-icon",
+    "plate": true
+  },
+  "meta-platforms": {
+    "dark": false,
+    "domains": ["facebook.com", "meta.com", "instagram.com"],
+    "source": "svgl:/facebook-icon.svg"
+  },
+  "linkedin": {
+    "dark": false,
+    "domains": ["linkedin.com"],
+    "source": "svgl:/linkedin.svg"
+  },
+  "twitch": {
+    "dark": false,
+    "domains": ["twitch.tv"],
+    "source": "svgl:/twitch.svg"
+  },
+  "dropbox": {
+    "dark": false,
+    "domains": ["dropbox.com"],
+    "source": "svgl:/dropbox.svg"
+  },
+  "asana": {
+    "dark": false,
+    "domains": ["asana.com"],
+    "source": "svgl:/asana-logo.svg"
+  },
+  "bitbucket": {
+    "dark": false,
+    "domains": ["bitbucket.org"],
+    "source": "iconify:bitbucket"
+  },
+  "spotify": {
+    "dark": false,
+    "domains": ["spotify.com"],
+    "source": "svgl:/spotify.svg"
+  },
+  "reddit": {
+    "dark": false,
+    "domains": ["reddit.com"],
+    "source": "svgl:/reddit.svg"
+  },
+  "zoom": {
+    "dark": false,
+    "domains": ["zoom.us", "zoom.com"],
+    "source": "svgl:/zoom.svg"
+  },
+  "figma": {
+    "dark": false,
+    "domains": ["figma.com"],
+    "source": "svgl:/figma.svg"
+  },
+  "hubspot": {
+    "dark": false,
+    "domains": ["hubspot.com"],
+    "source": "si:hubspot:FF7A59"
+  },
+  "salesforce": {
+    "dark": false,
+    "domains": ["salesforce.com"],
+    "source": "svgl:/salesforce.svg"
+  },
+  "zoho": {
+    "dark": false,
+    "domains": ["zoho.com", "zoho.in"],
+    "source": "si:zoho:E42527"
+  },
+  "intercom": {
+    "dark": false,
+    "domains": ["intercom.com"],
+    "source": "iconify:intercom-icon",
+    "plate": true
+  },
+  "zendesk": {
+    "dark": false,
+    "domains": ["zendesk.com"],
+    "source": "iconify:zendesk-icon",
+    "plate": true
+  },
+  "airtable": {
+    "dark": false,
+    "domains": ["airtable.com"],
+    "source": "iconify:airtable"
+  },
+  "hetzner": {
+    "dark": true,
+    "domains": ["hetzner.com", "hetzner.cloud"],
+    "source": "si:hetzner:D50C2D"
+  },
+  "linode": {
+    "dark": false,
+    "domains": ["linode.com"],
+    "source": "iconify:linode"
+  },
+  "vultr": {
+    "dark": false,
+    "domains": ["vultr.com"],
+    "source": "iconify:vultr-icon"
+  },
+  "scaleway": {
+    "dark": true,
+    "domains": ["scaleway.com"],
+    "source": "si:scaleway:4F0599"
+  },
+  "backblaze": {
+    "dark": true,
+    "domains": ["backblaze.com", "backblazeb2.com"],
+    "source": "si:backblaze:E21E29"
+  },
+  "tailscale": {
+    "dark": false,
+    "domains": ["tailscale.com"],
+    "source": "iconify:tailscale",
+    "plate": true
+  },
+  "ngrok": {
+    "dark": true,
+    "domains": ["ngrok.com"],
+    "source": "svgl:ngrok-light.svg"
+  },
+  "fastly": {
+    "dark": false,
+    "domains": ["fastly.com"],
+    "source": "si:fastly:FF282D"
+  },
+  "bunny": {
+    "dark": false,
+    "domains": ["bunny.net"],
+    "source": "iconify:bunny-net-icon"
+  },
+  "koyeb": {
+    "dark": true,
+    "domains": ["koyeb.com"],
+    "source": "si:koyeb:121212"
+  },
+  "razorpay": {
+    "dark": true,
+    "domains": ["razorpay.com"],
+    "source": "si:razorpay:0C2451"
+  },
+  "phonepe": {
+    "dark": true,
+    "domains": ["phonepe.com"],
+    "source": "si:phonepe:5F259F"
+  },
+  "paytm": {
+    "dark": true,
+    "domains": ["paytm.com"],
+    "source": "si:paytm:20336B"
+  },
+  "paypal": {
+    "dark": false,
+    "domains": ["paypal.com"],
+    "source": "svgl:/paypal.svg"
+  },
+  "paddle": {
+    "dark": false,
+    "domains": ["paddle.com"],
+    "source": "si:paddle:FDDD35"
+  },
+  "lemon-squeezy": {
+    "dark": false,
+    "domains": ["lemonsqueezy.com"],
+    "source": "svgl:/lemonsqueezy.svg"
+  },
+  "polar": {
+    "dark": true,
+    "domains": ["polar.sh"],
+    "source": "svgl:polar-sh_light.svg"
+  },
+  "revenuecat": {
+    "dark": false,
+    "domains": ["revenuecat.com"],
+    "source": "si:revenuecat:F2545B"
+  },
+  "dodo-payments": {
+    "dark": false,
+    "domains": ["dodopayments.com"],
+    "source": "svgl:/dodo-payments.svg"
+  },
+  "square": {
+    "dark": false,
+    "domains": ["squareup.com", "square.com"],
+    "source": "iconify:square",
+    "plate": true
+  },
+  "coinbase": {
+    "dark": false,
+    "domains": ["coinbase.com"],
+    "source": "svgl:/coinbase.svg"
+  },
+  "zerodha": {
+    "dark": false,
+    "domains": ["zerodha.com", "kite.trade"],
+    "source": "si:zerodha:387ED1"
+  },
+  "openrouter": {
+    "dark": true,
+    "domains": ["openrouter.ai"],
+    "source": "svgl:openrouter_light.svg"
+  },
+  "deepseek": {
+    "dark": false,
+    "domains": ["deepseek.com"],
+    "source": "svgl:/deepseek.svg"
+  },
+  "xai": {
+    "dark": true,
+    "domains": ["x.ai"],
+    "source": "svgl:xai_light.svg"
+  },
+  "perplexity": {
+    "dark": false,
+    "domains": ["perplexity.ai"],
+    "source": "iconify:perplexity-icon"
+  },
+  "cohere": {
+    "dark": false,
+    "domains": ["cohere.com"],
+    "source": "svgl:/cohere.svg"
+  },
+  "together": {
+    "dark": false,
+    "domains": ["together.ai", "together.xyz"],
+    "source": "svgl:togetherai_light.svg",
+    "plate": true
+  },
+  "cerebras": {
+    "dark": true,
+    "domains": ["cerebras.ai"],
+    "source": "svgl:cerebras-dark.svg"
+  },
+  "nvidia": {
+    "dark": true,
+    "domains": ["nvidia.com"],
+    "source": "svgl:nvidia-icon-light.svg"
+  },
+  "elevenlabs": {
+    "dark": false,
+    "domains": ["elevenlabs.io"],
+    "source": "iconify:elevenlabs-icon",
+    "plate": true
+  },
+  "deepgram": {
+    "dark": false,
+    "domains": ["deepgram.com"],
+    "source": "iconify:deepgram-icon"
+  },
+  "fal": {
+    "dark": false,
+    "domains": ["fal.ai"],
+    "source": "iconify:fal-icon",
+    "plate": true
+  },
+  "tavily": {
+    "dark": false,
+    "domains": ["tavily.com"],
+    "source": "iconify:tavily",
+    "plate": true
+  },
+  "exa": {
+    "dark": false,
+    "domains": ["exa.ai"],
+    "source": "iconify:exa-icon"
+  },
+  "firecrawl": {
+    "dark": true,
+    "domains": ["firecrawl.dev"],
+    "source": "svgl:firecrawl.svg"
+  },
+  "pinecone": {
+    "dark": false,
+    "domains": ["pinecone.io"],
+    "source": "iconify:pinecone-icon",
+    "plate": true
+  },
+  "qdrant": {
+    "dark": true,
+    "domains": ["qdrant.tech", "qdrant.io"],
+    "source": "svgl:qdrant-icon-light.svg"
+  },
+  "weaviate": {
+    "dark": false,
+    "domains": ["weaviate.io"],
+    "source": "iconify:weaviate-icon"
+  },
+  "langfuse": {
+    "dark": false,
+    "domains": ["langfuse.com"],
+    "source": "iconify:langfuse-icon"
+  },
+  "stability": {
+    "dark": false,
+    "domains": ["stability.ai"],
+    "source": "svgl:/stability-ai.svg"
+  },
+  "runway": {
+    "dark": false,
+    "domains": ["runwayml.com"],
+    "source": "svgl:/runway.svg"
+  },
+  "databricks": {
+    "dark": false,
+    "domains": ["databricks.com", "azuredatabricks.net"],
+    "source": "iconify:databricks-icon"
+  },
+  "clickhouse": {
+    "dark": false,
+    "domains": ["clickhouse.com", "clickhouse.cloud"],
+    "source": "iconify:clickhouse-icon",
+    "plate": true
+  },
+  "convex": {
+    "dark": false,
+    "domains": ["convex.dev"],
+    "source": "svgl:/convex.svg"
+  },
+  "redis": {
+    "dark": false,
+    "domains": ["redis.io", "redislabs.com"],
+    "source": "svgl:/redis.svg"
+  },
+  "cockroachdb": {
+    "dark": true,
+    "domains": ["cockroachlabs.com", "cockroachlabs.cloud"],
+    "source": "svgl:cockroachlabs-light.svg"
+  },
+  "appwrite": {
+    "dark": false,
+    "domains": ["appwrite.io"],
+    "source": "svgl:/appwrite.svg"
+  },
+  "firebase": {
+    "dark": false,
+    "domains": ["firebase.google.com"],
+    "source": "svgl:/firebase.svg"
+  },
+  "cloudinary": {
+    "dark": false,
+    "domains": ["cloudinary.com"],
+    "source": "svgl:/cloudinary.svg"
+  },
+  "contentful": {
+    "dark": false,
+    "domains": ["contentful.com"],
+    "source": "iconify:contentful"
+  },
+  "sanity": {
+    "dark": true,
+    "domains": ["sanity.io"],
+    "source": "svgl:sanity-light.svg"
+  },
+  "brevo": {
+    "dark": false,
+    "domains": ["brevo.com", "sendinblue.com"],
+    "source": "si:brevo:0B996E"
+  },
+  "mailchimp": {
+    "dark": false,
+    "domains": ["mailchimp.com", "mandrillapp.com"],
+    "source": "iconify:mailchimp-icon",
+    "plate": true
+  },
+  "mailjet": {
+    "dark": false,
+    "domains": ["mailjet.com"],
+    "source": "iconify:mailjet-icon"
+  },
+  "loops": {
+    "dark": false,
+    "domains": ["loops.so"],
+    "source": "si:loops:FC5200"
+  },
+  "vonage": {
+    "dark": true,
+    "domains": ["vonage.com"],
+    "source": "si:vonage:000000"
+  },
+  "pusher": {
+    "dark": false,
+    "domains": ["pusher.com"],
+    "source": "iconify:pusher-icon",
+    "plate": true
+  },
+  "livekit": {
+    "dark": false,
+    "domains": ["livekit.io"],
+    "source": "iconify:livekit-icon",
+    "plate": true
+  },
+  "novu": {
+    "dark": true,
+    "domains": ["novu.co"],
+    "source": "si:novu:000000"
+  },
+  "onesignal": {
+    "dark": false,
+    "domains": ["onesignal.com"],
+    "source": "iconify:onesignal"
+  },
+  "new-relic": {
+    "dark": false,
+    "domains": ["newrelic.com"],
+    "source": "iconify:new-relic-icon"
+  },
+  "grafana": {
+    "dark": false,
+    "domains": ["grafana.com", "grafana.net"],
+    "source": "svgl:/grafana.svg"
+  },
+  "axiom": {
+    "dark": true,
+    "domains": ["axiom.co"],
+    "source": "svgl:axiom-light.svg"
+  },
+  "better-stack": {
+    "dark": true,
+    "domains": ["betterstack.com"],
+    "source": "si:betterstack:000000"
+  },
+  "dynatrace": {
+    "dark": false,
+    "domains": ["dynatrace.com"],
+    "source": "iconify:dynatrace-icon"
+  },
+  "sumologic": {
+    "dark": false,
+    "domains": ["sumologic.com"],
+    "source": "si:sumologic:000099",
+    "plate": true
+  },
+  "rollbar": {
+    "dark": false,
+    "domains": ["rollbar.com"],
+    "source": "iconify:rollbar-icon"
+  },
+  "bugsnag": {
+    "dark": false,
+    "domains": ["bugsnag.com", "smartbear.com"],
+    "source": "iconify:bugsnag-icon",
+    "plate": true
+  },
+  "mixpanel": {
+    "dark": false,
+    "domains": ["mixpanel.com"],
+    "source": "si:mixpanel:7856FF"
+  },
+  "amplitude": {
+    "dark": false,
+    "domains": ["amplitude.com"],
+    "source": "iconify:amplitude-icon",
+    "plate": true
+  },
+  "segment": {
+    "dark": false,
+    "domains": ["segment.com", "segment.io"],
+    "source": "iconify:segment-icon"
+  },
+  "launchdarkly": {
+    "dark": false,
+    "domains": ["launchdarkly.com"],
+    "source": "iconify:launchdarkly-icon",
+    "plate": true
+  },
+  "circleci": {
+    "dark": false,
+    "domains": ["circleci.com"],
+    "source": "iconify:circleci",
+    "plate": true
+  },
+  "travis-ci": {
+    "dark": false,
+    "domains": ["travis-ci.com"],
+    "source": "iconify:travis-ci"
+  },
+  "buildkite": {
+    "dark": false,
+    "domains": ["buildkite.com"],
+    "source": "iconify:buildkite-icon"
+  },
+  "codecov": {
+    "dark": false,
+    "domains": ["codecov.io"],
+    "source": "iconify:codecov-icon"
+  },
+  "sonar": {
+    "dark": false,
+    "domains": ["sonarcloud.io", "sonarsource.com"],
+    "source": "iconify:sonarcloud-icon"
+  },
+  "snyk": {
+    "dark": false,
+    "domains": ["snyk.io"],
+    "source": "iconify:snyk"
+  },
+  "chromatic": {
+    "dark": false,
+    "domains": ["chromatic.com"],
+    "source": "iconify:chromatic-icon"
+  },
+  "turborepo": {
+    "dark": true,
+    "domains": ["turborepo.com", "turbo.build"],
+    "source": "svgl:turborepo-icon-light.svg"
+  },
+  "postman": {
+    "dark": false,
+    "domains": ["postman.com", "getpostman.com"],
+    "source": "svgl:/postman.svg"
+  },
+  "inngest": {
+    "dark": true,
+    "domains": ["inngest.com"],
+    "source": "svgl:inngest-light.svg"
+  },
+  "readme": {
+    "dark": false,
+    "domains": ["readme.com"],
+    "source": "si:readme:018EF5"
+  },
+  "rubygems": {
+    "dark": false,
+    "domains": ["rubygems.org"],
+    "source": "iconify:rubygems"
+  },
+  "nuget": {
+    "dark": false,
+    "domains": ["nuget.org"],
+    "source": "svgl:/nuget.svg"
+  },
+  "jfrog": {
+    "dark": false,
+    "domains": ["jfrog.com", "jfrog.io"],
+    "source": "iconify:jfrog"
+  },
+  "open-vsx": {
+    "dark": true,
+    "domains": ["open-vsx.org"],
+    "source": "si:openvsx:8B1FD6"
+  },
+  "chrome-web-store": {
+    "dark": false,
+    "domains": ["chromewebstore.google.com"],
+    "source": "iconify:chrome-web-store"
+  },
+  "steam": {
+    "dark": false,
+    "domains": ["steampowered.com", "steamcommunity.com"],
+    "source": "svgl:/steam.svg"
+  },
+  "homebrew-tap": {
+    "dark": false,
+    "domains": ["brew.sh"],
+    "source": "svgl:/homebrew.svg"
+  },
+  "x-twitter": {
+    "dark": true,
+    "domains": ["x.com", "twitter.com"],
+    "source": "svgl:x.svg"
+  },
+  "hashicorp-vault": {
+    "dark": false,
+    "domains": ["vaultproject.io"],
+    "source": "iconify:vault-icon"
+  },
+  "crates-io": {
+    "dark": false,
+    "domains": ["crates.io"],
+    "source": "iconify:rust",
+    "plate": true
+  },
+  "vs-marketplace": {
+    "dark": false,
+    "domains": ["marketplace.visualstudio.com"],
+    "source": "iconify:visual-studio-code"
+  },
+  "firefox-addons": {
+    "dark": false,
+    "domains": ["addons.mozilla.org"],
+    "source": "iconify:firefox"
   }
 }

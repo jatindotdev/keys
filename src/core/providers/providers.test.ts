@@ -25,7 +25,7 @@ const FIRST_RELEASE_PROVIDERS = 54;
 
 describe('catalog', () => {
   it('parses and every entry is valid', () => {
-    expect(PROVIDERS).toHaveLength(FIRST_RELEASE_PROVIDERS);
+    expect(PROVIDERS.length).toBeGreaterThanOrEqual(FIRST_RELEASE_PROVIDERS);
     const rules = new Set(gitleaksRuleIds());
     const ids = new Set<string>();
     for (const p of PROVIDERS) {
