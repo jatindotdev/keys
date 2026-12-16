@@ -30,11 +30,11 @@ Its shape:
 
 ## Keep a copy of the file
 
-- Keys can hold it: a secure note named `Keys deploy config (deploy.local.json)`, with the file's contents as its text.
+- Keys can hold it: a secure note named `Keys Deploy Config`, with the file's contents as its text.
 - **Restore it** on a new machine, from the repo's folder:
 
 ```sh
-keys get "Keys deploy config (deploy.local.json)" text --out deploy.local.json
+keys get "Keys Deploy Config" text --out deploy.local.json
 ```
 
 - Or rebuild it from the shape above.
