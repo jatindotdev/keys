@@ -34,7 +34,7 @@
     "@tanstack/react-virtual": "3.14.32",
     "age-encryption": "0.3.1",
     "asn1js": "4.1.0",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "idb-keyval": "6.3.0",
     "jose": "6.2.19",
     "motion": "14.14.0",
