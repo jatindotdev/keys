@@ -877,25 +877,27 @@ const HOUR = 60 * 60_000;
 const IST_10AM = { time: Date.parse('2026-12-07T10:00:00+05:30'), zone: 'Asia/Kolkata' };
 
 describe('day mode', () => {
-  it('stays unlocked until noon, however long it’s idle', async () => {
+  it('stays unlocked until midnight, however long it’s idle', async () => {
     const w = await loggedIn(undefined, { ...IST_10AM });
-    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 pm IST\. Vault version/);
-    w.clock.time = IST_10AM.time + HOUR + 59 * 60_000;
+    expect((await run(w, 'status')).err).toMatch(
+      /^Unlocked until 12:00 am IST \(Tue 8 Dec\)\. Vault version/,
+    );
+    w.clock.time = IST_10AM.time + 13 * HOUR + 59 * 60_000;
     await ticks();
     expect((await run(w, 'get', 'Stripe', 'value')).out).toBe(`${STRIPE}\n`);
     expect(w.enclave.prompts).toBe(1);
-    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 pm IST\. /);
-    w.clock.time = IST_10AM.time + 2 * HOUR;
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 am IST \(Tue 8 Dec\)\. /);
+    w.clock.time = IST_10AM.time + 14 * HOUR;
     await ticks();
     expect((await run(w, 'status')).err).toContain('Locked.');
   });
 
-  it('an unlock at 11:30 lasts until noon the day after', async () => {
+  it('an unlock at 11:30 pm lasts until midnight the day after', async () => {
     const w = await loggedIn(undefined, {
-      time: Date.parse('2026-12-07T11:30:00+05:30'),
+      time: Date.parse('2026-12-07T23:30:00+05:30'),
       zone: 'Asia/Kolkata',
     });
-    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 pm IST \(Tue 8 Dec\)\./);
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 am IST \(Wed 9 Dec\)\./);
   });
 
   it('after sleeping past the day end, locks before serving a request', async () => {
@@ -906,18 +908,18 @@ describe('day mode', () => {
     expect(got.out).toBe(`${STRIPE}\n`);
     // Served by a new agent after a new unlock, not the one that slept.
     expect(w.enclave.prompts).toBe(2);
-    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 pm IST \(Wed 9 Dec\)\./);
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 am IST \(Wed 9 Dec\)\./);
   });
 
   it('a time zone change counts from the new local time', async () => {
     const w = await loggedIn(undefined, { ...IST_10AM });
     w.clock.zone = 'Europe/London';
-    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 pm GMT\./);
-    // Past noon in India, but not yet in London.
-    w.clock.time = Date.parse('2026-12-07T11:59:00Z');
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 am GMT \(Tue 8 Dec\)\./);
+    // Past midnight in India, but not yet in London.
+    w.clock.time = Date.parse('2026-12-07T23:59:00Z');
     await ticks();
-    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 pm GMT\./);
-    w.clock.time = Date.parse('2026-12-07T12:00:00Z');
+    expect((await run(w, 'status')).err).toMatch(/^Unlocked until 12:00 am GMT \(Tue 8 Dec\)\./);
+    w.clock.time = Date.parse('2026-12-08T00:00:00Z');
     await ticks();
     expect((await run(w, 'status')).err).toContain('Locked.');
   });
@@ -969,7 +971,7 @@ describe('manual mode', () => {
     const w = await loggedIn();
     const set = await run(w, 'config', 'lock', 'manual');
     const text =
-      'Lock: manual. Stays unlocked until you run keys lock, update Keys or restart this Mac.\nDay ends at 12:00 pm (used in day mode).\n';
+      'Lock: manual. Stays unlocked until you run keys lock, update Keys or restart this Mac.\nDay ends at 12:00 am (used in day mode).\n';
     expect(set.out).toBe(text);
     expect(set.err).toBe('Locked so the new setting applies.\n');
     expect((await run(w, 'config')).out).toBe(text);
@@ -1064,7 +1066,7 @@ describe('keys config', () => {
   it('shows the defaults', async () => {
     const w = await loggedIn();
     expect((await run(w, 'config')).out).toBe(
-      'Lock: day. Stays unlocked until the day ends at 12:00 pm.\n',
+      'Lock: day. Stays unlocked until the day ends at 12:00 am.\n',
     );
   });
 
@@ -1074,7 +1076,7 @@ describe('keys config', () => {
     expect(idle.code).toBe(EXIT.ok);
     expect(idle.err).toBe('Locked so the new setting applies.\n');
     expect(idle.out).toBe(
-      'Lock: idle. Locks after 10 minutes without use.\nDay ends at 12:00 pm (used in day mode).\n',
+      'Lock: idle. Locks after 10 minutes without use.\nDay ends at 12:00 am (used in day mode).\n',
     );
     expect((await run(w, 'status')).err).toContain('Locked.');
     await run(w, 'tags');
@@ -1095,7 +1097,7 @@ describe('keys config', () => {
     for (const time of ['24:00', '4am', '']) {
       const bad = await run(w, 'config', 'day-end', time);
       expect(bad.code).toBe(EXIT.usage);
-      expect(bad.err).toContain('Example: keys config day-end 12:00');
+      expect(bad.err).toContain('Example: keys config day-end 00:00');
     }
     expect((await run(w, 'config', 'day-end')).code).toBe(EXIT.usage);
     expect((await run(w, 'config', 'colour', 'blue')).code).toBe(EXIT.usage);

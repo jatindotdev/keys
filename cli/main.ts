@@ -176,8 +176,8 @@ const USAGE = `Usage: keys <command>
                          manual: unlocked until keys lock, keys update
                          or a restart.
                          idle: locks after 10 minutes without use
-  config day-end HH:MM   When the day ends, 24-hour (default 12:00,
-                         noon)
+  config day-end HH:MM   When the day ends, 24-hour (default 00:00,
+                         midnight)
   login --url <url>      Set up this Mac for the Keys at <url> (--label)
   logout                 Remove this Mac's key and files. Asks first;
                          --yes confirms without asking (for scripts).

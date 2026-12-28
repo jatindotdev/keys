@@ -13,6 +13,9 @@ const IST = 'Asia/Kolkata';
 const LONDON = 'Europe/London';
 const NEW_YORK = 'America/New_York';
 
+/** When an unlock ends with the default day end, in India. */
+const lockAfter = (unlocked: string) => dayEndAfter(Date.parse(unlocked), DEFAULT_LOCK.dayEnd, IST);
+
 describe('day end', () => {
   it('locks at the next 04:00 after an unlock at 10:00', () => {
     const unlocked = Date.parse('2026-12-07T10:00:00+05:30');
@@ -28,12 +31,16 @@ describe('day end', () => {
     expect(dayEndAfter(at300, '04:00', IST)).toBe(Date.parse('2026-12-07T04:00:00+05:30'));
   });
 
-  it('is noon by default', () => {
-    expect(DEFAULT_LOCK).toEqual({ mode: 'day', dayEnd: '12:00' });
-    const unlocked = Date.parse('2026-12-07T14:00:00+05:30');
-    expect(dayEndAfter(unlocked, DEFAULT_LOCK.dayEnd, IST)).toBe(
-      Date.parse('2026-12-08T12:00:00+05:30'),
-    );
+  it('is midnight by default, at least an hour after the unlock', () => {
+    expect(DEFAULT_LOCK).toEqual({ mode: 'day', dayEnd: '00:00' });
+    const midnight = Date.parse('2026-12-08T00:00:00+05:30');
+    const nextMidnight = Date.parse('2026-12-09T00:00:00+05:30');
+    expect(lockAfter('2026-12-07T14:00:00+05:30')).toBe(midnight);
+    expect(lockAfter('2026-12-07T23:00:00+05:30')).toBe(midnight);
+    expect(lockAfter('2026-12-07T23:30:00+05:30')).toBe(nextMidnight);
+    expect(lockAfter('2026-12-08T00:00:00+05:30')).toBe(nextMidnight);
+    // Across the end of a year.
+    expect(lockAfter('2026-12-31T23:30:00+05:30')).toBe(Date.parse('2027-01-02T00:00:00+05:30'));
   });
 
   it('takes a custom day end', () => {
@@ -68,7 +75,7 @@ describe('day end input', () => {
   });
 
   it('shows a 12-hour clock', () => {
-    expect(dayEndLabel(DEFAULT_LOCK.dayEnd)).toBe('12:00 pm');
+    expect(dayEndLabel(DEFAULT_LOCK.dayEnd)).toBe('12:00 am');
     expect(dayEndLabel('04:00')).toBe('4:00 am');
     expect(dayEndLabel('23:30')).toBe('11:30 pm');
   });

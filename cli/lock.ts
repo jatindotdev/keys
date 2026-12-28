@@ -15,7 +15,7 @@ export interface LockSettings {
 }
 
 export const LOCK_MODES: readonly LockMode[] = ['day', 'manual', 'idle'];
-export const DEFAULT_LOCK: LockSettings = { mode: 'day', dayEnd: '12:00' };
+export const DEFAULT_LOCK: LockSettings = { mode: 'day', dayEnd: '00:00' };
 
 /** An unlock always lasts at least this long: a day end closer than this counts from the next one. */
 export const MIN_UNLOCK_MS = 60 * 60_000;
