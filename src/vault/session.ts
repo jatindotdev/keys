@@ -130,7 +130,7 @@ export interface SessionOptions {
   recoveryLogN?: number;
   /**
    * Whether the session locks itself after `autoLockMinutes` without input
-   * (default true). The CLI agent in day mode passes false and keeps its own deadline.
+   * (default true). The CLI agent passes false in day and manual mode, and decides itself when to lock.
    */
   idleLock?: boolean;
 }

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { dayEndAfter, dayEndLabel, lockTimeLabel, parseDayEnd } from './lock';
+import {
+  DEFAULT_LOCK,
+  dayEndAfter,
+  dayEndLabel,
+  isLockMode,
+  lockTimeLabel,
+  parseDayEnd,
+} from './lock';
 
 const IST = 'Asia/Kolkata';
 const LONDON = 'Europe/London';
@@ -19,6 +26,14 @@ describe('day end', () => {
     expect(dayEndAfter(at355, '04:00', IST)).toBe(Date.parse('2026-12-08T04:00:00+05:30'));
     const at300 = Date.parse('2026-12-07T03:00:00+05:30');
     expect(dayEndAfter(at300, '04:00', IST)).toBe(Date.parse('2026-12-07T04:00:00+05:30'));
+  });
+
+  it('is noon by default', () => {
+    expect(DEFAULT_LOCK).toEqual({ mode: 'day', dayEnd: '12:00' });
+    const unlocked = Date.parse('2026-12-07T14:00:00+05:30');
+    expect(dayEndAfter(unlocked, DEFAULT_LOCK.dayEnd, IST)).toBe(
+      Date.parse('2026-12-08T12:00:00+05:30'),
+    );
   });
 
   it('takes a custom day end', () => {
@@ -53,9 +68,15 @@ describe('day end input', () => {
   });
 
   it('shows a 12-hour clock', () => {
+    expect(dayEndLabel(DEFAULT_LOCK.dayEnd)).toBe('12:00 pm');
     expect(dayEndLabel('04:00')).toBe('4:00 am');
     expect(dayEndLabel('23:30')).toBe('11:30 pm');
   });
+});
+
+it('knows the lock modes', () => {
+  for (const mode of ['day', 'manual', 'idle']) expect(isLockMode(mode)).toBe(true);
+  for (const mode of ['never', '', undefined]) expect(isLockMode(mode)).toBe(false);
 });
 
 describe('lock time label', () => {

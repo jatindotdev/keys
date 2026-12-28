@@ -100,12 +100,14 @@ It never sees a credential's name, value, notes or a file's contents.
 ## The CLI
 
 - **Unlocking:** one Touch ID prompt opens this Mac's slot (`cli/client.ts`). A background agent then holds the vault key in memory and answers on a socket (`cli/agent.ts`).
-  - How long it stays unlocked is set per Mac with `keys config` (`cli/lock.ts`). It always locks on `keys lock` and after `keys update`.
-  - **Day mode (the default):** unlocked until the day ends, 4:00 am unless set with `keys config day-end`. An unlock less than an hour before then lasts until the next one.
+  - How long it stays unlocked is set per Mac with `keys config` (`cli/lock.ts`). It always locks on `keys lock`, after `keys update`, when a lock setting changes, and on a restart.
+  - **Removing this Mac's slot** in Settings locks a running agent too, within about an hour (`cli/slot-check.ts`). It locks only when the server says the slot is gone. Offline, or when the server or Access gives any other error, it stays unlocked and asks again every 5 minutes. So a stolen Mac kept offline doesn't lock this way.
+  - **Day mode (the default):** unlocked until the day ends, 12:00 pm (noon) unless set with `keys config day-end`. An unlock less than an hour before then lasts until the next one.
     - The vault key stays in memory until then, even when the CLI is idle. Any process running as you can use it until the day ends.
     - It goes by the wall clock in the current time zone. A Mac that sleeps past the day end locks on wake, before it answers anything.
     - It ignores the vault's auto-lock setting. The web app's auto-lock is unchanged.
     - It doesn't lock when the screen locks. Run `keys lock` when you step away, or switch to idle mode.
+  - **Manual mode** (`keys config lock manual`): no time locks it, not even sleep or the vault's auto-lock. The vault key can stay in memory for weeks, day and night, and any process running as you can use it. It's never written to disk.
   - **Idle mode** (`keys config lock idle`): locks 10 minutes after the last request, or on the vault's own auto-lock. Each request restarts the 10 minutes, with no maximum.
   - The socket is `0600` in a `0700` folder (`cli/files.ts`, `cli/paths.ts`). Any process running as you can use it while it's unlocked.
 - **Local files** (`~/Library/Application Support/Keys/`, all `0600`):

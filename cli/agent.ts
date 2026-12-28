@@ -25,6 +25,7 @@ import {
 } from './protocol';
 import { refreshed } from './refreshed';
 import type { NodeHost } from './session';
+import type { SlotState } from './slot-check';
 import {
   addCredential,
   applyEdit,
@@ -54,13 +55,19 @@ import {
  * it locks depends on the lock mode (`LockSettings`):
  * - `day`: when the day ends (`dayEndAfter`, by the wall clock in the current
  *   zone). Idle time never locks it; its `Session` must be made with `idleLock: false`.
+ * - `manual`: never by time. Its `Session` also needs `idleLock: false`.
  * - `idle`: `AGENT_IDLE_MS` after the last request, or when the vault's own
  *   auto-lock fires.
- * Both also lock on `keys lock`. No part of the vault is written to disk.
+ * All of them also lock on `keys lock`, and when this Mac's slot was removed
+ * (`checkSlot`, every `SLOT_CHECK_MS`). No part of the vault is written to disk.
  */
 
 /** Idle mode: how long the agent stays unlocked after its last request. */
 export const AGENT_IDLE_MS = 10 * 60_000;
+/** How often the agent asks the server whether this Mac's slot still exists. */
+export const SLOT_CHECK_MS = 60 * 60_000;
+/** When it asks again after no usable answer (offline, or a Mac that just woke). */
+export const SLOT_RETRY_MS = 5 * 60_000;
 /** How often the agent checks whether it should lock. */
 const TICK_MS = 1000;
 /** How long stopping waits for a queued save or refresh to finish writing. */
@@ -82,6 +89,8 @@ export interface AgentOptions {
    * app reads the vault format it writes (`checkAppReadsOurFormat`).
    */
   beforeSave?: () => Promise<void>;
+  /** Whether this Mac's slot is still on the server; only `removed` locks. */
+  checkSlot: () => Promise<SlotState>;
   idleMs?: number;
   tickMs?: number;
   /** Called once, after the agent has stopped and the clipboard is cleared. */
@@ -165,7 +174,7 @@ async function drained(done: Promise<void>): Promise<void> {
 export async function startAgent(options: AgentOptions): Promise<Agent> {
   const { socketPath, session, host, clipboard } = options;
   const idleMs = options.idleMs ?? AGENT_IDLE_MS;
-  const dayMode = options.lock.mode === 'day';
+  const { mode } = options.lock;
   const unlockedAt = host.now();
   /** Idle mode's deadline; each request pushes it out. */
   let deadline = unlockedAt + idleMs;
@@ -186,10 +195,31 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
     }
   }
 
-  /** When the agent locks. Day mode works it out in the current zone on each call. */
-  const locksAt = () =>
-    dayMode ? dayEndAfter(unlockedAt, options.lock.dayEnd, host.timeZone()) : deadline;
-  const expired = () => host.now() >= locksAt();
+  /**
+   * When the agent locks; undefined in manual mode. Day mode works it out in the
+   * current zone on each call.
+   */
+  function locksAt(): number | undefined {
+    if (mode === 'manual') return undefined;
+    if (mode === 'day') return dayEndAfter(unlockedAt, options.lock.dayEnd, host.timeZone());
+    return deadline;
+  }
+  function expired(): boolean {
+    const at = locksAt();
+    return at !== undefined && host.now() >= at;
+  }
+
+  /** By the wall clock, so a Mac that slept through it checks right after it wakes. */
+  let nextSlotCheck = unlockedAt + SLOT_CHECK_MS;
+  let checkingSlot = false;
+  async function checkSlotWhenDue() {
+    if (checkingSlot || host.now() < nextSlotCheck) return;
+    checkingSlot = true;
+    const state = await options.checkSlot();
+    checkingSlot = false;
+    if (state === 'removed') await stop();
+    else nextSlotCheck = host.now() + (state === 'present' ? SLOT_CHECK_MS : SLOT_RETRY_MS);
+  }
 
   const status = (): AgentResult => {
     const snap = session.getSnapshot();
@@ -199,9 +229,9 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       status: {
         version: snap.version,
         savedAt: snap.vault?.savedAt,
-        locksInMs: Math.max(0, at - host.now()),
-        mode: options.lock.mode,
-        ...(dayMode ? { locksAt: at } : {}),
+        mode,
+        ...(at === undefined ? {} : { locksInMs: Math.max(0, at - host.now()) }),
+        ...(mode === 'day' ? { locksAt: at } : {}),
         ...(snap.sync.kind === 'error' ? { syncError: snap.sync.message } : {}),
       },
     };
@@ -570,6 +600,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
   });
   const ticker = setInterval(() => {
     if (expired()) void stop();
+    else void checkSlotWhenDue();
   }, options.tickMs ?? TICK_MS);
   ticker.unref();
 

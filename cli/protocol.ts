@@ -65,8 +65,8 @@ export type StampedRequest = AgentRequest & { build?: string };
 export interface AgentStatus {
   version?: number;
   savedAt?: string;
-  /** Milliseconds until the agent locks (in idle mode, unless used again). */
-  locksInMs: number;
+  /** Milliseconds until the agent locks (in idle mode, unless used again). Unset in manual mode. */
+  locksInMs?: number;
   mode?: LockMode;
   /** Day mode: when the agent locks, epoch milliseconds. */
   locksAt?: number;

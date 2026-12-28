@@ -3,9 +3,10 @@ import { readlinkSync } from 'node:fs';
 /**
  * When an unlocked CLI locks again, set per Mac in `config.json`.
  * - `day`: unlocked until the day ends (`dayEnd`, local time). Idle time never locks it.
+ * - `manual`: unlocked until `keys lock`. No time locks it.
  * - `idle`: locks 10 minutes after the last request, or on the vault's own auto-lock.
  */
-export type LockMode = 'day' | 'idle';
+export type LockMode = 'day' | 'manual' | 'idle';
 
 export interface LockSettings {
   mode: LockMode;
@@ -13,8 +14,8 @@ export interface LockSettings {
   dayEnd: string;
 }
 
-export const LOCK_MODES: readonly LockMode[] = ['day', 'idle'];
-export const DEFAULT_LOCK: LockSettings = { mode: 'day', dayEnd: '04:00' };
+export const LOCK_MODES: readonly LockMode[] = ['day', 'manual', 'idle'];
+export const DEFAULT_LOCK: LockSettings = { mode: 'day', dayEnd: '12:00' };
 
 /** An unlock always lasts at least this long: a day end closer than this counts from the next one. */
 export const MIN_UNLOCK_MS = 60 * 60_000;

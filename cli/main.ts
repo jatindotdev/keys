@@ -44,6 +44,8 @@ import {
   dayEndLabel,
   DEFAULT_LOCK,
   isLockMode,
+  LOCK_MODES,
+  type LockMode,
   type LockSettings,
   lockTimeLabel,
   parseDayEnd,
@@ -66,6 +68,7 @@ import {
   VIEW_OPTIONS,
 } from './more-commands';
 import { paths, removeOldCache } from './paths';
+import type { AgentStatus } from './protocol';
 import {
   bundleDir,
   checkForUpdate,
@@ -79,6 +82,7 @@ import {
 } from './release';
 import { remoteFetch, remoteStorage } from './remote';
 import { cliSession, NodeHost } from './session';
+import { checkSlot } from './slot-check';
 import { terminalPrompter } from './tty';
 import type { CredentialRef, Detail, Edit, EnvInfo, Summary, TagInfo } from './vault-ops';
 
@@ -168,9 +172,12 @@ const USAGE = `Usage: keys <command>
   lock                   Lock now
   status                 Locked or unlocked, and this Mac's setup
   config                 How long an unlock lasts on this Mac
-  config lock day|idle   day: unlocked until the day ends (the default).
+  config lock <mode>     day: unlocked until the day ends (the default).
+                         manual: unlocked until keys lock, keys update
+                         or a restart.
                          idle: locks after 10 minutes without use
-  config day-end HH:MM   When the day ends, 24-hour (default 04:00)
+  config day-end HH:MM   When the day ends, 24-hour (default 12:00,
+                         noon)
   login --url <url>      Set up this Mac for the Keys at <url> (--label)
   logout                 Remove this Mac's key and files. Asks first;
                          --yes confirms without asking (for scripts).
@@ -956,10 +963,7 @@ async function status(ctx: Context, args: string[]) {
     return EXIT.ok;
   }
   const s = response.result.status;
-  const until =
-    s.locksAt === undefined
-      ? `Unlocked. Locks in ${Math.max(1, Math.ceil(s.locksInMs / MINUTE_MS))} min.`
-      : `Unlocked until ${lockTimeLabel(s.locksAt, ctx.now(), ctx.timeZone())}.`;
+  const until = describeUnlock(ctx, s);
   const saved = s.savedAt ? `, saved ${s.savedAt.slice(0, 10)}` : '';
   ctx.say(`${until} Vault version ${s.version ?? '?'}${saved}. ${where}`);
   if (s.syncError) ctx.warn(s.syncError);
@@ -967,13 +971,36 @@ async function status(ctx: Context, args: string[]) {
 }
 
 const MINUTE_MS = 60_000;
-const CONFIG_USAGE = 'Use keys config lock day|idle, or keys config day-end 04:00.';
+const CONFIG_USAGE = `Use keys config lock ${LOCK_MODES.join('|')}, or keys config day-end ${DEFAULT_LOCK.dayEnd}.`;
+
+/** How long the running agent stays unlocked, for `keys status`. */
+function describeUnlock(ctx: Context, s: AgentStatus): string {
+  if (s.locksAt !== undefined) {
+    return `Unlocked until ${lockTimeLabel(s.locksAt, ctx.now(), ctx.timeZone())}.`;
+  }
+  if (s.locksInMs !== undefined) {
+    return `Unlocked. Locks in ${Math.max(1, Math.ceil(s.locksInMs / MINUTE_MS))} min.`;
+  }
+  return 'Unlocked until you run keys lock.';
+}
+
+/** What a lock mode does, as one sentence. */
+const MODE_TEXT: Record<LockMode, (dayEnd: string) => string> = {
+  day: (dayEnd) => `Stays unlocked until the day ends at ${dayEndLabel(dayEnd)}.`,
+  manual: () => 'Stays unlocked until you run keys lock, update Keys or restart this Mac.',
+  idle: () => 'Locks after 10 minutes without use.',
+};
+
+function describeMode({ mode, dayEnd }: LockSettings): string {
+  return MODE_TEXT[mode](dayEnd);
+}
 
 function describeLock(settings: LockSettings): string {
-  const dayEnd = dayEndLabel(settings.dayEnd);
-  return settings.mode === 'day'
-    ? `Lock: day. Stays unlocked until the day ends at ${dayEnd}.\n`
-    : `Lock: idle. Locks after 10 minutes without use.\nDay ends at ${dayEnd} (used in day mode).\n`;
+  const unused =
+    settings.mode === 'day'
+      ? ''
+      : `Day ends at ${dayEndLabel(settings.dayEnd)} (used in day mode).\n`;
+  return `Lock: ${settings.mode}. ${describeMode(settings)}\n${unused}`;
 }
 
 /** `keys config`: shows or changes this Mac's lock settings. A change locks a running agent. */
@@ -989,7 +1016,7 @@ async function configCommand(ctx: Context, args: string[]) {
   if (setting === 'lock') {
     if (!isLockMode(value)) {
       throw new CliError(
-        'keys config lock takes day or idle. Example: keys config lock day',
+        'keys config lock takes day, manual or idle. Example: keys config lock manual',
         EXIT.usage,
       );
     }
@@ -1008,7 +1035,11 @@ async function configCommand(ctx: Context, args: string[]) {
   }
   const current = lockSettings(config);
   if (next.mode !== current.mode || next.dayEnd !== current.dayEnd) {
-    await writeConfig(ctx.paths, { ...config, lock: next.mode, dayEnd: next.dayEnd });
+    // Only the setting that was given is saved, so the other keeps following its default.
+    await writeConfig(ctx.paths, {
+      ...config,
+      ...(setting === 'lock' ? { lock: next.mode } : { dayEnd: next.dayEnd }),
+    });
     if (await lockAgent(ctx.paths.socket)) ctx.say('Locked so the new setting applies.');
   }
   ctx.out(describeLock(next));
@@ -1042,9 +1073,8 @@ async function loginCommand(ctx: Context, args: string[]) {
   if (!URL.canParse(url)) throw new CliError(`${url} isn’t a URL.`, EXIT.usage);
   const label = str(values.label)?.trim() || defaultLabel();
   await login(ctx, url, label);
-  ctx.say(
-    `Set up. This Mac shows as ${label} in Settings. Keys stays unlocked until ${dayEndLabel(DEFAULT_LOCK.dayEnd)}.`,
-  );
+  const settings = lockSettings(await requireConfig(ctx.paths));
+  ctx.say(`Set up. This Mac shows as ${label} in Settings. ${describeMode(settings)}`);
 }
 
 /**
@@ -1284,6 +1314,7 @@ async function agentProcess(): Promise<void> {
       host,
       clipboard: macClipboard,
       lock: settings,
+      checkSlot: () => checkSlot(config, access),
       beforeSave: () => checkAppReadsOurFormat(remoteFetch(config.url, access)),
       onExit: () => process.exit(EXIT.ok),
     });

@@ -17,6 +17,7 @@ import type { Context } from '../main';
 import { paths } from '../paths';
 import { remoteFetch, remoteStorage } from '../remote';
 import { cliSession, NodeHost } from '../session';
+import { checkSlot } from '../slot-check';
 import { SoftwareEnclave } from './software-enclave';
 
 /**
@@ -94,6 +95,9 @@ let dbCount = 0;
 /** The real setup's folder, which no test may touch. */
 const REAL_HOME = paths({}).home;
 
+/** The Worker's object API. */
+const API_BASE = '/api/objects';
+
 /** A clock tests can set: unset fields follow the real clock and zone. */
 export interface TestClock {
   time?: number;
@@ -135,6 +139,8 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
   let down = false;
   /** Replaces the Worker's answer to `/api/version`, as an older or newer app would give. */
   let versionAnswer: (() => Response) | undefined;
+  /** Replaces the Worker's answers to the CLI's object requests. */
+  let objectAnswer: (() => Response | Promise<Response>) | undefined;
   const serve =
     (fromWeb: boolean): typeof fetch =>
     async (input, init) => {
@@ -144,6 +150,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (versionAnswer && url.pathname === VERSION_PATH) return versionAnswer();
+      if (objectAnswer && !fromWeb && url.pathname.startsWith(API_BASE)) return objectAnswer();
       const body = request.method === 'PUT' ? await request.arrayBuffer() : undefined;
       const headers = new Headers(request.headers);
       if (body) headers.set('content-length', String(body.byteLength));
@@ -177,6 +184,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     throw new Error('Tests must run with KEYS_HOME set to a temp folder.');
   }
   let launches = 0;
+  let slotChecks = 0;
   const enclave = new SoftwareEnclave();
   const clipboard = new MemoryClipboard();
   const agents: Agent[] = [];
@@ -211,6 +219,10 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
           host,
           clipboard,
           lock,
+          checkSlot: () => {
+            slotChecks += 1;
+            return checkSlot(config, access, fetcher);
+          },
           tickMs: tickMs ?? TEST_TICK_MS,
           beforeSave: () => checkAppReadsOurFormat(remoteFetch(config.url, access, fetcher)),
           idleMs,
@@ -263,6 +275,8 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     },
     /** How many times an agent was started. */
     launches: () => launches,
+    /** How many times agents asked whether the slot still exists. */
+    slotChecks: () => slotChecks,
     /** Makes stdin and stderr terminals, so `logout` may ask. */
     interactiveTerminal: (on: boolean) => {
       interactive = on;
@@ -281,6 +295,10 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     /** Answers `/api/version` with this instead of the Worker; undefined restores it. */
     answerVersion: (answer: (() => Response) | undefined) => {
       versionAnswer = answer;
+    },
+    /** Answers the CLI's object requests with this instead of the Worker; undefined restores it. */
+    answerObjects: (answer: (() => Response | Promise<Response>) | undefined) => {
+      objectAnswer = answer;
     },
     /** Resolves once every agent has stopped and finished its queued writes. */
     agentsStopped: async () => {
