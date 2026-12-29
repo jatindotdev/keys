@@ -145,6 +145,9 @@ done
 status=0
 wait "$curl_pid" || status=$?
 curl_pid=
+# Some macOS versions' curl (8.14.1 on 27.3) exits 0 after a failed download
+# when --retry is set, so the files count, not only its status.
+for f in SHA256SUMS $FILES; do [ -s "$tmp/$f" ] || status=1; done
 [ "$status" = 0 ] || fail "Can't download the release. Check your connection, then try again."
 
 line Checking
