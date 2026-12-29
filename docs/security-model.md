@@ -15,6 +15,8 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
   - the vault document, one JSON file per version (`vault/<n>.age`);
   - each attached file (`files/<id>.age`).
 - The identity itself is never stored in the clear. Each way to unlock is a "slot": a small age file holding the identity, encrypted another way (`shared/objects.ts`).
+- Why slots, and not the vault encrypted to each passkey: a passkey recipient needs the passkey for every write too. This way saving never asks for it.
+- Why the recovery key has its own file: age doesn't let a passphrase share a file with any other recipient.
 
 ### Unlock slots
 
@@ -96,6 +98,14 @@ It never sees a credential's name, value, notes or a file's contents.
 - **Lost every passkey:** unlock with the recovery key, then add a new passkey in **Settings**.
 - **Lost every passkey and the recovery key:** the vault can't be opened. Nobody can reset it, Cloudflare and the author included.
 - **Backups:** **Settings** › download an encrypted backup. It's a tar of the bucket's age files (`exportBackup` in `src/vault/session.ts`), so it opens with the recovery key and the `age` tool.
+- **Without Keys,** in a terminal:
+
+  ```sh
+  age -d -o id.txt keys/recovery.age     # asks for the recovery key, exactly as printed: capitals with dashes
+  age -d -i id.txt vault/<n>.age         # the highest n is the current vault
+  ```
+
+  `id.txt` opens everything, so delete it when you're done.
 
 ## The CLI
 
