@@ -11,6 +11,7 @@
     ".cloudflare/**",
     "pnpm-lock.yaml",
     "src/routeTree.gen.ts",
-    "src/core/data/*.json"
+    "src/core/data/*.json",
+    "src/styles/tokens.generated.css"
   ]
 }

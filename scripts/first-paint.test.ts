@@ -23,7 +23,7 @@ function ground(selector: string): string {
 describe('the first paint', () => {
   it('uses the palette ground in light and dark', () => {
     const light = ground(':root,');
-    const dark = ground("[data-theme='dark'] {");
+    const dark = ground('[data-theme="dark"] {');
     const colours = [...html.matchAll(/(?:background: |content=")(#[0-9a-f]{6})/gi)].map((m) =>
       (m[1] ?? '').toLowerCase(),
     );

@@ -81,7 +81,7 @@ const light = variables(block(":root,\n[data-theme='light'] {"));
 const dark = variables(block("[data-theme='dark'] {"));
 const looks = {
   light: { vars: light, ground: ground(':root,') },
-  dark: { vars: dark, ground: ground("[data-theme='dark'] {") },
+  dark: { vars: dark, ground: ground('[data-theme="dark"] {') },
   'light, Increase Contrast': {
     vars: new Map([
       ...light,
@@ -98,7 +98,7 @@ const looks = {
         ),
       ),
     ]),
-    ground: ground("[data-theme='dark'] {"),
+    ground: ground('[data-theme="dark"] {'),
   },
 };
 
