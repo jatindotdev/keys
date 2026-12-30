@@ -95,6 +95,14 @@ export function callerFromClaims(claims: JWTPayload): Caller | undefined {
 }
 
 /**
+ * The one algorithm Access signs with, and a claim every token must carry. `jwtVerify`
+ * checks the signature, issuer, audience and expiry, but an absent expiry passes unless
+ * it's required.
+ */
+const ACCESS_ALGORITHMS = ['RS256'];
+const REQUIRED_CLAIMS = ['exp'];
+
+/**
  * The caller of a request with a valid Access token for this application, or
  * undefined. `keys` replaces the team's published keys in tests.
  */
@@ -115,6 +123,8 @@ export async function accessCaller(
     const { payload } = await jwtVerify(token, keys ?? jwks(env.ACCESS_TEAM_DOMAIN), {
       issuer: `https://${env.ACCESS_TEAM_DOMAIN}`,
       audience: env.ACCESS_AUD,
+      algorithms: ACCESS_ALGORITHMS,
+      requiredClaims: REQUIRED_CLAIMS,
     });
     return callerFromClaims(payload);
   } catch {
