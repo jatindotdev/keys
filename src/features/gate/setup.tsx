@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/ui/button';
 import { FormField, TextInput } from '@/ui/field';
 import { useSession } from '@/vault/react';
+import { typedCharacters } from '@/vault/recovery';
 
 import { guessDeviceName } from './device-name';
 import { GateLayout } from './gate-layout';
@@ -133,9 +134,7 @@ function CheckRecovery({
 }) {
   const groups = groupsOf(recoveryKey);
   const [answers, setAnswers] = useState<string[]>(() => positions.map(() => ''));
-  const correct = positions.every(
-    (position, i) => answers[i]?.trim().toUpperCase() === groups[position],
-  );
+  const correct = positions.every((position, i) => answers[i] === groups[position]);
 
   return (
     <GateLayout>
@@ -151,7 +150,10 @@ function CheckRecovery({
             <TextInput
               value={answers[i]}
               onChange={(e) => {
-                const value = e.currentTarget.value;
+                const value = typedCharacters(e.currentTarget.value).slice(
+                  0,
+                  groups[position]?.length,
+                );
                 setAnswers((current) => current.map((a, j) => (j === i ? value : a)));
               }}
               onKeyDown={(e) => {
@@ -159,7 +161,6 @@ function CheckRecovery({
               }}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- the only task on this step
               autoFocus={i === 0}
-              maxLength={groups[position]?.length}
               className="value uppercase"
               autoComplete="off"
               autoCapitalize="characters"

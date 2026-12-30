@@ -1375,7 +1375,7 @@ describe('a replaced recovery key', () => {
     const { w, oldKey, newKey, login } = await halfDone();
     await w.web.finishRecoveryReplacement(newKey);
     expect((await login(oldKey)).code).toBe(EXIT.locked);
-    const { code, err } = await login(newKey);
+    const { code, err } = await login(newKey.replaceAll('-', '\u2013'));
     expect(code, err).toBe(EXIT.ok);
     const slots = await run(w, 'slots');
     expect(slots.out).toContain('recovery key');

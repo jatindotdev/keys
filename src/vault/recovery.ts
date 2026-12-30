@@ -7,7 +7,7 @@
  *
  * The `age` CLI uses a passphrase byte for byte, so the stored form is exactly
  * what's printed: capitals with dashes. The app normalises what's typed back
- * (case, spaces, missing dashes) to that form; someone using the CLI types it as
+ * (case, spaces, any kind of dash or none) to that form; someone using the CLI types it as
  * printed. CLI recovery is `age -d -o id.txt keys/recovery.age`, then
  * `age -d -i id.txt vault/<n>.age`.
  */
@@ -30,11 +30,23 @@ function group(chars: string): string {
 }
 
 /**
+ * What's ignored in a typed or pasted key: every kind of space and dash, since notes and
+ * documents turn a hyphen into a longer dash. The minus sign, the soft hyphen, the zero-width
+ * space and the word joiner aren't in Unicode's own dash and space groups.
+ */
+const SEPARATORS = /[\s\p{Pd}\u2212\u00AD\u200B\u2060]/gu;
+
+/** The characters of what someone typed: capitals, without spaces and dashes. */
+export function typedCharacters(typed: string): string {
+  return typed.toUpperCase().replaceAll(SEPARATORS, '');
+}
+
+/**
  * The printed form of what someone typed, or undefined when it can't be a
  * recovery key (wrong length or a letter outside the alphabet).
  */
 export function normalizeRecoveryKey(typed: string): string | undefined {
-  const chars = typed.toUpperCase().replaceAll(/[\s-]/g, '');
+  const chars = typedCharacters(typed);
   if (chars.length !== RECOVERY_KEY_CHARS) return undefined;
   for (const c of chars) if (!ALPHABET.includes(c)) return undefined;
   return group(chars);

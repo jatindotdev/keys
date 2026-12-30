@@ -32,6 +32,27 @@ describe('recovery key', () => {
     expect(normalizeRecoveryKey(`  ${key.replaceAll('-', '')}\n`)).toBe(key);
   });
 
+  it.each([
+    ['en dash', '\u2013'],
+    ['em dash', '\u2014'],
+    ['non-breaking hyphen', '\u2011'],
+    ['minus sign', '\u2212'],
+    ['full-width hyphen', '\uFF0D'],
+    ['soft hyphen', '\u00AD'],
+    ['non-breaking space', '\u00A0'],
+    ['thin space', '\u2009'],
+    ['zero-width space', '\u200B'],
+    ['spaced en dash', ' \u2013 '],
+  ])('ignores a pasted %s', (_name, separator) => {
+    const key = generateRecoveryKey();
+    expect(normalizeRecoveryKey(key.replaceAll('-', separator))).toBe(key);
+  });
+
+  it.each(['_', '.', ',', '/', '~', '+', '\u00B7', '\u2022'])('doesn’t ignore %s', (other) => {
+    const key = generateRecoveryKey();
+    expect(normalizeRecoveryKey(key.replaceAll('-', other))).toBeUndefined();
+  });
+
   it('rejects the wrong length or letters outside the alphabet', () => {
     expect(normalizeRecoveryKey('ABCD')).toBeUndefined();
     expect(normalizeRecoveryKey('O'.repeat(RECOVERY_KEY_CHARS))).toBeUndefined();

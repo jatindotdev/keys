@@ -8,7 +8,7 @@ import { Fragment, useState, type Ref } from 'react';
 
 import { IconButton } from '@/ui/button';
 import { Icon } from '@/ui/icon';
-import { normalizeRecoveryKey, RECOVERY_KEY_CHARS } from '@/vault/recovery';
+import { normalizeRecoveryKey, RECOVERY_KEY_CHARS, typedCharacters } from '@/vault/recovery';
 
 /** The printed key: seven groups of four. */
 const GROUP = 4;
@@ -30,7 +30,7 @@ function isKeyCharacter(char: string): boolean {
  * point at them.
  */
 export function normalizeTyped(typed: string): string {
-  return typed.toUpperCase().replaceAll(/[\s-]/g, '').slice(0, RECOVERY_KEY_CHARS);
+  return typedCharacters(typed).slice(0, RECOVERY_KEY_CHARS);
 }
 
 function firstBad(key: string): string | undefined {
