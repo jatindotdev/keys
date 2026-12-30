@@ -25,6 +25,7 @@ describe('questionText', () => {
   });
 
   it('tells an older copy from a changed one', () => {
+    expect(back('older').title).toBe('The server has an older vault');
     expect(back('older').text).toContain('This device has seen copy 4.');
     expect(back('changed').title).toBe('Your newest copy changed');
     expect(back('older').yes).toBe('Go on with copy 3');

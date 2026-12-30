@@ -14,7 +14,7 @@ export function questionText(question: Question): { title: string; text: string;
     const why = 'It can be a restored backup, or someone tampering.';
     return change === 'older'
       ? {
-          title: 'Your vault went back',
+          title: 'The server has an older vault',
           text: `The server has copy ${server.version}, from ${formatDateTime(server.savedAt)}. This device has seen copy ${seen}. ${why}`,
           yes: `Go on with copy ${server.version}`,
         }
@@ -60,6 +60,10 @@ export function OpenQuestion({
   onNo: () => void;
 }) {
   const { title, text, yes } = questionText(question);
+  // After possible tampering the easy button is the one that changes nothing.
+  const isNoFirst = question.kind === 'went-back';
+  const main = isNoFirst ? { label: 'Not now', onClick: onNo } : { label: yes, onClick: onYes };
+  const other = isNoFirst ? { label: yes, onClick: onYes } : { label: 'Not now', onClick: onNo };
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), []);
@@ -79,16 +83,16 @@ export function OpenQuestion({
         {text}
       </p>
       <div className="lock-slot flex w-full justify-center">
-        {yes ? (
+        {main.label ? (
           <Button
             variant="primary"
             size="hero"
             focusableWhenDisabled
             disabled={busy}
             className="data-disabled:opacity-(--keys-disabled-opacity)"
-            onClick={onYes}
+            onClick={main.onClick}
           >
-            {yes}
+            {main.label}
           </Button>
         ) : (
           <a
@@ -102,8 +106,14 @@ export function OpenQuestion({
         )}
       </div>
       <div className="lock-action lock-question-no">
-        <Button variant="ghost" className="text-secondary" disabled={busy} onClick={onNo}>
-          Not now
+        <Button
+          variant="ghost"
+          className="text-secondary"
+          focusableWhenDisabled
+          disabled={busy}
+          onClick={other.onClick}
+        >
+          {other.label}
         </Button>
       </div>
     </div>
