@@ -66,8 +66,8 @@ export function resetDevSkipWarning() {
 
 /**
  * Who a request comes from. A person signed in through Access, or a service
- * token (the Keys CLI uses the studio's shared one). Both get the same access;
- * the kind is there for logs.
+ * token (the Keys CLI uses the studio's shared one). Both read and create objects;
+ * only a person may delete one (`app.ts`).
  */
 export type Caller = { kind: 'person'; email: string } | { kind: 'service'; clientId: string };
 

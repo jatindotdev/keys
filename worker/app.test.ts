@@ -141,7 +141,7 @@ describe('storage API', () => {
     expect(objects.map((o) => o.key)).toEqual([vaultKey(1), vaultKey(2)]);
   });
 
-  it('lets a person and a service token do everything, deletes included', async () => {
+  it('lets a person and a service token read and create, and only a person delete', async () => {
     const callers: Record<string, string>[] = [{}, { 'cf-access-client-id': 'cli.access' }];
     for (const headers of callers) {
       const { bucket, store } = fakeBucket();
@@ -165,9 +165,27 @@ describe('storage API', () => {
         { method: 'DELETE', headers },
         bindings,
       );
-      expect(deleted.status).toBe(204);
-      expect(store.has(slotKey(ID))).toBe(false);
+      const service = 'cf-access-client-id' in headers;
+      expect(deleted.status).toBe(service ? 403 : 204);
+      expect(store.has(slotKey(ID))).toBe(service);
     }
+  });
+
+  it('refuses a service token every delete, whatever the name', async () => {
+    const { bucket, store } = fakeBucket();
+    const bindings = env(bucket);
+    const keys = [slotKey(ID), RECOVERY_KEY, vaultKey(1), fileKey(ID)];
+    for (const key of keys) store.set(key, new Uint8Array([1]));
+    for (const key of [...keys, 'keys/other.json']) {
+      const response = await app.request(
+        `/api/objects/${key}`,
+        { method: 'DELETE', headers: { 'cf-access-client-id': 'cli.access' } },
+        bindings,
+      );
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: 'person-only' });
+    }
+    expect([...store.keys()]).toEqual(keys);
   });
 
   it('refuses everything without Access, pages included', async () => {

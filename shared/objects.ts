@@ -13,8 +13,9 @@
  *   scrypt passphrase mode), so the `age` tool alone can open it.
  *
  * The Worker creates objects and never overwrites them. The one exception is
- * deleting an unlock slot, so a removed passkey or CLI stops working; the recovery slot
- * and everything else can't be deleted through the API.
+ * a signed-in person deleting an unlock slot, so a removed passkey or CLI stops
+ * working; a service token can't, and the recovery slot and everything else can't be
+ * deleted through the API.
  */
 
 export const VAULT_PREFIX = 'vault/';
@@ -87,6 +88,8 @@ export type ApiError =
   | 'exists'
   | 'not-found'
   | 'bad-key'
+  /** A service token asked for something only a signed-in person may do. */
+  | 'person-only'
   | 'no-previous'
   | 'too-large'
   | 'unauthorized';

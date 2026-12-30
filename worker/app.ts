@@ -28,13 +28,13 @@ function fail(error: ApiError) {
 /**
  * The storage API. It only ever sees ciphertext. It lists, reads and creates
  * objects, never overwrites one, and deletes only unlock slots
- * (`shared/objects.ts`).
+ * (`shared/objects.ts`), for a signed-in person.
  */
 export const app = new Hono<{ Bindings: Bindings; Variables: { caller: Caller } }>();
 
 /**
  * Every route needs a caller Access let in: a signed-in person or a service token
- * (the CLI). Both may do everything, deletes included.
+ * (the CLI). Both may read and create; only a person may delete.
  */
 app.use('*', async (c, next) => {
   const caller = await accessCaller(c.req.raw, c.env);
@@ -94,7 +94,9 @@ app.put('/api/objects/:key{.+}', async (c) => {
   return c.json({ key, size: written.size, uploaded: written.uploaded.toISOString() }, 201);
 });
 
+/** Removing an unlock slot is done in Settings, so a service token never needs it. */
 app.delete('/api/objects/:key{.+}', async (c) => {
+  if (c.var.caller.kind !== 'person') return c.json(fail('person-only'), 403);
   const key = c.req.param('key');
   if (!isDeletableKey(key)) return c.json(fail('bad-key'), 400);
   await c.env.VAULT.delete(key);
