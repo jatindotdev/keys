@@ -960,8 +960,28 @@
   }
 }
 
-/* Printing the recovery key during setup: only the words on the page, no controls. */
+/*
+ * Printing a recovery key, new or first: only the words on the page, no controls, and dark on
+ * white in every look. A dark look would print pale text, since browsers leave out grounds.
+ */
 @media print {
+  :root {
+    color-scheme: light !important;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: silver !important;
+    background: none !important;
+    color: black !important;
+  }
+
+  html {
+    background: white !important;
+  }
+
+  [data-sonner-toaster],
   button,
   nav,
   label,
