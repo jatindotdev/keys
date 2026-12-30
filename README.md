@@ -126,6 +126,8 @@ $ keys run --tag Lantern --env production -- npm start
 $ keys run Stripe -- stripe balance retrieve
 ```
 
+`run` and `env` skip names that change how programs run, such as `PATH` or `NODE_OPTIONS`, and say so. `--allow-env <NAME>` includes one.
+
 `keys import <folder>` reads files, folders and `.env` files the way the web's Import does. It shows the plan, names only, then asks.
 
 What it does:
@@ -160,7 +162,7 @@ The vault is encrypted either way, but Access keeps everyone else from even load
 
 ### What can Cloudflare see?
 
-Encrypted files in R2, their sizes and when they change, and the requests your Worker serves. Never a name, a value or a file's contents. Access logs your email and IP when you sign in. R2's file names show how many unlock slots, files and vault versions exist.
+Encrypted files in R2, their sizes and when they change, and the requests your Worker serves. Also the website hosts Keys fetches icons for: when a credential has a website and no bundled logo, your Worker asks that site for its icon. Never a credential's name, a value or a file's contents. Access logs your email and IP when you sign in. R2's file names show how many unlock slots, files and vault versions exist.
 
 You trust the code your Worker serves. Anyone who can change your Worker, your GitHub repo or your Cloudflare account could read your vault the next time you unlock.
 

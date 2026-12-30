@@ -42,10 +42,10 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 
 ### Your Worker and R2
 
-- Ciphertext only. The Worker lists, reads and creates age files. It never decrypts (`worker/app.ts`).
+- Ciphertext only, with one exception: the website hosts it fetches icons for (see "Website icons" under Safeguards). The Worker lists, reads and creates age files. It never decrypts (`worker/app.ts`).
 - Through the Worker, objects are created, never overwritten. R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
 - Vault versions follow each other: the Worker creates `vault/<n>.age` only when `vault/<n-1>.age` exists (version 1 needs none).
-- Only unlock slots can be deleted through the Worker (`isDeletableKey` in `shared/objects.ts`). The recovery slot, vault versions and files can't.
+- Only unlock slots can be deleted through the Worker (`isDeletableKey` in `shared/objects.ts`), and only by a person signed in through Access. A service token gets `403 person-only`. The recovery slot, vault versions and files can't be deleted by anyone.
 - These are Worker rules, not R2 rules. Cloudflare, or anyone with your R2 credentials or dashboard, can overwrite, delete or replay any object. See "What Keys doesn't protect against".
 
 ### Cloudflare
@@ -55,18 +55,19 @@ Cloudflare runs the Worker and stores the bucket, so it can see:
 - **Object names.** They show how many vault versions, files and unlock slots exist. Names never include a credential's name.
 - **Object sizes and times.** Roughly how big the vault and each file are, and when each was saved.
 - **Slot types.** A slot file's age header shows whether it's a passkey or a CLI slot (`src/vault/slots.ts`).
-- **Requests.** The Worker's logs (`observability` in `cloudflare.config.ts`) record each request's path, method and status.
+- **Website hosts, for icons.** For a credential with a website and no bundled logo, the Worker fetches the site's icon, so Cloudflare sees that host and caches the icon under it (see "Website icons" under Safeguards).
+- **Requests, as they pass through.** Keys keeps no log of them: the Worker's invocation logs and traces are off (`observability` in `cloudflare.config.ts`), and only its own errors and warnings are logged. Cloudflare's own zone analytics are outside the app's control.
 
-It never sees a credential's name, value, notes or a file's contents.
+Apart from those website hosts, it never sees a credential's name, value, notes or a file's contents.
 
 ### Cloudflare Access
 
-- Access decides who reaches the app at all. The Worker checks Access's signed token on every request, pages and app files included (`worker/access.ts`, `runWorkerFirst` in `cloudflare.config.ts`).
+- Access decides who reaches the app at all. The Worker checks Access's signed token on every request, pages and app files included (`worker/access.ts`, `runWorkerFirst` in `cloudflare.config.ts`): an RS256 signature from your team, this application, and an expiry that hasn't passed.
 - Access logs each sign-in: your email, IP address and the time.
-- A service token (the CLI's) gets the same access as you.
+- A service token (the CLI's) can read and create objects, as you can. It can't delete any.
 - Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
   - add a junk next vault version, which breaks loading on devices without a newer copy and stops saving until it's removed in R2 by hand (they can no longer jump to the last version number, so it's one version at a time);
-  - delete unlock slots, which locks those devices out (the recovery key still works);
+  - delete unlock slots, if they signed in as a person, which locks those devices out (the recovery key still works). A service token can't;
   - upload files until storage costs money (no quota).
 
 ## The trust line
@@ -121,17 +122,22 @@ It never sees a credential's name, value, notes or a file's contents.
   - **Idle mode** (`keys config lock idle`): locks 10 minutes after the last request, or on the vault's own auto-lock. Each request restarts the 10 minutes, with no maximum.
   - The socket is `0600` in a `0700` folder (`cli/files.ts`, `cli/paths.ts`). Any process running as you can use it while it's unlocked.
 - **Local files** (`~/Library/Application Support/Keys/`, all `0600`):
-  - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can delete slots, add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.
+  - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.
+    - The CLI marks the file so Time Machine, and backup tools that honour the same attribute, skip it (`cli/backup-exclusion.ts`). Other tools may still copy it, and backups made before the mark keep their copy.
   - `enclave.key` is the Secure Enclave key's handle, useless on any other Mac.
   - No copy of the vault is kept here. The CLI reads it from the server every time.
 - **Values:** `show`, `ls`, `search` and `tags` never print a value or notes. Only `get` with an explicit field, `env` and `run` do (`cli/vault-ops.ts`).
+- **`env` and `run` skip risky names:** variables that change how programs load or run, such as `PATH`, `NODE_OPTIONS`, `DYLD_*`, `LD_*`, `BASH_ENV` and `GIT_SSH_COMMAND` (the whole list: `src/core/risky-env.ts`).
+  - Each one skipped is a warning on stderr with the variable and the credential, never the value. `--allow-env NAME` includes one; repeat it for more.
+  - It stops a name from an imported `.env` quietly changing what a command does. It's not a sandbox: the command still gets every other value, and the web's `.env` copy skips nothing.
+- **`login`** takes only an `https://` address, or `http://` on localhost, since every request carries the service token.
 - **`--copy`:** the agent clears the clipboard after the vault's clipboard setting, 30 seconds by default, if it still holds the copied value.
 
 ### Agent mode and its limits
 
 - When `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, any `CODEX_*` variable or `KEYS_AGENT=1` is set, the CLI never writes a secret value or a file's bytes to its output (`isAgentEnv` in `cli/agent-mode.ts`, the checks in `cli/main.ts`).
   - `get` needs `--copy`, `--out` or `--sha256`; `env` needs `--out`.
-  - `verify` and `--sha256` compare values without showing them.
+  - `verify` and `--sha256` compare values without showing them. `--sha256` refuses a secret under 16 characters, whose hash could be guessed; `verify` prints only MATCH or DIFFERENT. A longer value that's easy to guess isn't caught.
 - **It's a guard for agents that follow the rules, not a sandbox.** An agent that runs commands as you can still:
   - unset those variables;
   - read a file it wrote with `--out`, or the clipboard after `--copy`;
@@ -144,6 +150,7 @@ It never sees a credential's name, value, notes or a file's contents.
 - **Dev bypass is local only.** `DEV_SKIP_ACCESS` (for local development) works only when neither `ACCESS_AUD` nor `ACCESS_TEAM_DOMAIN` is set and the request's hostname is `localhost` or `127.0.0.1`. A deployment sets both, so the flag never applies there. When it's ignored, the Worker logs one warning (`skipsAccess` in `worker/access.ts`).
 - **No workers.dev or preview URLs.** Both would skip Access, so both are off (`cloudflare.config.ts`).
 - **Format check before CLI saves.** The Worker reports the newest vault format its app writes at `GET /api/version`, behind Access. The CLI won't save a newer format than the deployed app reads: it stops with "Your Keys app is older than this CLI. Redeploy it first." (`cli/app-version.ts`). Reading still works.
+- **Headers:** every `/api` answer carries a CSP that lets nothing load, and `nosniff`. Every answer tells the browser to use https only for this host, for a year (`worker/app.ts`).
 - **No third-party requests from the page.** Fonts and provider logos are bundled, and the CSP allows only your own origin.
 - **Website icons** are the one exception to "the server sees only ciphertext". For a credential with a website and no bundled logo, your browser asks the Worker for `/api/icon?domain=<host>`, and the Worker fetches the icon from that site.
   - **Who learns the host:** your Worker and Cloudflare (which also caches the answer under it for a week, or a day when there's no icon), the website itself, and your browser's HTTP cache. Clearing site data empties the last one.
