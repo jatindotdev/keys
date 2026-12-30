@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseAccessToken } from './config';
+import { isAllowedUrl, parseAccessToken } from './config';
 
 describe('service token input', () => {
   it('reads two lines, NAME= lines in any order, or JSON', () => {
@@ -15,5 +15,29 @@ describe('service token input', () => {
   it('refuses anything else', () => {
     expect(parseAccessToken('just-one-line')).toBeUndefined();
     expect(parseAccessToken('{"clientId":"x"}')).toBeUndefined();
+  });
+});
+
+describe('isAllowedUrl', () => {
+  it('takes https anywhere, and http only for a local server', () => {
+    for (const url of [
+      'https://keys.example.com',
+      'https://localhost:8787',
+      'http://localhost:5173',
+      'http://127.0.0.1:8787',
+      'http://[::1]:8787',
+    ]) {
+      expect(isAllowedUrl(url), url).toBe(true);
+    }
+    for (const url of [
+      'http://keys.example.com',
+      'http://localhost.example.com',
+      'http://192.168.1.4:5173',
+      'ftp://localhost',
+      'file:///tmp/keys',
+      'keys.example.com:443',
+    ]) {
+      expect(isAllowedUrl(url), url).toBe(false);
+    }
   });
 });

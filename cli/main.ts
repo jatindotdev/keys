@@ -30,7 +30,14 @@ import {
   str,
   writeOut,
 } from './command-kit';
-import { lockSettings, readAccess, readConfig, requireConfig, writeConfig } from './config';
+import {
+  isAllowedUrl,
+  lockSettings,
+  readAccess,
+  readConfig,
+  requireConfig,
+  writeConfig,
+} from './config';
 import { HelperEnclave } from './enclave';
 import { CliError, EXIT } from './errors';
 import {
@@ -1095,6 +1102,12 @@ async function loginCommand(ctx: Context, args: string[]) {
     );
   }
   if (!URL.canParse(url)) throw new CliError(`${url} isn’t a URL.`, EXIT.usage);
+  if (!isAllowedUrl(url)) {
+    throw new CliError(
+      `keys login needs an https:// URL (http:// only for localhost). Example: keys login --url ${EXAMPLE_URL}`,
+      EXIT.usage,
+    );
+  }
   const label = str(values.label)?.trim() || defaultLabel();
   await login(ctx, url, label);
   const settings = lockSettings(await requireConfig(ctx.paths));

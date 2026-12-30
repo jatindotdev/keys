@@ -86,6 +86,15 @@ export function isLocalUrl(url: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 }
 
+/**
+ * Whether `keys login` may use this URL: https, since every request carries the
+ * service token, or a local dev server.
+ */
+export function isAllowedUrl(url: string): boolean {
+  const { protocol } = new URL(url);
+  return protocol === 'https:' || (protocol === 'http:' && isLocalUrl(url));
+}
+
 /** A line's value without a `NAME=` prefix or quotes. */
 function unquote(line: string): string {
   return line.replace(/^[A-Z_]+=/, '').replaceAll(/^["']|["']$/g, '');

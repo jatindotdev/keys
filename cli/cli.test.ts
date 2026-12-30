@@ -174,6 +174,17 @@ describe('keys login', () => {
     expect(result.err).toContain('keys login --url https://');
   });
 
+  it('refuses an http URL before asking for the token or sending anything', async () => {
+    const w = await world();
+    current = w;
+    w.pipe(TOKEN);
+    const result = await run(w, 'login', '--url', 'http://keys.test');
+    expect(result.code).toBe(EXIT.usage);
+    expect(result.err).toContain('needs an https:// URL');
+    expect(w.hosts).toEqual([]);
+    expect(await w.ctx.readStdin()).toBe(TOKEN);
+  });
+
   it('keeps using the URL an existing setup saved', async () => {
     const w = await loggedIn();
     const saved = { ...JSON.parse(await readFile(w.paths.config, 'utf8')), url: OLD_DEFAULT_URL };
