@@ -21,6 +21,7 @@ import { generateRecoveryKey, normalizeRecoveryKey } from './recovery';
 import { SeenMemory, sha256Hex, type WentBack, wentBack } from './seen';
 import { isCliSlotFile } from './slots';
 import {
+  ApiRequestError,
   ConflictError,
   type HintStore,
   type ObjectStorage,
@@ -50,6 +51,11 @@ export const MAX_LOOK_BACK = 20;
 /** How long a question before opening may wait for an answer, with the vault key in memory. */
 export const QUESTION_TIMEOUT_MS = 5 * 60_000;
 const MS_PER_MINUTE = 60_000;
+/**
+ * How old an unlisted slot file is before it counts as unknown: adding one stores the file
+ * first and lists it a moment later, which another device can see in between.
+ */
+export const UNKNOWN_SLOT_AGE_MS = 5 * MS_PER_MINUTE;
 const RECOVERY_SLOT_ID = 'recovery';
 const RECOVERY_SLOT_LABEL = 'Recovery key';
 
@@ -142,6 +148,14 @@ export class ReadOnlyError extends Error {
   override name = 'ReadOnlyError';
   constructor() {
     super('Keys is read only right now. Nothing was saved.');
+  }
+}
+
+/** `removeSlot` on an unknown slot that the vault lists by now. */
+export class SlotListedError extends Error {
+  override name = 'SlotListedError';
+  constructor() {
+    super('Another device just added this one. Nothing was removed.');
   }
 }
 
@@ -264,7 +278,8 @@ function isVaultShape(value: unknown): value is Record<string, unknown> {
     value.credentials !== null &&
     !Array.isArray(value.credentials) &&
     'settings' in value &&
-    typeof value.settings === 'object'
+    typeof value.settings === 'object' &&
+    value.settings !== null
   );
 }
 
@@ -440,6 +455,8 @@ export class Session implements VaultSession {
     | undefined;
   /** Unlock slot files by object name. */
   private slotFiles: Record<string, SlotFile> = {};
+  /** Whether `slotFiles` was listed with the newest vault. A save reads only the vault. */
+  private areSlotsFresh = false;
   /** Slot files being added, whose record isn't saved yet: not unknown. */
   private readonly addingSlots = new Set<string>();
 
@@ -508,11 +525,24 @@ export class Session implements VaultSession {
       .map(([key]) => key);
   }
 
-  /** Slot files `vault` doesn't list. The recovery slot always has its own row. */
+  /**
+   * Slot files `vault` doesn't list, once they are `UNKNOWN_SLOT_AGE_MS` old. The recovery
+   * slot always has its own row. Files from before a newer vault can only confirm the ones
+   * already shown: another device may have removed a slot with its file.
+   */
   private unknownSlots(vault: VaultDoc): UnknownSlot[] {
     const listed = new Set(vault.slots.map((s) => slotKey(s.slotId)));
+    const shown = new Set(this.snapshot.unknownSlots?.map((s) => slotKey(s.slotId)));
+    const oldEnough = this.options.host.now() - UNKNOWN_SLOT_AGE_MS;
     return Object.entries(this.slotFiles)
-      .filter(([key]) => key !== RECOVERY_KEY && !listed.has(key) && !this.addingSlots.has(key))
+      .filter(
+        ([key, { uploaded }]) =>
+          key !== RECOVERY_KEY &&
+          !listed.has(key) &&
+          !this.addingSlots.has(key) &&
+          Date.parse(uploaded) <= oldEnough &&
+          (this.areSlotsFresh || shown.has(key)),
+      )
       .map(([key, { bytes, uploaded }]): UnknownSlot => ({
         slotId: slotIdOf(key),
         type: isCliSlotFile(bytes) ? 'cli' : 'passkey',
@@ -551,13 +581,16 @@ export class Session implements VaultSession {
         ),
       ),
     );
+    this.areSlotsFresh = true;
     return this.readNewestBytes(vaults, seen);
   }
 
   /** `pull` without the slots, for a save. */
   private async pullVault(): Promise<Pulled> {
     const seen = await this.seen.get();
-    return this.readNewestBytes(await this.options.storage.list(VAULT_PREFIX), seen);
+    const pulled = await this.readNewestBytes(await this.options.storage.list(VAULT_PREFIX), seen);
+    this.areSlotsFresh = false;
+    return pulled;
   }
 
   /**
@@ -656,7 +689,9 @@ export class Session implements VaultSession {
         const { tried, untried } = count();
         return { opened, tried: tried + 1, untried: untried - 1 };
       } catch (error) {
-        if (!(error instanceof UnreadableCopyError)) throw error;
+        // One deleted on the server since the listing can't be opened either.
+        const isGone = error instanceof ApiRequestError && error.code === 'not-found';
+        if (!isGone && !(error instanceof UnreadableCopyError)) throw error;
         this.damagedCopies.add(copyId(copy));
       }
     }
@@ -1340,21 +1375,25 @@ export class Session implements VaultSession {
   async removeSlot(slotId: string): Promise<void> {
     this.requireWritable();
     const key = slotKey(slotId);
+    const wasListed = this.isListed(slotId);
+    if (!wasListed) {
+      // What looked unknown may be listed by now, or gone.
+      await this.refresh();
+      this.requireWritable();
+      const { sync } = this.snapshot;
+      if (sync.kind === 'error') throw new Error(sync.message);
+      if (this.isListed(slotId)) throw new SlotListedError();
+    }
     const passkeys = this.passkeySlotKeys();
     if (passkeys.includes(key)) {
       const others = passkeys.filter((other) => other !== key);
       // An unknown passkey may not be the person's own, so it doesn't count as another way in.
-      const left = this.isListed(slotId)
-        ? others.filter((other) => this.isListed(slotIdOf(other)))
-        : others;
+      const left = wasListed ? others.filter((other) => this.isListed(slotIdOf(other))) : others;
       if (left.length === 0) throw new LastPasskeyError();
     }
-    const wasListed = this.isListed(slotId);
     await this.deleteSlotFile(slotId);
     this.updateUnknownSlots();
-    // The device that added it may have listed it meanwhile.
-    if (!wasListed) await this.refresh();
-    if (!this.isListed(slotId)) return;
+    if (!wasListed) return;
     await this.save((draft) => {
       draft.slots = draft.slots.filter((s) => s.slotId !== slotId);
     });

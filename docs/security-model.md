@@ -112,7 +112,7 @@ Every save is a new copy of the vault, and older ones are kept. When the newest 
 - **Make it the newest** saves it as a new copy on top, after asking. Changes saved after it are lost. The damaged copy stays stored.
   - Keys reads the damaged copy once more first. If it opens after all, nothing is saved and you get that copy.
   - It isn't offered while copies newer than the open one are still untried.
-  - A passkey or Mac added after that copy still unlocks, but the vault no longer lists it. **Settings** and `keys slots` show it as unknown, and you can remove it in **Settings**.
+  - A passkey or Mac added after that copy still unlocks, but the vault no longer lists it. **Settings** and `keys slots` show it as unknown once it is 5 minutes old, and you can remove it in **Settings**.
 - **While Keys is open,** what's on screen stays and turns read only. What you typed in an open editor stays too, and can be saved after **Make it the newest**.
 - **The CLI never opens an older copy.** It stops with exit code 4 and points to the web app.
 - No connection, a refused sign-in, no memory left, a wrong recovery key, or a vault saved by a newer version of Keys isn't damage. Those keep their own messages.

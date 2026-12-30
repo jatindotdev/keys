@@ -15,6 +15,8 @@ import {
   QUESTION_TIMEOUT_MS,
   ReadOnlyError,
   Session,
+  SlotListedError,
+  UNKNOWN_SLOT_AGE_MS,
   UntriedCopiesError,
   VaultFormatError,
   WentBackError,
@@ -826,6 +828,7 @@ describe('slots the open vault doesn’t list', () => {
     w.storage.tamper(vaultKey(4), garbage());
     w.storage.delete = () => Promise.reject(new ApiRequestError(500, undefined));
     await expect(w.session.addPasskey('Phone')).rejects.toThrow(DamagedVaultError);
+    await w.session.refresh();
     expect(unknown(w.session)).toMatchObject([{ slotId: w.passkeys.created[1]!.slotId }]);
 
     const x = await setUp();
@@ -835,6 +838,77 @@ describe('slots the open vault doesn’t list', () => {
       };
     };
     await expect(x.session.addPasskey('Phone')).rejects.toThrow(OfflineError);
+    await x.session.refresh();
     expect(unknown(x.session)).toMatchObject([{ slotId: x.passkeys.created[1]!.slotId }]);
   });
+
+  it('a passkey another device is just adding isn’t unknown, and is never removed as one', async () => {
+    const w = await setUp();
+    const b = device(w.storage);
+    await b.session.unlockWithRecovery(w.recoveryKey);
+    w.storage.now = () => b.host.time;
+    let duringAdd: unknown;
+    // Between the slot file and the vault that lists it.
+    w.storage.beforePut = async () => {
+      w.storage.beforePut = async () => {
+        await b.session.refresh();
+        duringAdd = unknown(b.session);
+      };
+    };
+    await w.session.addPasskey('Phone');
+    const phone = w.passkeys.created[1]!.slotId;
+    expect(duringAdd).toEqual([]);
+    await expect(b.session.removeSlot(phone)).rejects.toThrow(SlotListedError);
+    expect(w.storage.objects.has(slotKey(phone))).toBe(true);
+    expect(b.session.getSnapshot().vault?.slots.some((s) => s.slotId === phone)).toBe(true);
+    await b.session.refresh();
+    expect(unknown(b.session)).toEqual([]);
+  });
+
+  it('a file nobody lists shows once it is old enough', async () => {
+    const w = await setUp();
+    w.storage.now = () => w.host.time;
+    w.storage.tamper(slotKey('0'.repeat(26)), garbage());
+    await w.session.refresh();
+    expect(unknown(w.session)).toEqual([]);
+    w.host.sleep(UNKNOWN_SLOT_AGE_MS);
+    await w.session.refresh();
+    expect(unknown(w.session)).toHaveLength(1);
+  });
+
+  it('one removed on another device doesn’t show after a save here', async () => {
+    const w = await setUp();
+    await w.session.addPasskey('Phone');
+    const b = device(w.storage);
+    await b.session.unlockWithRecovery(w.recoveryKey);
+    await w.session.removeSlot(w.passkeys.created[1]!.slotId);
+    await b.session.save(add('Three'));
+    expect(unknown(b.session)).toEqual([]);
+    await b.session.refresh();
+    expect(unknown(b.session)).toEqual([]);
+  });
+
+  it('removing an unknown one offline removes nothing and says so', async () => {
+    const w = await setUp();
+    w.storage.tamper(slotKey('0'.repeat(26)), garbage());
+    await w.session.refresh();
+    w.storage.offline = true;
+    await expect(w.session.removeSlot('0'.repeat(26))).rejects.toThrow('Can’t reach Keys.');
+    expect(w.storage.objects.has(slotKey('0'.repeat(26)))).toBe(true);
+  });
+});
+
+it('a copy deleted on the server while looking is passed over', async () => {
+  const w = await setUp();
+  w.storage.tamper(vaultKey(4), garbage());
+  w.storage.tamper(vaultKey(5), garbage());
+  const { session } = device(w.storage);
+  const get = w.storage.get.bind(w.storage);
+  w.storage.get = (key) => {
+    if (key === vaultKey(4)) w.storage.objects.delete(key);
+    return get(key);
+  };
+  await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
+  await session.openAnyway();
+  expect(session.getSnapshot().version).toBe(3);
 });

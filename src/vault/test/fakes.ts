@@ -9,7 +9,7 @@ import {
   WrongPasskeyError,
 } from '../passkeys';
 import type { SessionHost } from '../session';
-import { ConflictError, type ObjectStorage, OfflineError } from '../storage';
+import { ApiRequestError, ConflictError, type ObjectStorage, OfflineError } from '../storage';
 
 /** scrypt work factor for tests only, so recovery wraps take milliseconds. */
 export const TEST_SCRYPT_LOG_N = 4;
@@ -24,6 +24,8 @@ export class MemoryStorage implements ObjectStorage {
   gets: string[] = [];
   lists: string[] = [];
   private writes = 0;
+  /** The server's clock. Each write is later than the last. */
+  now = () => ++this.writes;
 
   private check() {
     if (this.offline) throw new OfflineError();
@@ -31,7 +33,7 @@ export class MemoryStorage implements ObjectStorage {
 
   /** Writes past the API, as someone with the bucket's own credentials (or a fault) could. */
   tamper(key: string, bytes: Uint8Array) {
-    this.objects.set(key, { bytes, uploaded: new Date(++this.writes).toISOString() });
+    this.objects.set(key, { bytes, uploaded: new Date(this.now()).toISOString() });
   }
 
   list(prefix: string): Promise<ObjectInfo[]> {
@@ -49,7 +51,7 @@ export class MemoryStorage implements ObjectStorage {
     this.check();
     this.gets.push(key);
     const o = this.objects.get(key);
-    if (!o) return Promise.reject(new Error(`missing ${key}`));
+    if (!o) return Promise.reject(new ApiRequestError(404, 'not-found'));
     return Promise.resolve(new Uint8Array(o.bytes));
   }
 

@@ -27,7 +27,7 @@ Keys is Jatin's personal vault for developer credentials, a web app (installable
 - **Read only** is `snapshot.readOnly`. The session refuses every write (`requireWritable`), and the UI turns its controls off with `useReadOnly` (`src/features/vault-hooks.ts`): a new control that changes the vault needs `disabled={readOnly}`, and a new session method that writes needs `requireWritable`.
 - **`makeNewest`** saves the copy on screen on top of the damaged one, only while that is still the newest, still doesn't open, and nothing in between is untried.
 - **A save** lists `vault/` first (one request) and goes on top only of the copy it was made on, else re-applies (`newestToSaveOn`).
-- **Unknown slots** (`snapshot.unknownSlots`) are slot files the open vault doesn't list. Settings and `keys slots` show them; nothing writes records for them.
+- **Unknown slots** (`snapshot.unknownSlots`) are slot files the open vault doesn't list, once they are `UNKNOWN_SLOT_AGE_MS` (5 minutes) old: adding one stores the file before the record. Only a listing of both can add one, not a save. Settings and `keys slots` show them; nothing writes records for them. `removeSlot` refreshes first and stops when the slot is listed by now.
 - **What was seen** is read before the listing in `pull` and `pullVault`, or a save in another tab looks like the server going back.
 
 ## Commands
