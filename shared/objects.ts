@@ -24,7 +24,8 @@
  *   recovery wrap;
  * - putting a waiting recovery wrap in the place of `keys/recovery.age` (`RECOVERY_PATH`).
  *
- * `keys/recovery.age` can't be deleted, and neither can vault versions and files.
+ * `keys/recovery.age` can't be deleted, and neither can vault versions and files. Setup
+ * creates it, or Settings does when setup couldn't: like every object, only while there is none.
  */
 
 export const VAULT_PREFIX = 'vault/';
@@ -39,7 +40,7 @@ export const RETIRED_DAYS = 7;
 const RETIRED_SHA256_CHARS = 16;
 /** The end of a retired wrap's name that says which wrap it is. */
 export const RETIRED_ENDING_CHARS = RETIRED_SHA256_CHARS + '.age'.length;
-/** The largest recovery wrap the Worker puts in place. A real one is a few hundred bytes. */
+/** The largest recovery wrap the Worker takes. A real one is a few hundred bytes. */
 export const MAX_RECOVERY_WRAP_BYTES = 4096;
 /** `PUT` here with a `RecoverySwap` puts a waiting recovery wrap in place. */
 export const RECOVERY_PATH = '/api/recovery';
@@ -167,7 +168,7 @@ export type ApiError =
   | 'no-previous'
   /** The recovery wrap, waiting or in place, isn't the one the request named. */
   | 'changed'
-  /** A waiting recovery wrap that isn't a file encrypted to a passphrase. */
+  /** A recovery wrap that isn't a file encrypted to a passphrase. */
   | 'bad-wrap'
   /** Removing a waiting recovery wrap while there is no other one. */
   | 'last-recovery'

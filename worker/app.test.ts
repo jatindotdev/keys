@@ -4,6 +4,8 @@ import { fileKey, slotKey, vaultKey, RECOVERY_KEY } from '../shared/objects';
 import { isAppVersion, VAULT_FORMAT } from '../shared/version';
 import { app, type Bindings } from './app';
 
+/** How a file encrypted to a passphrase starts. */
+const RECOVERY_WRAP = 'age-encryption.org/v1\n-> scrypt salt 18\n--- mac';
 const ID = '0123456789abcdefghjkmnpqrs';
 
 /** Just enough of R2 for the API: create-only puts, head, list, get, delete. */
@@ -109,14 +111,14 @@ describe('storage API', () => {
     expect((await put('vault/1.age', 'x', env(bucket))).status).toBe(400);
     expect((await put('keys/other.json', 'x', env(bucket))).status).toBe(400);
     expect((await put(fileKey(ID), 'x', env(bucket))).status).toBe(201);
-    expect((await put(RECOVERY_KEY, 'x', env(bucket))).status).toBe(201);
+    expect((await put(RECOVERY_KEY, RECOVERY_WRAP, env(bucket))).status).toBe(201);
   });
 
   it('deletes passkey slots only', async () => {
     const { bucket, store } = fakeBucket();
     const bindings = env(bucket);
     await put(slotKey(ID), 'slot', bindings);
-    await put(RECOVERY_KEY, 'recovery', bindings);
+    await put(RECOVERY_KEY, RECOVERY_WRAP, bindings);
     await put(vaultKey(1), 'vault', bindings);
     expect(
       (await app.request(`/api/objects/${slotKey(ID)}`, { method: 'DELETE' }, bindings)).status,

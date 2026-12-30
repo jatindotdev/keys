@@ -139,13 +139,15 @@ app.put('/api/objects/:key{.+}', async (c) => {
   }
   const body = await c.req.arrayBuffer();
   if (body.byteLength > MAX_OBJECT_BYTES) return c.json(fail('too-large'), 413);
+  if (isPersonOnlyKey(key) && !looksLikeRecoveryWrap(body)) return c.json(fail('bad-wrap'), 400);
   // A vault version follows the one before it, so nobody can jump to the last
   // possible number and leave no name for the next save. Versions can't be
   // deleted through the API, so the check stays true once it passes.
   const previous = previousVaultKey(key);
   if (previous && !(await c.env.VAULT.head(previous))) return c.json(fail('no-previous'), 409);
   // Create only: R2 refuses the write when an object with this name exists, so two
-  // devices racing for the same vault version can't both win.
+  // devices racing for the same vault version, or both making the first recovery key,
+  // can't both win.
   const written = await c.env.VAULT.put(key, body, {
     onlyIf: new Headers({ 'if-none-match': '*' }),
   });

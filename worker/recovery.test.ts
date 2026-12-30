@@ -260,6 +260,60 @@ describe('swapping the recovery wrap', () => {
   });
 });
 
+describe('creating the first recovery wrap', () => {
+  it('never takes the place of one that is there', async () => {
+    await bucket.put(RECOVERY_KEY, OLD);
+    const response = await put(RECOVERY_KEY, NEW);
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toBe('exists');
+    expect(await text(RECOVERY_KEY)).toBe(decode(OLD));
+    expect(await names()).toEqual([RECOVERY_KEY]);
+  });
+
+  it('lets one of two at once win, every time, and the same one sent twice lands once', async () => {
+    for (let round = 0; round < 20; round++) {
+      const [mine, theirs] = await Promise.all([put(RECOVERY_KEY, NEW), put(RECOVERY_KEY, OLD)]);
+      expect([mine.status, theirs.status].toSorted((a, b) => a - b)).toEqual([201, 409]);
+      expect(await text(RECOVERY_KEY)).toBe(decode(mine.status === 201 ? NEW : OLD));
+      const again = await Promise.all([put(RECOVERY_KEY, NEW), put(RECOVERY_KEY, NEW)]);
+      expect(again.map(({ status }) => status)).toEqual([409, 409]);
+      await bucket.delete(RECOVERY_KEY);
+    }
+  });
+
+  it('loses to one that lands during the request, and to a swap', async () => {
+    const racing = intercept('put', async (key) => {
+      if (key === RECOVERY_KEY) await bucket.put(RECOVERY_KEY, OLD);
+    });
+    const init = {
+      method: 'PUT',
+      body: NEW,
+      headers: { 'content-length': String(NEW.length) },
+    };
+    expect((await send(`/api/objects/${RECOVERY_KEY}`, init, racing)).status).toBe(409);
+    expect(await text(RECOVERY_KEY)).toBe(decode(OLD));
+    await bucket.put(NEW_KEY, NEW);
+    const body = await swapOf(NEW_KEY, NEW, OLD);
+    const [swapped, created] = await Promise.all([swap(body), put(RECOVERY_KEY, wrap('third'))]);
+    expect([swapped.status, created.status]).toEqual([204, 409]);
+    expect(await text(RECOVERY_KEY)).toBe(decode(NEW));
+  });
+
+  it('refuses bytes that aren’t a recovery wrap, in place or waiting', async () => {
+    const big = new Uint8Array(MAX_RECOVERY_WRAP_BYTES + 1);
+    big.set(NEW);
+    const passkeyWrap = new TextEncoder().encode('age-encryption.org/v1\n-> fido2prf x\n---');
+    for (const junk of [new Uint8Array(), new TextEncoder().encode('junk'), passkeyWrap, big]) {
+      for (const key of [RECOVERY_KEY, NEW_KEY]) {
+        const response = await put(key, junk);
+        expect(response.status).toBe(400);
+        expect(await errorOf(response)).toBe('bad-wrap');
+      }
+    }
+    expect(await names()).toEqual([]);
+  });
+});
+
 describe('who may touch a recovery wrap', () => {
   it('a service token can’t create, swap or remove one', async () => {
     expect((await put(RECOVERY_KEY, OLD, SERVICE)).status).toBe(403);
