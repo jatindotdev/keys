@@ -67,7 +67,29 @@ export interface RecoveryInfo {
    * was. Both keys open the vault until it's finished or undone.
    */
   unfinishedSince?: string;
+  /**
+   * Set while a replacement was tried and the server couldn't be read afterwards, so neither
+   * the date nor `unfinishedSince` may be true. `checkRecovery` finds out.
+   */
+  isUnchecked?: true;
 }
+
+/**
+ * Which recovery key works, read from the server after everything else was done. What the UI
+ * says about a recovery key comes from this and nothing else (`recovery-ending.ts`).
+ */
+export type RecoveryOutcome =
+  /** The new key. When it was typed, what was typed opened the file in place. */
+  | { works: 'new' }
+  /**
+   * The key from before. The new one is `waiting`, so it opens Keys as well; or was stored and
+   * then `removed`; or was `not-stored`.
+   */
+  | { works: 'old'; newKey: 'waiting' | 'removed' | 'not-stored' }
+  /** Neither. What was typed doesn't open the file in place. */
+  | { works: 'another'; isNewKeyWaiting: boolean }
+  /** The server couldn't be read, so either may work. */
+  | { works: 'unknown' };
 
 export type SessionStatus =
   /** Reading what's stored on the server. */
@@ -181,18 +203,28 @@ export interface VaultSession {
    * Nothing is stored yet, so the old key goes on working and leaving changes nothing.
    */
   startRecoveryReplacement(): Promise<SetupResult>;
-  /** Goes on with an unfinished replacement (`RecoveryInfo.unfinishedSince`), after a passkey. */
-  resumeRecoveryReplacement(): Promise<void>;
+  /**
+   * Goes on with an unfinished replacement (`RecoveryInfo.unfinishedSince`), after a passkey.
+   * Returns how it ended when another device finished or undid it meanwhile.
+   */
+  resumeRecoveryReplacement(): Promise<RecoveryOutcome | undefined>;
   /**
    * Finishes with the new key as the person typed it: stores its wrap beside the old one,
    * fetches it back and opens it, and only then puts it in the old one's place. May be called
-   * again after any error, with the same key.
+   * again with the same key after any error, and unless it is over: the new key works, was
+   * removed elsewhere, or another took its place. Throws `NotNewRecoveryKeyError` when what
+   * was typed isn't the new key.
    */
-  finishRecoveryReplacement(typed: string): Promise<void>;
+  finishRecoveryReplacement(typed: string): Promise<RecoveryOutcome>;
   /** Forgets the new key of a started replacement. What's stored stays. */
   cancelRecoveryReplacement(): void;
-  /** Removes an unfinished new recovery key, after a passkey. The old one goes on working. */
-  undoRecoveryReplacement(): Promise<void>;
+  /** Removes an unfinished new recovery key, after a passkey, unless it is in place by then. */
+  undoRecoveryReplacement(): Promise<RecoveryOutcome>;
+  /**
+   * How a replacement ended that a lock or a lost connection cut short: which key works.
+   * Undefined when there is none.
+   */
+  checkRecovery(): Promise<RecoveryOutcome | undefined>;
 
   /** The whole bucket as one download: every object, still encrypted. */
   exportBackup(): Promise<Blob>;

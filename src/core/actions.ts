@@ -256,6 +256,12 @@ export const ACTIONS: readonly Action[] = [
     oneSided: 'Web only: the same as replacing it.',
   },
   {
+    id: 'recovery.check',
+    label: 'Recovery key: check which one works after a lost connection',
+    web: 'Settings',
+    oneSided: 'Web only: the same as replacing it.',
+  },
+  {
     id: 'setup',
     label: 'First setup (new vault)',
     web: 'setup',

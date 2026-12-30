@@ -1,13 +1,14 @@
 import { FingerPrintIcon } from '@hugeicons/core-free-icons';
+import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 
 import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { useSession } from '@/vault/react';
-import { RecoveryChangedError } from '@/vault/session';
 
 import { GateLayout, StepTitle } from './gate-layout';
-import { closeRecoveryChange, type RecoveryChange } from './recovery-change';
+import { closeRecoveryChange, holdRecoveryChange, type RecoveryChange } from './recovery-change';
+import { endingOfChecking, endingOfTyping, type EndingPage } from './recovery-ending';
 import { completeKey, RecoveryKeyField, recoveryHint } from './recovery-key-field';
 import { SaveRecovery } from './save-recovery';
 
@@ -23,12 +24,22 @@ type Step =
   /** `recoveryKey` is unset when finishing: only the person has it. */
   | { kind: 'type'; recoveryKey?: string }
   | { kind: 'done' }
-  /** Another device changed the recovery key first. */
-  | { kind: 'over'; reason: string };
+  /** It ended another way. */
+  | { kind: 'over'; page: EndingPage };
 
 function messageOf(cause: unknown): string {
   const isOurs = cause instanceof Error && !(cause instanceof DOMException) && cause.message;
   return isOurs ? cause.message : 'That didn’t work. Try again.';
+}
+
+/** Has the browser ask before a reload or a closed tab while `active`. */
+function useLeaveWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [active]);
 }
 
 /**
@@ -38,12 +49,19 @@ function messageOf(cause: unknown): string {
 // @action recovery.replace
 export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
   const { session } = useSession();
+  const { history } = useRouter();
   const [step, setStep] = useState<Step>({ kind: 'confirm' });
+  const [busy, setBusy] = useState(false);
+  const isKeyShown =
+    step.kind === 'save' || (step.kind === 'type' && step.recoveryKey !== undefined);
+  useLeaveWarning(isKeyShown || busy);
 
   function close() {
     session.cancelRecoveryReplacement();
-    closeRecoveryChange();
+    closeRecoveryChange(history);
   }
+
+  if (typeof change === 'object') return <OverStep page={change} onClose={close} />;
 
   switch (step.kind) {
     case 'confirm':
@@ -52,6 +70,7 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
           change={change}
           onKey={(recoveryKey) => setStep({ kind: 'save', recoveryKey })}
           onResumed={() => setStep({ kind: 'type' })}
+          onOver={(page) => setStep({ kind: 'over', page })}
           onCancel={close}
         />
       );
@@ -71,7 +90,12 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
       return (
         <TypeStep
           onDone={() => setStep({ kind: 'done' })}
-          onOver={(reason) => setStep({ kind: 'over', reason })}
+          onOver={(page) => setStep({ kind: 'over', page })}
+          busy={busy}
+          onBusy={(next) => {
+            holdRecoveryChange(next);
+            setBusy(next);
+          }}
           onBack={recoveryKey ? () => setStep({ kind: 'save', recoveryKey }) : undefined}
           onCancel={close}
         />
@@ -104,29 +128,37 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
         </GateLayout>
       );
     default:
-      return (
-        <GateLayout steady>
-          <div className="flex flex-col gap-2">
-            <StepTitle>Nothing was replaced here</StepTitle>
-            <p className="leading-reading text-secondary">{step.reason}</p>
-          </div>
-          <Button variant="primary" size="hero" className="self-start" onClick={close}>
-            Back to Settings
-          </Button>
-        </GateLayout>
-      );
+      return <OverStep page={step.page} onClose={close} />;
   }
+}
+
+/** How it ended, when it isn't the new key just typed back. */
+function OverStep({ page: { title, text }, onClose }: { page: EndingPage; onClose: () => void }) {
+  return (
+    <GateLayout steady>
+      <div className="flex flex-col gap-2">
+        <StepTitle>{title}</StepTitle>
+        <p className="leading-reading text-secondary">{text}</p>
+      </div>
+      <Button variant="primary" size="hero" className="self-start" onClick={onClose}>
+        Back to Settings
+      </Button>
+    </GateLayout>
+  );
 }
 
 function ConfirmStep({
   change,
   onKey,
   onResumed,
+  onOver,
   onCancel,
 }: {
-  change: RecoveryChange;
+  change: 'replace' | 'finish';
   onKey: (recoveryKey: string) => void;
   onResumed: () => void;
+  /** Another device finished or undid it first. */
+  onOver: (page: EndingPage) => void;
   onCancel: () => void;
 }) {
   const { session } = useSession();
@@ -139,8 +171,9 @@ function ConfirmStep({
     setError('');
     try {
       if (change === 'finish') {
-        await session.resumeRecoveryReplacement();
-        onResumed();
+        const outcome = await session.resumeRecoveryReplacement();
+        if (outcome) onOver(endingOfChecking(outcome));
+        else onResumed();
       } else {
         onKey((await session.startRecoveryReplacement()).recoveryKey);
       }
@@ -195,18 +228,22 @@ function ConfirmStep({
 function TypeStep({
   onDone,
   onOver,
+  busy,
+  onBusy,
   onBack,
   onCancel,
 }: {
   onDone: () => void;
-  onOver: (reason: string) => void;
+  onOver: (page: EndingPage) => void;
+  /** While Keys checks and replaces, nothing leaves this step. */
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
   /** Shows the key again. Unset when only the person has it. */
   onBack?: () => void;
   onCancel: () => void;
 }) {
   const { session } = useSession();
   const [typed, setTyped] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const ready = completeKey(typed) !== undefined;
@@ -216,20 +253,23 @@ function TypeStep({
 
   async function finish() {
     if (busy || !ready) return;
-    setBusy(true);
+    onBusy(true);
     setError(undefined);
     try {
-      await session.finishRecoveryReplacement(typed);
-      onDone();
+      const ending = endingOfTyping(await session.finishRecoveryReplacement(typed));
+      onBusy(false);
+      if (ending === 'done') onDone();
+      else if ('line' in ending) fail(ending.line);
+      else onOver(ending);
     } catch (cause) {
-      if (cause instanceof RecoveryChangedError) {
-        onOver(cause.message);
-        return;
-      }
-      setBusy(false);
-      setError(messageOf(cause));
-      input.current?.focus();
+      onBusy(false);
+      fail(messageOf(cause));
     }
+  }
+
+  function fail(text: string) {
+    setError(text);
+    input.current?.focus();
   }
 
   let status = { text: '', bad: false };

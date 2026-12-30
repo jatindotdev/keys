@@ -183,7 +183,7 @@ describe('a damaged newest copy', () => {
     w.storage.gets = [];
     await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
     // Each is read again from fresh bytes before it counts as damaged.
-    const [, ...older] = w.storage.gets;
+    const [, ...older] = w.storage.gets.filter((key) => key.startsWith('vault/'));
     expect(older).toEqual(
       Array.from({ length: MAX_LOOK_BACK }, (_, i) => vaultKey(last - 1 - i)).flatMap((key) => [
         key,

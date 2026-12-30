@@ -5,6 +5,7 @@ import { emptyVault, newId, type SlotType, VAULT_FORMAT, type VaultDoc } from '@
 import {
   fileKey,
   FIRST_VAULT_VERSION,
+  isDeletableKey,
   KEYS_PREFIX,
   MAX_OBJECT_BYTES,
   type ObjectInfo,
@@ -38,6 +39,7 @@ import type {
   OpenQuestion,
   ReadOnly,
   RecoveryInfo,
+  RecoveryOutcome,
   SessionSnapshot,
   SetupResult,
   UnknownSlot,
@@ -62,6 +64,12 @@ const MS_PER_MINUTE = 60_000;
 export const UNKNOWN_SLOT_AGE_MS = 5 * MS_PER_MINUTE;
 const RECOVERY_SLOT_ID = 'recovery';
 const RECOVERY_SLOT_LABEL = 'Recovery key';
+const NO_RECOVERY_FILE = 'The recovery key’s file is missing on the server.';
+/**
+ * How long a swap of the recovery wrap may still take once the new wrap it had found is
+ * removed: longer than the one write it has left (`swapRecovery` in `worker/app.ts`).
+ */
+export const SWAP_SETTLE_MS = 2000;
 
 /** The action needs an unlocked vault. */
 export class LockedError extends Error {
@@ -98,27 +106,6 @@ export class NoPasskeyError extends Error {
   override name = 'NoPasskeyError';
   constructor() {
     super('Add a passkey first, then replace the recovery key.');
-  }
-}
-
-/** The recovery key was replaced, or the new one undone, somewhere else meanwhile. */
-export class RecoveryChangedError extends Error {
-  override name = 'RecoveryChangedError';
-  /** `isNewKey`: this device had just made a key of its own, which is no use now. */
-  constructor(isNewKey: boolean) {
-    super(
-      isNewKey
-        ? 'Another device replaced the recovery key first. Throw this new key away.'
-        : 'Another device already finished or undid this.',
-    );
-  }
-}
-
-/** Replacing stopped after the new wrap was sent. The old key, the new one or both work. */
-export class RecoveryInterruptedError extends Error {
-  override name = 'RecoveryInterruptedError';
-  constructor(options?: ErrorOptions) {
-    super('Keys couldn’t finish. Keep both keys and try again.', options);
   }
 }
 
@@ -288,6 +275,8 @@ export interface SessionOptions {
   host: SessionHost;
   /** scrypt work factor for new recovery wraps. Tests lower it; never lower it in the app. */
   recoveryLogN?: number;
+  /** `SWAP_SETTLE_MS`. Tests lower it. */
+  swapSettleMs?: number;
   /**
    * Whether the session locks itself after `autoLockMinutes` without input
    * (default true). The CLI agent passes false in day and manual mode, and decides itself when to lock.
@@ -416,17 +405,41 @@ interface SlotFile {
   uploaded: string;
 }
 
+/** The recovery wraps a replacement is about. No secrets, so it may outlive a lock. */
+interface RecoveryWraps {
+  /** The wrap in place when it started: only that one is replaced. */
+  old: Uint8Array;
+  /** The new wraps: one, unless several were left waiting. */
+  fresh: Uint8Array[];
+  /** Whether the server surely had a new one, so one that's gone was undone or put in place. */
+  isStored: boolean;
+}
+
 /**
  * A replacement of the recovery key under way. `newKey` is unset when it goes on with one
  * stored earlier, which only the person has.
  */
 interface RecoveryReplacement {
   newKey?: string;
-  /** The SHA-256 of the wrap in place when it started: only that one is replaced. */
-  replaces: string;
-  /** The new wrap, once made or found. Kept so trying again uses the same one. */
-  wrap?: { key: string; bytes: Uint8Array; sha256: string };
+  wraps: RecoveryWraps;
+  /** The wrap made for `newKey`. Kept so trying again uses the same one. */
+  made?: RecoveryWrap;
 }
+
+interface RecoveryWrap {
+  key: string;
+  bytes: Uint8Array;
+}
+
+/** A recovery key as typed, and the wrap it was just seen to open, if any. */
+interface TypedRecoveryKey {
+  key: string;
+  identity: string;
+  opened?: Uint8Array;
+}
+
+/** What typage says when a passphrase isn't the file's. Any other failure proves nothing. */
+const WRONG_PASSPHRASE = 'no identity matched';
 
 /** Failures of a save that surely wrote nothing. Others may have lost only the answer. */
 function wroteNothing(error: unknown): boolean {
@@ -463,8 +476,12 @@ function copyInfo({ version, vault }: OpenedCopy): CopyInfo {
   return { version, savedAt: vault.savedAt };
 }
 
-function isSameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+function isSameBytes(a: Uint8Array, b: Uint8Array | undefined): boolean {
+  return b !== undefined && a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+function isOneOf(wraps: Uint8Array[], bytes: Uint8Array): boolean {
+  return wraps.some((wrap) => isSameBytes(wrap, bytes));
 }
 
 function setRecoveryDate(vault: VaultDoc, createdAt: string) {
@@ -491,6 +508,7 @@ export class Session implements VaultSession {
   private snapshot: SessionSnapshot = { status: { kind: 'loading' }, sync: { kind: 'idle' } };
   private readonly listeners = new Set<() => void>();
   private readonly recoveryLogN: number;
+  private readonly swapSettleMs: number;
 
   private readonly seen: SeenMemory;
 
@@ -521,6 +539,12 @@ export class Session implements VaultSession {
   /** New recovery wraps waiting to replace `keys/recovery.age`, by object name. */
   private waitingRecovery: Record<string, SlotFile> = {};
   private replacement: RecoveryReplacement | undefined;
+  /** A replacement that ended before anything could be said about it: `checkRecovery` does. */
+  private left: RecoveryWraps | undefined;
+  /** Whether the last try to find out which recovery key works failed. */
+  private isRecoveryUnchecked = false;
+  /** Bumped by leaving the replacement, which may be while its passkey is being confirmed. */
+  private recoveryAttempt = 0;
   /** Whether `slotFiles` was listed with the newest vault. A save reads only the vault. */
   private areSlotsFresh = false;
   /** Slot files being added, whose record isn't saved yet: not unknown. */
@@ -539,6 +563,7 @@ export class Session implements VaultSession {
 
   constructor(private readonly options: SessionOptions) {
     this.recoveryLogN = options.recoveryLogN ?? RECOVERY_SCRYPT_LOG_N;
+    this.swapSettleMs = options.swapSettleMs ?? SWAP_SETTLE_MS;
     this.seen = new SeenMemory(options.seen);
   }
 
@@ -652,6 +677,7 @@ export class Session implements VaultSession {
     return {
       madeAt: isRecordLater ? record.createdAt : current.uploaded,
       ...(unfinished ? { unfinishedSince: unfinished[1].uploaded } : {}),
+      ...(this.isRecoveryUnchecked ? { isUnchecked: true } : {}),
     };
   }
 
@@ -682,22 +708,41 @@ export class Session implements VaultSession {
     this.waitingRecovery = waitingRecovery;
   }
 
-  /** Every file under `prefix`, fetching only the ones that aren't in `known`. */
+  /**
+   * `pullSlots` for the recovery wraps. Waiting ones first, so one that takes its place
+   * meanwhile is seen at least once; then the one in place, always fetched again.
+   */
+  private async pullRecovery(): Promise<void> {
+    this.waitingRecovery = await this.fetchNew(WAITING_RECOVERY_PREFIX, this.waitingRecovery);
+    const { [RECOVERY_KEY]: _current, ...known } = this.slotFiles;
+    this.slotFiles = await this.fetchNew(KEYS_PREFIX, known);
+  }
+
+  /**
+   * Every file under `prefix`, fetching only the ones that aren't in `known`. One that another
+   * device removes between the listing and the fetch is left out.
+   */
   private async fetchNew(
     prefix: string,
     known: Record<string, SlotFile>,
   ): Promise<Record<string, SlotFile>> {
     const { storage } = this.options;
-    const files = (await storage.list(prefix)).map(
-      async ({ key, uploaded }) =>
-        [
-          key,
-          known[key]?.uploaded === uploaded
-            ? known[key]
-            : { bytes: await storage.get(key), uploaded },
-        ] as const,
-    );
-    return Object.fromEntries(await Promise.all(files));
+    const fetchOne = async ({
+      key,
+      uploaded,
+    }: ObjectInfo): Promise<[key: string, file: SlotFile][]> => {
+      const kept = known[key];
+      if (kept?.uploaded === uploaded) return [[key, kept]];
+      try {
+        return [[key, { bytes: await storage.get(key), uploaded }]];
+      } catch (error) {
+        const isGone = error instanceof ApiRequestError && error.code === 'not-found';
+        if (isGone && isDeletableKey(key)) return [];
+        throw error;
+      }
+    };
+    const files = await Promise.all((await storage.list(prefix)).map(fetchOne));
+    return Object.fromEntries(files.flat());
   }
 
   /** `pull` without the slots, for a save. */
@@ -950,7 +995,7 @@ export class Session implements VaultSession {
     const passphrase = normalizeRecoveryKey(recoveryKey);
     if (passphrase === undefined) throw new WrongRecoveryKeyError();
     // This screen may have been open since before the recovery key was replaced.
-    await this.enqueue(() => this.pullSlots());
+    await this.enqueue(() => this.pullRecovery());
     this.requireStillOpening(cancelsAtStart);
     let cause: unknown;
     for (const { bytes } of this.recoveryFiles()) {
@@ -1197,6 +1242,8 @@ export class Session implements VaultSession {
     this.identity = undefined;
     this.recipient = undefined;
     this.shown = undefined;
+    if (this.replacement) this.left = this.replacement.wraps;
+    this.recoveryAttempt++;
     this.replacement = undefined;
     if (this.snapshot.status.kind !== 'unlocked') return;
     this.update({
@@ -1557,163 +1604,286 @@ export class Session implements VaultSession {
     if (sync.kind === 'error') throw new Error(sync.message);
   }
 
-  /** Remembers the wrap in place as the one to replace. */
-  private async beginReplacement(newKey?: string): Promise<void> {
+  /** The wrap in place and the ones waiting, as last read. */
+  private recoveryWraps(): RecoveryWraps {
     const current = this.slotFiles[RECOVERY_KEY];
-    if (!current) throw new RecoveryChangedError(newKey !== undefined);
-    this.replacement = { newKey, replaces: await sha256Hex(current.bytes) };
+    if (!current) throw new Error(NO_RECOVERY_FILE);
+    const fresh = this.unfinishedRecovery().map(([, { bytes }]) => bytes);
+    return { old: current.bytes, fresh, isStored: fresh.length > 0 };
+  }
+
+  /** `confirmWithPasskey` for the recovery key: leaving meanwhile ends it. */
+  private async confirmRecoveryChange(): Promise<void> {
+    const attempt = ++this.recoveryAttempt;
+    await this.confirmWithPasskey();
+    if (attempt !== this.recoveryAttempt) throw new PasskeyCancelledError();
   }
 
   async startRecoveryReplacement(): Promise<SetupResult> {
-    await this.confirmWithPasskey();
+    await this.confirmRecoveryChange();
     if (this.unfinishedRecovery().length > 0) {
       throw new Error('A new recovery key is already waiting. Finish or undo it first.');
     }
-    const recoveryKey = generateRecoveryKey();
-    await this.beginReplacement(recoveryKey);
-    return { recoveryKey };
+    const newKey = generateRecoveryKey();
+    this.replacement = { newKey, wraps: this.recoveryWraps() };
+    return { recoveryKey: newKey };
   }
 
-  async resumeRecoveryReplacement(): Promise<void> {
-    await this.confirmWithPasskey();
-    if (this.unfinishedRecovery().length === 0) throw new RecoveryChangedError(false);
-    await this.beginReplacement();
+  async resumeRecoveryReplacement(): Promise<RecoveryOutcome | undefined> {
+    const shown = this.recoveryWraps();
+    await this.confirmRecoveryChange();
+    if (this.unfinishedRecovery().length > 0) {
+      this.replacement = { wraps: this.recoveryWraps() };
+      return undefined;
+    }
+    this.left = shown;
+    return this.checkRecovery();
   }
 
   cancelRecoveryReplacement(): void {
+    if (this.isRecoveryUnchecked && this.replacement) this.left = this.replacement.wraps;
+    this.recoveryAttempt++;
     this.replacement = undefined;
   }
 
-  async finishRecoveryReplacement(typed: string): Promise<void> {
+  async finishRecoveryReplacement(typed: string): Promise<RecoveryOutcome> {
     const { replacement } = this;
     if (!replacement) throw new LockedError();
-    const typedKey = normalizeRecoveryKey(typed);
+    const key = normalizeRecoveryKey(typed);
     const { newKey } = replacement;
-    if (typedKey === undefined || (newKey !== undefined && typedKey !== newKey)) {
+    if (key === undefined || (newKey !== undefined && key !== newKey)) {
       throw new NotNewRecoveryKeyError();
     }
+    const { identity } = this.requireWritable();
+    const outcome = await this.changeRecovery(() =>
+      this.replaceRecovery(replacement, { key, identity }),
+    );
+    if (outcome.works === 'new') {
+      // The new key is in place whatever becomes of its date, which `recoveryInfo` makes up for.
+      const madeAt = this.now();
+      await this.save((draft) => setRecoveryDate(draft, madeAt)).catch(() => undefined);
+    }
+    const canTryAgain =
+      outcome.works === 'unknown' || (outcome.works === 'old' && outcome.newKey !== 'removed');
+    if (!canTryAgain && this.replacement === replacement) this.replacement = undefined;
+    return outcome;
+  }
+
+  async undoRecoveryReplacement(): Promise<RecoveryOutcome> {
+    const shown = this.recoveryWraps();
+    await this.confirmRecoveryChange();
+    // The ones the person saw, which may be gone or in place by now.
+    const wraps = shown.fresh.length > 0 ? shown : this.recoveryWraps();
+    this.replacement = undefined;
+    // For a lock meanwhile.
+    this.left = wraps;
+    const outcome = await this.changeRecovery(async () => {
+      const isShown = (key: string) =>
+        wraps.fresh.some((bytes) => isSameBytes(bytes, this.waitingRecovery[key]?.bytes));
+      // What a failure left is in the outcome.
+      await this.removeWaiting(isShown).catch(() => undefined);
+      return this.whichWorks(wraps);
+    });
+    this.forgetLeft(wraps, outcome);
+    return outcome;
+  }
+
+  async checkRecovery(): Promise<RecoveryOutcome | undefined> {
+    const { left } = this;
+    if (!left) return undefined;
+    this.requireUnlocked();
+    const outcome = await this.changeRecovery(() => this.whichWorks(left));
+    this.forgetLeft(left, outcome);
+    return outcome;
+  }
+
+  /** Nothing is left to check once an outcome was found, and Keys is open to say it. */
+  private forgetLeft(wraps: RecoveryWraps, { works }: RecoveryOutcome): void {
+    const isOpen = this.identity !== undefined;
+    if (works !== 'unknown' && isOpen && this.left === wraps) this.left = undefined;
+  }
+
+  /** Runs one step on the recovery key, and shows what it found in Settings. */
+  private async changeRecovery(step: () => Promise<RecoveryOutcome>): Promise<RecoveryOutcome> {
     try {
-      await this.enqueue(() => this.replaceRecovery(replacement, typedKey));
+      return await this.enqueue(step);
     } finally {
       this.updateRecovery();
     }
-    if (this.replacement === replacement) this.replacement = undefined;
-    // The new key is in place whatever becomes of its date, which `recoveryInfo` makes up for.
-    const madeAt = this.now();
-    await this.save((draft) => setRecoveryDate(draft, madeAt)).catch(() => undefined);
+  }
+
+  /**
+   * Which recovery key works: the only answer anything said about it may come from. Reads the
+   * wrap in place from the server now, whatever earlier answers said. Every way of replacing,
+   * finishing, undoing and trying again ends here.
+   *
+   * `typed` is the new key when the person just typed it. It's tested against the wrap in
+   * place, unless the outcome says nothing against it.
+   */
+  private async whichWorks(
+    wraps: RecoveryWraps,
+    typed?: TypedRecoveryKey,
+  ): Promise<RecoveryOutcome> {
+    const outcome = await this.readWhichWorks(wraps, typed).catch((): RecoveryOutcome => ({
+      works: 'unknown',
+    }));
+    this.isRecoveryUnchecked = outcome.works === 'unknown';
+    return outcome;
+  }
+
+  private async readWhichWorks(
+    wraps: RecoveryWraps,
+    typed: TypedRecoveryKey | undefined,
+  ): Promise<RecoveryOutcome> {
+    let live = await this.readRecovery();
+    if (this.isFreshWaiting(wraps)) wraps.isStored = true;
+    else if (wraps.isStored && isSameBytes(live, wraps.old)) {
+      // Undone, unless a swap that had already found the new wrap is on its last write.
+      await new Promise((resolve) => {
+        setTimeout(resolve, this.swapSettleMs);
+      });
+      live = await this.readRecovery();
+    }
+    const isWaiting = this.isFreshWaiting(wraps);
+    const isOld = isSameBytes(live, wraps.old);
+    if (isOld && isWaiting) return { works: 'old', newKey: 'waiting' };
+    if (typed ? await this.opens(typed, live) : isOneOf(wraps.fresh, live)) return { works: 'new' };
+    if (isOld) return { works: 'old', newKey: wraps.isStored ? 'removed' : 'not-stored' };
+    return { works: 'another', isNewKeyWaiting: isWaiting };
+  }
+
+  /** Whether the typed key gives the vault key. Throws when that can't be told. */
+  private async opens(
+    { key, identity, opened }: TypedRecoveryKey,
+    bytes: Uint8Array,
+  ): Promise<boolean> {
+    if (opened && isSameBytes(opened, bytes)) return true;
+    try {
+      return (await this.options.crypto.unwrapWithPassphrase(key, bytes)) === identity;
+    } catch (error) {
+      if (errorMessage(error).startsWith(WRONG_PASSPHRASE)) return false;
+      throw error;
+    }
+  }
+
+  /** Reads the recovery wraps from the server, and returns the one in place. */
+  private async readRecovery(): Promise<Uint8Array> {
+    await this.pullRecovery();
+    const current = this.slotFiles[RECOVERY_KEY];
+    if (!current) throw new Error(NO_RECOVERY_FILE);
+    return current.bytes;
+  }
+
+  private isFreshWaiting({ fresh }: RecoveryWraps): boolean {
+    return this.unfinishedRecovery().some(([, { bytes }]) => isOneOf(fresh, bytes));
+  }
+
+  private async replaceRecovery(
+    replacement: RecoveryReplacement,
+    { key, identity }: TypedRecoveryKey,
+  ): Promise<RecoveryOutcome> {
+    const { newKey, wraps } = replacement;
+    const typed: TypedRecoveryKey = { key, identity };
+    if (newKey === undefined) {
+      typed.opened = await this.openedBy(typed, wraps.fresh);
+      if (!typed.opened) return this.finishWithOther(wraps, typed);
+    }
+    // What a failure left is in the outcome.
+    await this.putInPlace(replacement, typed).catch(() => undefined);
+    const outcome = await this.whichWorks(wraps, typed);
+    const { made } = replacement;
+    if (outcome.works !== 'another' || !outcome.isNewKeyWaiting || !made) return outcome;
+    // Another key won, so this one mustn't stay a way in that nobody expects.
+    await this.removeWaiting((name) => name === made.key).catch(() => undefined);
+    return this.whichWorks(wraps, typed);
+  }
+
+  /** What was typed opens none of the new wraps. It may be a key put in place meanwhile. */
+  private async finishWithOther(
+    wraps: RecoveryWraps,
+    typed: TypedRecoveryKey,
+  ): Promise<RecoveryOutcome> {
+    const { works } = await this.whichWorks(wraps);
+    const outcome = works === 'another' ? await this.whichWorks(wraps, typed) : undefined;
+    if (outcome?.works === 'new') return outcome;
+    throw new NotNewRecoveryKeyError();
+  }
+
+  private async openedBy(
+    typed: TypedRecoveryKey,
+    wraps: Uint8Array[],
+  ): Promise<Uint8Array | undefined> {
+    for (const bytes of wraps) {
+      // oxlint-disable-next-line no-await-in-loop -- stops at the first, and there is mostly one
+      if (await this.opens(typed, bytes)) return bytes;
+    }
+    return undefined;
   }
 
   /**
    * Stores the new wrap, proves it opens, then puts it in place. Until that last step the
    * old wrap is untouched. Every step can be done again, so a retry goes on where it stopped.
+   * Stops when it finds that another device was first; `whichWorks` says how it ended.
    */
-  private async replaceRecovery(replacement: RecoveryReplacement, typedKey: string): Promise<void> {
+  private async putInPlace(
+    replacement: RecoveryReplacement,
+    typed: TypedRecoveryKey,
+  ): Promise<void> {
     const { storage } = this.options;
-    const { identity } = this.requireWritable();
-    await this.pullSlots();
-    const wrap = (replacement.wrap ??= await this.newRecoveryWrap(replacement, identity, typedKey));
-    const current = this.slotFiles[RECOVERY_KEY];
-    const inPlace = current && (await sha256Hex(current.bytes));
-    if (inPlace === wrap.sha256) return this.removeWaiting(() => true);
-    if (inPlace !== replacement.replaces) return this.giveUpReplacing(replacement);
-    try {
-      await this.storeRecoveryWrap(wrap);
-      if (!(await this.opensVault(wrap, identity, typedKey))) {
-        await storage.delete(wrap.key);
-        throw new Error('The server didn’t keep the new key as sent.');
-      }
-      // Any other one waiting would go on opening the vault after this one is in place.
-      await this.removeWaiting((key) => key !== wrap.key);
-    } catch (cause) {
-      throw new RecoveryInterruptedError({ cause });
+    const { newKey, wraps } = replacement;
+    if (newKey !== undefined && !replacement.made) {
+      const { crypto } = this.options;
+      const bytes = await crypto.wrapWithPassphrase(newKey, typed.identity, this.recoveryLogN);
+      replacement.made = { key: waitingRecoveryKey(newId()), bytes };
+      wraps.fresh.push(bytes);
     }
-    if (this.requireWritable().identity !== identity) throw new LockedError();
-    try {
-      const { key: from, sha256 } = wrap;
-      await storage.replaceRecovery({ from, sha256, replaces: replacement.replaces });
-    } catch (cause) {
-      const isRefused =
-        cause instanceof ApiRequestError &&
-        (cause.code === 'changed' || cause.code === 'not-found');
-      if (isRefused) return this.giveUpReplacing(replacement);
-      // Only the answer may be lost.
-      if (!(await this.isInPlace(wrap.sha256))) throw new RecoveryInterruptedError({ cause });
+    const fresh = replacement.made?.bytes ?? typed.opened;
+    const live = await this.readRecovery();
+    // In place since an earlier try, with only the copies to remove.
+    if (fresh && isSameBytes(live, fresh)) return this.removeWaiting(() => true);
+    if (!isSameBytes(live, wraps.old)) return undefined;
+    const wrap = await this.storedWrap(replacement, fresh);
+    if (!wrap) return undefined;
+    if (!(await this.opensStored(wrap, typed))) {
+      wraps.isStored = false;
+      return this.removeWaiting((key) => key === wrap.key);
     }
-    const { [wrap.key]: placed, ...waiting } = this.waitingRecovery;
-    this.waitingRecovery = waiting;
-    const uploaded = placed?.uploaded ?? this.now();
-    this.slotFiles = { ...this.slotFiles, [RECOVERY_KEY]: { bytes: wrap.bytes, uploaded } };
+    typed.opened = wrap.bytes;
+    // Any other one waiting would go on opening the vault after this one is in place.
+    await this.removeWaiting((key) => key !== wrap.key);
+    if (this.requireWritable().identity !== typed.identity) throw new LockedError();
+    const [sha256, replaces] = await Promise.all([sha256Hex(wrap.bytes), sha256Hex(wraps.old)]);
+    return storage.replaceRecovery({ from: wrap.key, sha256, replaces });
   }
 
-  /** A new wrap for a new key, or the waiting one that `typedKey` opens. */
-  private async newRecoveryWrap(
-    { newKey }: RecoveryReplacement,
-    identity: string,
-    typedKey: string,
-  ): Promise<NonNullable<RecoveryReplacement['wrap']>> {
-    const { crypto } = this.options;
-    if (newKey !== undefined) {
-      const bytes = await crypto.wrapWithPassphrase(newKey, identity, this.recoveryLogN);
-      return { key: waitingRecoveryKey(newId()), bytes, sha256: await sha256Hex(bytes) };
-    }
-    const waiting = this.unfinishedRecovery();
-    // None left: another device may have finished with this very key.
-    const inPlace = Object.entries(this.slotFiles).filter(([key]) => key === RECOVERY_KEY);
-    for (const [key, { bytes }] of waiting.length > 0 ? waiting : inPlace) {
-      // oxlint-disable-next-line no-await-in-loop -- stops at the first
-      const secret = await crypto.unwrapWithPassphrase(typedKey, bytes).catch(() => undefined);
-      // oxlint-disable-next-line no-await-in-loop -- returns
-      if (secret === identity) return { key, bytes, sha256: await sha256Hex(bytes) };
-    }
-    throw waiting.length > 0 ? new NotNewRecoveryKeyError() : new RecoveryChangedError(false);
-  }
-
-  private async storeRecoveryWrap({
-    key,
-    bytes,
-  }: NonNullable<RecoveryReplacement['wrap']>): Promise<void> {
-    if (key in this.waitingRecovery) return;
-    const uploaded = await this.options.storage.put(key, bytes).catch((error: unknown) => {
-      // An earlier try stored it and lost the answer.
-      if (error instanceof ConflictError) return undefined;
-      throw error;
-    });
+  /** The waiting wrap with the bytes of `fresh`, stored now if it never was. */
+  private async storedWrap(
+    { made, wraps }: RecoveryReplacement,
+    fresh: Uint8Array | undefined,
+  ): Promise<RecoveryWrap | undefined> {
+    const waiting = this.unfinishedRecovery().find(([, file]) => isSameBytes(file.bytes, fresh));
+    if (waiting) return { key: waiting[0], bytes: waiting[1].bytes };
+    // Stored before and gone now: another device undid it.
+    if (!made || wraps.isStored) return undefined;
+    const uploaded = await this.options.storage
+      .put(made.key, made.bytes)
+      .catch((error: unknown) => {
+        // An earlier try stored it and lost the answer.
+        if (error instanceof ConflictError) return undefined;
+        throw error;
+      });
+    wraps.isStored = true;
     this.waitingRecovery = {
       ...this.waitingRecovery,
-      [key]: { bytes, uploaded: uploaded ?? this.now() },
+      [made.key]: { bytes: made.bytes, uploaded: uploaded ?? this.now() },
     };
+    return made;
   }
 
-  /** Whether the stored wrap, fetched back, gives the vault key for what was typed. */
-  private async opensVault(
-    { key, sha256 }: NonNullable<RecoveryReplacement['wrap']>,
-    identity: string,
-    typedKey: string,
-  ): Promise<boolean> {
+  /** Whether the stored wrap, fetched back, has the same bytes and opens with what was typed. */
+  private async opensStored({ key, bytes }: RecoveryWrap, typed: TypedRecoveryKey) {
     const stored = await this.options.storage.get(key);
-    if ((await sha256Hex(stored)) !== sha256) return false;
-    return (await this.options.crypto.unwrapWithPassphrase(typedKey, stored)) === identity;
-  }
-
-  private async isInPlace(sha256: string): Promise<boolean> {
-    try {
-      return (await sha256Hex(await this.options.storage.get(RECOVERY_KEY))) === sha256;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Another device changed the recovery key first. A wrap this device just made goes, so its
-   * key doesn't stay a way in that nobody expects.
-   */
-  private async giveUpReplacing({ newKey, wrap }: RecoveryReplacement): Promise<never> {
-    this.replacement = undefined;
-    if (newKey !== undefined && wrap) {
-      await this.removeWaiting((key) => key === wrap.key).catch(() => undefined);
-    }
-    await this.pullSlots().catch(() => undefined);
-    throw new RecoveryChangedError(newKey !== undefined);
+    return isSameBytes(stored, bytes) && this.opens({ ...typed, opened: undefined }, stored);
   }
 
   private async removeWaiting(isUnwanted: (key: string) => boolean): Promise<void> {
@@ -1722,16 +1892,6 @@ export class Session implements VaultSession {
       await this.options.storage.delete(key);
       const { [key]: _removed, ...rest } = this.waitingRecovery;
       this.waitingRecovery = rest;
-    }
-  }
-
-  async undoRecoveryReplacement(): Promise<void> {
-    await this.confirmWithPasskey();
-    this.replacement = undefined;
-    try {
-      await this.enqueue(() => this.removeWaiting(() => true));
-    } finally {
-      this.updateRecovery();
     }
   }
 

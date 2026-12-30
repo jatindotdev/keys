@@ -6,6 +6,7 @@ import {
   MoreHorizontalIcon,
   PencilEdit01Icon,
 } from '@hugeicons/core-free-icons';
+import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -26,7 +27,8 @@ import type { RecoveryInfo } from '@/vault/types';
 
 import { formatDate } from '../credential/format';
 import { guessDeviceName } from '../gate/device-name';
-import { openRecoveryChange, takeReturning } from '../gate/recovery-change';
+import { openRecoveryChange, type RecoveryChange, takeReturning } from '../gate/recovery-change';
+import { endingOfChecking, endingOfUndo } from '../gate/recovery-ending';
 import { DeleteTagConfirm } from '../tags/tag-sheet';
 import { TagTile } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
@@ -373,8 +375,13 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
 
 /** The recovery key's date, and replacing it. Half done, it offers to finish or undo instead. */
 // @action recovery.when
-function RecoveryRow({ recovery: { madeAt, unfinishedSince } }: { recovery: RecoveryInfo }) {
+function RecoveryRow({
+  recovery: { madeAt, unfinishedSince, isUnchecked },
+}: {
+  recovery: RecoveryInfo;
+}) {
   const { session } = useSession();
+  const { history } = useRouter();
   const readOnly = useReadOnly();
   const [undoing, setUndoing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -384,12 +391,28 @@ function RecoveryRow({ recovery: { madeAt, unfinishedSince } }: { recovery: Reco
     if (takeReturning()) opener.current?.focus();
   }, []);
 
+  // The pressed button is off meanwhile, and may be another one after.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) opener.current?.focus();
+    wasBusy.current = busy;
+  }, [busy]);
+
+  function open(change: RecoveryChange) {
+    openRecoveryChange(change, history, () => {
+      session.cancelPasskey();
+      session.cancelRecoveryReplacement();
+    });
+  }
+
   // @action recovery.undo
   async function undo() {
     setBusy(true);
     try {
-      await session.undoRecoveryReplacement();
-      toast.success('Undone. Only your old key works.');
+      const ending = endingOfUndo(await session.undoRecoveryReplacement());
+      if (!('toast' in ending)) open(ending);
+      else if (ending.isError) toast.error(ending.toast);
+      else toast.success(ending.toast);
     } catch (error) {
       toast.error(errorMessage(error, 'Couldn’t undo it. Try again.'));
     } finally {
@@ -397,31 +420,44 @@ function RecoveryRow({ recovery: { madeAt, unfinishedSince } }: { recovery: Reco
     }
   }
 
+  // @action recovery.check
+  async function check() {
+    setBusy(true);
+    try {
+      const outcome = await session.checkRecovery();
+      if (outcome) open(endingOfChecking(outcome));
+    } catch (error) {
+      toast.error(errorMessage(error, 'Couldn’t check. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  let caption = `Shown once, on ${formatDate(madeAt)}. It opens the vault and your backups if every passkey is lost. Keep it printed somewhere safe.`;
+  if (isUnchecked) {
+    caption = 'Keys couldn’t check which recovery key works. Keep both until it can.';
+  } else if (unfinishedSince) {
+    caption = `You started replacing it on ${formatDate(unfinishedSince)}. The old and the new key both open the vault until you finish.`;
+  }
+
   return (
     <>
-      <Row
-        label="Recovery key"
-        caption={
-          unfinishedSince
-            ? `You started replacing it on ${formatDate(unfinishedSince)}. The old and the new key both open the vault until you finish.`
-            : `Shown once, on ${formatDate(madeAt)}. It opens the vault and your backups if every passkey is lost. Keep it printed somewhere safe.`
-        }
-      >
-        {unfinishedSince ? (
+      <Row label="Recovery key" caption={caption}>
+        {isUnchecked ? (
+          <Button ref={opener} disabled={busy} onClick={() => void check()}>
+            Check again
+          </Button>
+        ) : unfinishedSince ? (
           <>
             <Button disabled={readOnly || busy} onClick={() => setUndoing(true)}>
               Undo
             </Button>
-            <Button
-              ref={opener}
-              disabled={readOnly || busy}
-              onClick={() => openRecoveryChange('finish')}
-            >
+            <Button ref={opener} disabled={readOnly || busy} onClick={() => open('finish')}>
               Finish
             </Button>
           </>
         ) : (
-          <Button ref={opener} disabled={readOnly} onClick={() => openRecoveryChange('replace')}>
+          <Button ref={opener} disabled={readOnly} onClick={() => open('replace')}>
             Replace
           </Button>
         )}
@@ -536,6 +572,8 @@ function today(): string {
 
 function DataGroup({ vault }: { vault: VaultDoc }) {
   const { session, snapshot } = useSession();
+  const { recovery } = snapshot;
+  const hasTwoKeys = recovery?.unfinishedSince !== undefined && !recovery.isUnchecked;
   const [exporting, setExporting] = useState(false);
   const credentials = Object.values(vault.credentials);
   const versions = credentials.reduce((sum, c) => sum + c.versions.length, 0);
@@ -565,7 +603,7 @@ function DataGroup({ vault }: { vault: VaultDoc }) {
     <Group title="Data">
       <Row
         label="Export encrypted backup"
-        caption={`Every object, still encrypted. The age tool and ${snapshot.recovery?.unfinishedSince ? 'either recovery key' : 'your recovery key'} open it.`}
+        caption={`Every object, still encrypted. The age tool and ${hasTwoKeys ? 'either recovery key' : 'your recovery key'} open it.`}
       >
         <Button icon={Download01Icon} disabled={exporting} onClick={() => void exportBackup()}>
           {exporting ? 'Exporting…' : 'Export'}

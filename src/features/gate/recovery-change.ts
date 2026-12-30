@@ -1,4 +1,7 @@
+import type { RouterHistory } from '@tanstack/react-router';
 import { useSyncExternalStore } from 'react';
+
+import type { EndingPage } from './recovery-ending';
 
 /**
  * Whether Settings has replacing the recovery key open. It takes the whole page, like setup,
@@ -8,11 +11,16 @@ export type RecoveryChange =
   /** Make a new key. */
   | 'replace'
   /** Go on with a new key that was stored but never took the old one's place. */
-  | 'finish';
+  | 'finish'
+  /** Say how one ended: after a lock, a check or an undo. */
+  | EndingPage;
 
 let current: RecoveryChange | undefined;
 /** Set as the page closes, so Settings can put focus back on the button that opened it. */
 let returning = false;
+/** Set while the page can't be left: the new key may be taking the old one's place. */
+let held = false;
+let stopListening: (() => void) | undefined;
 const listeners = new Set<() => void>();
 
 function set(next: RecoveryChange | undefined) {
@@ -20,13 +28,51 @@ function set(next: RecoveryChange | undefined) {
   listeners.forEach((listener) => listener());
 }
 
-export function openRecoveryChange(change: RecoveryChange) {
+function closed() {
+  stopListening?.();
+  stopListening = undefined;
+  held = false;
+  returning = true;
+  set(undefined);
+}
+
+/**
+ * Opens the page with a history entry of its own, so the browser's Back closes it, the way
+ * Cancel does. `onLeave` runs when Back does.
+ */
+export function openRecoveryChange(
+  change: RecoveryChange,
+  history: RouterHistory,
+  onLeave: () => void = () => undefined,
+) {
+  if (current !== undefined) {
+    set(change);
+    return;
+  }
+  const push = () => history.push(history.location.href);
+  push();
+  stopListening = history.subscribe(({ action }) => {
+    if (action.type === 'PUSH' || action.type === 'REPLACE') return;
+    if (held) {
+      push();
+      return;
+    }
+    onLeave();
+    closed();
+  });
   set(change);
 }
 
-export function closeRecoveryChange() {
-  returning = current !== undefined;
-  set(undefined);
+/** Closes the page and drops its history entry. */
+export function closeRecoveryChange(history: RouterHistory) {
+  if (current === undefined) return;
+  closed();
+  history.back();
+}
+
+/** Whether Back must stay on the page, as Cancel is off. */
+export function holdRecoveryChange(hold: boolean) {
+  held = hold;
 }
 
 /** Whether Settings is back from the page. True once. */

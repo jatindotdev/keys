@@ -1,0 +1,124 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`what is said when a replacement ends > says these words 1`] = `
+[
+  {
+    "checking": {
+      "text": "It’s in place, so keep it. The old one no longer opens Keys.",
+      "title": "Your new recovery key works",
+    },
+    "outcome": {
+      "works": "new",
+    },
+    "typing": "done",
+    "undo": {
+      "text": "It was in place before Undo, so keep it. The old one no longer opens Keys.",
+      "title": "Your new recovery key works",
+    },
+  },
+  {
+    "checking": {
+      "text": "The new key isn’t in place yet. Keep both, then finish or undo it in Settings.",
+      "title": "Both recovery keys work",
+    },
+    "outcome": {
+      "newKey": "waiting",
+      "works": "old",
+    },
+    "typing": {
+      "line": "The new key isn’t in place yet. Keep both keys and try again.",
+    },
+    "undo": {
+      "isError": true,
+      "toast": "Couldn’t undo it. Both keys still work. Try again.",
+    },
+  },
+  {
+    "checking": {
+      "text": "Nothing was replaced. The new key doesn’t open Keys, so throw it away.",
+      "title": "Your old recovery key still works",
+    },
+    "outcome": {
+      "newKey": "removed",
+      "works": "old",
+    },
+    "typing": {
+      "text": "Another device undid this. The new key doesn’t open Keys, so throw it away.",
+      "title": "Your old recovery key still works",
+    },
+    "undo": {
+      "isError": false,
+      "toast": "Undone. Your old key works, the new one doesn’t.",
+    },
+  },
+  {
+    "checking": {
+      "text": "Nothing was replaced. The new key doesn’t open Keys, so throw it away.",
+      "title": "Your old recovery key still works",
+    },
+    "outcome": {
+      "newKey": "not-stored",
+      "works": "old",
+    },
+    "typing": {
+      "line": "Nothing was replaced. Your old key still works. Try again.",
+    },
+    "undo": {
+      "isError": false,
+      "toast": "Undone. Your old key works, the new one doesn’t.",
+    },
+  },
+  {
+    "checking": {
+      "text": "Another device replaced it. Use the key that device showed.",
+      "title": "Another recovery key is in place",
+    },
+    "outcome": {
+      "isNewKeyWaiting": false,
+      "works": "another",
+    },
+    "typing": {
+      "text": "Another device replaced it first. Use the key it showed. The one you typed doesn’t open Keys, so throw it away.",
+      "title": "Another recovery key is in place",
+    },
+    "undo": {
+      "text": "Another device replaced it. Use the key that device showed.",
+      "title": "Another recovery key is in place",
+    },
+  },
+  {
+    "checking": {
+      "text": "Another device replaced it. Use the key that device showed.",
+      "title": "Another recovery key is in place",
+    },
+    "outcome": {
+      "isNewKeyWaiting": true,
+      "works": "another",
+    },
+    "typing": {
+      "text": "Another device replaced it first. Use the key it showed. Undo this one in Settings.",
+      "title": "Another recovery key is in place",
+    },
+    "undo": {
+      "text": "Another device replaced it. Use the key that device showed.",
+      "title": "Another recovery key is in place",
+    },
+  },
+  {
+    "checking": {
+      "text": "Either recovery key may be the one that works. Keep both, then check again in Settings.",
+      "title": "Keys couldn’t check",
+    },
+    "outcome": {
+      "works": "unknown",
+    },
+    "typing": {
+      "line": "Keys couldn’t check which key works. Keep both keys and try again.",
+    },
+    "undo": {
+      "text": "Either recovery key may be the one that works. Keep both, then check again in Settings.",
+      "title": "Keys couldn’t check",
+    },
+  },
+]
+`;

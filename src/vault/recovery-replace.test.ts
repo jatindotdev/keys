@@ -10,14 +10,17 @@ import {
   NoPasskeyError,
   NotNewRecoveryKeyError,
   ReadOnlyError,
-  RecoveryChangedError,
-  RecoveryInterruptedError,
   Session,
   WrongRecoveryKeyError,
 } from './session';
 import { ApiRequestError, OfflineError, PasskeyHints } from './storage';
 import { FakeHost, FakePasskeys, MemoryStorage, TEST_SCRYPT_LOG_N } from './test/fakes';
 
+const NEW_WORKS = { works: 'new' };
+const BOTH_WORK = { works: 'old', newKey: 'waiting' };
+const NOT_STORED = { works: 'old', newKey: 'not-stored' };
+const UNDONE = { works: 'old', newKey: 'removed' };
+const ANOTHER_WORKS = { works: 'another', isNewKeyWaiting: false };
 const WRONG_KEY = 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA';
 let dbCount = 0;
 
@@ -31,6 +34,7 @@ function device(storage: MemoryStorage, passkeys = new FakePasskeys()) {
     rpId: 'localhost',
     host,
     recoveryLogN: TEST_SCRYPT_LOG_N,
+    swapSettleMs: 1,
   });
   return { session, host, passkeys };
 }
@@ -77,7 +81,7 @@ async function halfDone() {
   const { session, storage } = world;
   const { recoveryKey: newKey } = await session.startRecoveryReplacement();
   storage.beforeSwap = () => Promise.reject(new OfflineError());
-  await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(RecoveryInterruptedError);
+  expect(await session.finishRecoveryReplacement(newKey)).toEqual(BOTH_WORK);
   storage.beforeSwap = undefined;
   return { ...world, newKey };
 }
@@ -128,7 +132,7 @@ describe('replacing the recovery key', () => {
     storage.beforeSwap = () => Promise.reject(new OfflineError());
     for (const typed of [WRONG_KEY, newKey]) {
       const said = await session.finishRecoveryReplacement(typed).then(
-        () => '',
+        (outcome) => JSON.stringify(outcome),
         (error: unknown) => (error instanceof Error ? `${error.stack} ${String(error.cause)}` : ''),
       );
       expect(said).not.toBe('');
@@ -181,9 +185,7 @@ describe('a replacement that stops part way', () => {
     const { session, storage, oldKey } = await setUp();
     const { recoveryKey: newKey } = await session.startRecoveryReplacement();
     storage.beforePut = () => Promise.reject(new OfflineError());
-    await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(
-      RecoveryInterruptedError,
-    );
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual(NOT_STORED);
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
     await session.finishRecoveryReplacement(newKey);
     expect(await opens(storage, [oldKey, newKey])).toEqual([false, true]);
@@ -198,9 +200,7 @@ describe('a replacement that stops part way', () => {
       storage.put = put;
       throw new OfflineError();
     };
-    await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(
-      RecoveryInterruptedError,
-    );
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual(BOTH_WORK);
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, true]);
     await session.finishRecoveryReplacement(newKey);
     expect(await opens(storage, [oldKey, newKey])).toEqual([false, true]);
@@ -215,9 +215,7 @@ describe('a replacement that stops part way', () => {
       if (key.startsWith(WAITING_RECOVERY_PREFIX)) storage.tamper(key, new Uint8Array([1]));
       return get(key);
     };
-    await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(
-      RecoveryInterruptedError,
-    );
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual(NOT_STORED);
     storage.get = get;
     expect(waiting(storage)).toEqual([]);
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
@@ -250,9 +248,7 @@ describe('a replacement that stops part way', () => {
       storage.offline = true;
       throw new OfflineError();
     };
-    await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(
-      RecoveryInterruptedError,
-    );
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual({ works: 'unknown' });
     storage.offline = false;
     await session.finishRecoveryReplacement(newKey);
     expect(await opens(storage, [oldKey, newKey])).toEqual([false, true]);
@@ -265,10 +261,9 @@ describe('a replacement that stops part way', () => {
     storage.now = () => host.time;
     const { recoveryKey: newKey } = await session.startRecoveryReplacement();
     storage.afterSwap = () => {
-      storage.offline = true;
+      storage.beforePut = () => Promise.reject(new OfflineError());
     };
-    await session.finishRecoveryReplacement(newKey);
-    storage.offline = false;
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual(NEW_WORKS);
     expect(await opens(storage, [oldKey, newKey])).toEqual([false, true]);
     const madeAt = new Date(host.time).toISOString();
     await session.refresh();
@@ -282,7 +277,7 @@ describe('a replacement that stops part way', () => {
       session.lock();
       return Promise.resolve();
     };
-    await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(LockedError);
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual(BOTH_WORK);
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, true]);
   });
 
@@ -310,9 +305,9 @@ describe('a replacement that stops part way', () => {
     await other.session.resumeRecoveryReplacement();
     await session.finishRecoveryReplacement(newKey);
     await expect(other.session.finishRecoveryReplacement(oldKey)).rejects.toThrow(
-      RecoveryChangedError,
+      NotNewRecoveryKeyError,
     );
-    await other.session.finishRecoveryReplacement(newKey);
+    expect(await other.session.finishRecoveryReplacement(newKey)).toEqual(NEW_WORKS);
     expect(await opens(storage, [oldKey, newKey])).toEqual([false, true]);
   });
 
@@ -320,10 +315,25 @@ describe('a replacement that stops part way', () => {
     const { storage, oldKey, newKey, passkeys } = await halfDone();
     const other = device(storage, passkeys);
     await other.session.unlockWithPasskey();
-    await other.session.undoRecoveryReplacement();
+    const third = device(storage, passkeys);
+    await third.session.unlockWithPasskey();
+    expect(await other.session.undoRecoveryReplacement()).toEqual(UNDONE);
     expect(recoveryOf(other.session)?.unfinishedSince).toBeUndefined();
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
-    await expect(other.session.resumeRecoveryReplacement()).rejects.toThrow(RecoveryChangedError);
+    // Its Settings still showed Finish.
+    expect(await third.session.resumeRecoveryReplacement()).toEqual(UNDONE);
+    expect(recoveryOf(third.session)?.unfinishedSince).toBeUndefined();
+  });
+
+  it('is undone by a device that hadn’t heard of it before', async () => {
+    const { session, storage, oldKey, passkeys } = await setUp();
+    const other = device(storage, passkeys);
+    await other.session.unlockWithPasskey();
+    const { recoveryKey: newKey } = await session.startRecoveryReplacement();
+    storage.beforeSwap = () => Promise.reject(new OfflineError());
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual(BOTH_WORK);
+    expect(await other.session.undoRecoveryReplacement()).toEqual(UNDONE);
+    expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
   });
 
   it('isn’t shown when only removing the waiting copy failed', async () => {
@@ -353,7 +363,7 @@ describe('two devices', () => {
       storage.beforeSwap = undefined;
       await other.session.finishRecoveryReplacement(theirs);
     };
-    await expect(session.finishRecoveryReplacement(mine)).rejects.toThrow(RecoveryChangedError);
+    expect(await session.finishRecoveryReplacement(mine)).toEqual(ANOTHER_WORKS);
     expect(await opens(storage, [oldKey, mine, theirs])).toEqual([false, false, true]);
     expect(waiting(storage)).toEqual([]);
   });
@@ -365,7 +375,7 @@ describe('two devices', () => {
     const { recoveryKey: mine } = await session.startRecoveryReplacement();
     const { recoveryKey: theirs } = await other.session.startRecoveryReplacement();
     await other.session.finishRecoveryReplacement(theirs);
-    await expect(session.finishRecoveryReplacement(mine)).rejects.toThrow(RecoveryChangedError);
+    expect(await session.finishRecoveryReplacement(mine)).toEqual(ANOTHER_WORKS);
     expect(await opens(storage, [mine, theirs])).toEqual([false, true]);
   });
 
@@ -397,6 +407,87 @@ describe('two devices', () => {
     );
     await stale[1]!.session.unlockWithRecovery(newKey);
     expect(stale[1]!.session.getSnapshot().status.kind).toBe('unlocked');
+  });
+});
+
+describe('leaving part way', () => {
+  it('a lock with the new key on screen says afterwards that nothing was replaced', async () => {
+    const { session, storage, oldKey } = await setUp();
+    const { recoveryKey: newKey } = await session.startRecoveryReplacement();
+    session.lock();
+    await session.unlockWithPasskey();
+    expect(await session.checkRecovery()).toEqual(NOT_STORED);
+    expect(await session.checkRecovery()).toBeUndefined();
+    expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
+  });
+
+  it('a lock once it’s over, or after leaving, has nothing to say', async () => {
+    const { session } = await setUp();
+    const { recoveryKey: newKey } = await session.startRecoveryReplacement();
+    await session.finishRecoveryReplacement(newKey);
+    await session.startRecoveryReplacement();
+    session.cancelRecoveryReplacement();
+    session.lock();
+    await session.unlockWithPasskey();
+    expect(await session.checkRecovery()).toBeUndefined();
+  });
+
+  it('leaving while the passkey is being confirmed starts nothing', async () => {
+    const { session, storage } = await setUp();
+    const list = storage.list.bind(storage);
+    storage.list = (prefix) => {
+      session.cancelRecoveryReplacement();
+      return list(prefix);
+    };
+    await expect(session.startRecoveryReplacement()).rejects.toThrow(PasskeyCancelledError);
+    storage.list = list;
+    session.lock();
+    await session.unlockWithPasskey();
+    expect(await session.checkRecovery()).toBeUndefined();
+  });
+
+  it('leaving when Keys couldn’t check keeps Settings from saying which key works', async () => {
+    const { session, storage } = await setUp();
+    const { recoveryKey: newKey } = await session.startRecoveryReplacement();
+    storage.afterSwap = () => {
+      storage.offline = true;
+    };
+    expect(await session.finishRecoveryReplacement(newKey)).toEqual({ works: 'unknown' });
+    session.cancelRecoveryReplacement();
+    expect(await session.checkRecovery()).toEqual({ works: 'unknown' });
+    expect(recoveryOf(session)?.isUnchecked).toBe(true);
+    storage.offline = false;
+    // A refresh reads the files, but only a check compares them with the keys the person holds.
+    await session.refresh();
+    expect(recoveryOf(session)?.isUnchecked).toBe(true);
+    expect(await session.checkRecovery()).toEqual(NEW_WORKS);
+    expect(recoveryOf(session)?.isUnchecked).toBeUndefined();
+  });
+});
+
+describe('a waiting file removed between the listing and the fetch', () => {
+  it('is left out, on load and at the lock screen', async () => {
+    const { storage, oldKey } = await halfDone();
+    const get = storage.get.bind(storage);
+    storage.get = (key) => {
+      if (key.startsWith(WAITING_RECOVERY_PREFIX)) storage.objects.delete(key);
+      return get(key);
+    };
+    const { session } = device(storage);
+    await session.start();
+    expect(session.getSnapshot().status.kind).toBe('locked');
+    await session.unlockWithRecovery(oldKey);
+    expect(recoveryOf(session)?.unfinishedSince).toBeUndefined();
+  });
+
+  it('any other missing file still is an error', async () => {
+    const { storage } = await setUp();
+    const get = storage.get.bind(storage);
+    storage.get = (key) =>
+      key === RECOVERY_KEY ? Promise.reject(new ApiRequestError(404, 'not-found')) : get(key);
+    const { session } = device(storage);
+    await session.start();
+    expect(session.getSnapshot().status.kind).toBe('unavailable');
   });
 });
 
@@ -434,7 +525,7 @@ it('a refused swap keeps both keys', async () => {
   const { session, storage, oldKey } = await setUp();
   const { recoveryKey: newKey } = await session.startRecoveryReplacement();
   storage.beforeSwap = () => Promise.reject(new ApiRequestError(500, undefined));
-  await expect(session.finishRecoveryReplacement(newKey)).rejects.toThrow(RecoveryInterruptedError);
+  expect(await session.finishRecoveryReplacement(newKey)).toEqual(BOTH_WORK);
   expect(await opens(storage, [oldKey, newKey])).toEqual([true, true]);
 });
 

@@ -1,4 +1,5 @@
 import { Alert02Icon } from '@hugeicons/core-free-icons';
+import { useRouter } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/ui/button';
@@ -6,7 +7,13 @@ import { EmptyState } from '@/ui/empty-state';
 import { useSession } from '@/vault/react';
 import type { SessionStatus } from '@/vault/types';
 
-import { closeRecoveryChange, takeReturning, useRecoveryChange } from './recovery-change';
+import {
+  closeRecoveryChange,
+  openRecoveryChange,
+  takeReturning,
+  useRecoveryChange,
+} from './recovery-change';
+import { endingOfChecking } from './recovery-ending';
 import { ReplaceRecovery } from './replace-recovery';
 import { Setup } from './setup';
 import { useSetupHeld } from './setup-hold';
@@ -22,7 +29,8 @@ import { Unlock } from './unlock';
  * and the lock screen keeps its place too, so it fades out as it was (recovery mode included).
  */
 export function Gate({ children }: { children: ReactNode }) {
-  const { snapshot } = useSession();
+  const { session, snapshot } = useSession();
+  const { history } = useRouter();
   const { status } = snapshot;
   const setupHeld = useSetupHeld();
   const [lastKind, setLastKind] = useState(status.kind);
@@ -38,12 +46,25 @@ export function Gate({ children }: { children: ReactNode }) {
   const unlocked = !setupHeld && status.kind === 'unlocked';
   const recoveryChange = useRecoveryChange();
 
-  // A lock ends it: the vault opens on its own page, with nothing to put focus back on.
+  // A lock ends it: the vault opens on its own page, with nothing to put focus back on. Then
+  // it says what came of the new key, which the person may have saved by now.
   useEffect(() => {
-    if (unlocked) return;
-    closeRecoveryChange();
-    takeReturning();
-  }, [unlocked]);
+    if (!unlocked) {
+      closeRecoveryChange(history);
+      takeReturning();
+      return undefined;
+    }
+    let isStale = false;
+    async function sayWhatBecame() {
+      const outcome = await session.checkRecovery();
+      if (outcome && !isStale) openRecoveryChange(endingOfChecking(outcome), history);
+    }
+    // Fails when Keys locks again meanwhile. The next unlock says it.
+    sayWhatBecame().catch(() => undefined);
+    return () => {
+      isStale = true;
+    };
+  }, [unlocked, session, history]);
 
   return (
     <>
