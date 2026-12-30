@@ -114,11 +114,16 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 
 1. Keys shows the new key once. Nothing is stored yet, so leaving here changes nothing.
 2. You type the whole key back.
-3. Keys stores the new file as `recovery/<id>.age`, fetches it back, opens it with what you typed, and checks that it holds the vault key (`replaceRecovery` in `src/vault/session.ts`).
+3. Keys stores the new file as `recovery/<id>.age`, fetches it back, opens it with what you typed, and checks that it holds the vault key (`putInPlace` in `src/vault/session.ts`).
 4. Only then does the Worker put it in place as `keys/recovery.age`, in one write (`PUT /api/recovery`). From that moment the old key no longer opens Keys.
+5. Keys reads `keys/recovery.age` once more and says which key works from that, not from the Worker's answer (`whichWorks`). It does the same after **Finish** and **Undo**.
 
 - **There is always a working key.** If it stops between 3 and 4, both keys open the vault, in the web app and in `keys login`. **Settings** says so and offers **Finish** (type the new key) and **Undo** (keep the old one).
+- **When Keys can't read the file afterwards,** it says so. Keep both keys, and press **Check again** in **Settings** once you're online.
+- **When Keys locks part way,** it says at the next unlock which key works.
+- **Undo can come too late,** when the new key took its place a moment before. Keys then says to keep the new key.
 - **Two devices at once:** one wins. The other says so, and its new key is not kept.
+- **Typing or pasting the key:** any kind of dash or space is ignored, here, on the lock screen and in `keys login`.
 - **Not while Keys is read only.**
 - **An app or lock screen left open from an older version of Keys** may take the old key until it is reloaded.
 
@@ -129,7 +134,7 @@ The Worker keeps the replaced file for 7 days as `retired/<time>-<start of its S
 **If the old key was stolen,** delete that file now:
 
 1. In the Cloudflare dashboard, open **R2 Object Storage** › `keys-vault` (or your bucket's name) › `retired`.
-2. Delete the file with the time you replaced the key. Times are in UTC.
+2. Delete the file with the time you replaced the key. Times are in UTC. If others end with the same characters, delete them too: they are the same file.
 
 **If you didn't replace the key,** put the file back. First keep the other person out: end their session in Cloudflare Access.
 
