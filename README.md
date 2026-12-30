@@ -174,6 +174,10 @@ Every save keeps the ones before it. Keys says the newest can't be opened and of
 
 Unlock with your recovery key, then add a new passkey in Settings. If you lose every passkey and the recovery key, the vault can't be opened. Nobody can reset it.
 
+### What if setup couldn't make my recovery key?
+
+Your vault still works with your passkey. Create a recovery key in Settings. [How it works](docs/security-model.md#a-vault-without-a-recovery-key).
+
 ### What if I lose my recovery key, or someone sees it?
 
 Replace it in Settings. You need a passkey, and the old key stops working in Keys once you've typed the new one back. Someone with the old key and their own copy of the files can still open that copy. [How it works](docs/security-model.md#replacing-the-recovery-key).

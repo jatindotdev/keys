@@ -83,6 +83,7 @@ On your main computer, in a browser from the list above:
 4. **Save your recovery key.** Print it, download it or copy it, and keep it offline.
    - It opens the vault if every passkey is lost. Keys shows it only now.
    - Tick **I saved my recovery key**.
+   - If Keys says your recovery key isn't ready, the vault works anyway. Create the key in **Settings** › **Recovery key**.
 5. **Check your recovery key:** type the groups it asks for.
 6. You're in. On another device, open the same address: a synced passkey (iCloud Keychain, Google Password Manager) unlocks it, or add one in **Settings**.
 

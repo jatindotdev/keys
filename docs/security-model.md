@@ -29,7 +29,7 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 - **Passkeys:** the PRF output never leaves the browser. A passkey belongs to the hostname that made it (`rpIdFor` in `src/vault/passkeys.ts`), so it works only on your Keys' own domain.
   - A synced passkey (iCloud Keychain, Google Password Manager) carries its PRF secret with it. Whoever gets into that Apple or Google account can open the passkey's slot.
 - **Secure Enclave:** the private key can't leave the chip. It's created with `.userPresence` and `WhenUnlockedThisDeviceOnly`, so every use asks for Touch ID or the Mac's password. The CLI keeps only the key's encrypted handle, in `enclave.key`.
-- **Recovery key:** 28 characters from a 32-letter alphabet, 140 random bits (`generateRecoveryKey`). Shown once, at setup or when you replace it. With the bucket's files and this key, the plain `age` tool opens everything, without Keys.
+- **Recovery key:** 28 characters from a 32-letter alphabet, 140 random bits (`generateRecoveryKey`). Shown once: at setup, or when you create or replace it in Settings. With the bucket's files and this key, the plain `age` tool opens everything, without Keys.
 
 ### What stays in memory only
 
@@ -47,7 +47,7 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 - Through the Worker, objects are created, never overwritten, except `keys/recovery.age` when you [replace the recovery key](#replacing-the-recovery-key). R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
 - Vault versions follow each other: the Worker creates `vault/<n>.age` only when `vault/<n-1>.age` exists (version 1 needs none).
 - Only unlock slots, and a new recovery key's file that isn't in use yet, can be deleted through the Worker (`isDeletableKey` in `shared/objects.ts`), and only by a person signed in through Access. A service token gets `403 person-only`. `keys/recovery.age`, vault versions and files can't be deleted by anyone.
-- Only a signed-in person can add or replace a recovery key's file. A service token can't.
+- Only a signed-in person can add or replace a recovery key's file. A service token can't. Adding works only while there is none: setup does it, or **Settings** when [setup couldn't](#a-vault-without-a-recovery-key). The Worker refuses a file that isn't encrypted to a passphrase, but can't tell whether anyone has the key.
 - These are Worker rules, not R2 rules. Cloudflare, or anyone with your R2 credentials or dashboard, can overwrite, delete or replay any object. See "What Keys doesn't protect against".
 
 ### Cloudflare
@@ -105,8 +105,26 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 
 - **Lost a device:** unlock on another one, then remove its passkey or CLI slot in **Settings**.
 - **Lost every passkey:** unlock with the recovery key, then add a new passkey in **Settings**.
+- **No recovery key yet:** [create one](#a-vault-without-a-recovery-key) while a passkey still works.
 - **Lost or leaked recovery key:** [replace it](#replacing-the-recovery-key) while a passkey still works.
 - **Lost every passkey and the recovery key:** the vault can't be opened. Nobody can reset it, Cloudflare and the author included.
+
+### A vault without a recovery key
+
+Setup stores the passkey's file, then the vault, then the recovery key's file. It tries each one a few times. If the last one still fails, your vault is open and works, and Keys says the recovery key isn't ready. Until you have one, losing every passkey means losing the vault.
+
+**Settings** › **Recovery key** › **Create** makes one:
+
+1. It asks for a passkey and shows the new key once. Nothing is stored yet.
+2. You type the whole key back. Keys makes the file, and checks that what you typed opens it and gives the vault key.
+3. The Worker stores it as `keys/recovery.age`, in one write that it refuses if there is one already.
+4. Keys reads the file back, opens it with what you typed, and only then says the key works.
+
+- **Create shows only when there really is none:** the server's list came back without the file, and asking for the file itself said it doesn't exist. When Keys can't tell, it offers **Check again**.
+- **Two devices at once:** one wins. The other says so.
+- **If setup's file did arrive but Keys never heard back,** nobody was shown that key. **Settings** says Keys can't tell if it was ever shown, and you can replace it.
+- **If a new key was waiting to replace a file that is now gone,** that key still opens Keys, and **Settings** says so. Creating another one ends it.
+- **Backups from before you created the key** don't hold its file, so it can't open them.
 
 ### Replacing the recovery key
 
