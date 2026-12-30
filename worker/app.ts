@@ -32,6 +32,33 @@ function fail(error: ApiError) {
  */
 export const app = new Hono<{ Bindings: Bindings; Variables: { caller: Caller } }>();
 
+/** For `/api`, which answers with data and never a page: nothing in it may run, load or be framed. */
+const API_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cross-origin-resource-policy': 'same-origin',
+};
+
+/**
+ * A year of https only for this host. Not `includeSubDomains`: a self-hoster's other
+ * hosts aren't ours to decide. Browsers ignore it over http, so local dev is unaffected.
+ */
+const HSTS = `max-age=${365 * 24 * 60 * 60}`;
+
+/**
+ * First, so refusals and errors get the headers too. An answer's own header wins: an
+ * icon has a policy of its own (`iconResponse`).
+ */
+app.use('*', async (c, next) => {
+  await next();
+  c.res.headers.set('strict-transport-security', HSTS);
+  if (!c.req.path.startsWith('/api/')) return;
+  for (const [name, value] of Object.entries(API_HEADERS)) {
+    if (!c.res.headers.has(name)) c.res.headers.set(name, value);
+  }
+});
+
 /**
  * Every route needs a caller Access let in: a signed-in person or a service token
  * (the CLI). Both may read and create; only a person may delete.

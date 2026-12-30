@@ -243,6 +243,73 @@ describe('storage API', () => {
   });
 });
 
+describe('API headers', () => {
+  const closed = {
+    DEV_SKIP_ACCESS: undefined,
+    ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+    ACCESS_AUD: 'aud',
+  };
+
+  it('are on every answer: data, errors, refusals and unknown paths', async () => {
+    const { bucket } = fakeBucket();
+    const bindings = env(bucket);
+    await put(vaultKey(1), 'a', bindings);
+    const broken = env({ list: () => Promise.reject(new Error('R2 is down')) });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const answers: [number, Response][] = [
+      [200, await app.request('/api/objects', {}, bindings)],
+      [200, await app.request(`/api/objects/${vaultKey(1)}`, {}, bindings)],
+      [200, await app.request('/api/version', {}, bindings)],
+      [201, await put(vaultKey(2), 'b', bindings)],
+      [204, await app.request(`/api/objects/${slotKey(ID)}`, { method: 'DELETE' }, bindings)],
+      [404, await app.request('/api/nope', {}, bindings)],
+      [401, await app.request('/api/objects', {}, env(bucket, closed))],
+      [500, await app.request('/api/objects', {}, broken)],
+    ];
+    error.mockRestore();
+    for (const [status, { status: actual, headers }] of answers) {
+      expect(actual).toBe(status);
+      expect(headers.get('content-security-policy')).toContain("default-src 'none'");
+      expect(headers.get('x-content-type-options')).toBe('nosniff');
+      expect(headers.get('referrer-policy')).toBe('no-referrer');
+      expect(headers.get('cross-origin-resource-policy')).toBe('same-origin');
+      expect(headers.get('strict-transport-security')).toBe('max-age=31536000');
+    }
+    expect(answers[1]?.[1].headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('leave an icon its own sandboxed policy', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(png, { headers: { 'content-type': 'image/png' } }),
+    );
+    try {
+      const context = { waitUntil: () => undefined, passThroughOnException: () => undefined };
+      const response = await app.request(
+        '/api/icon?domain=site.com',
+        {},
+        env(fakeBucket().bucket),
+        context as unknown as ExecutionContext,
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-security-policy')).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+      expect(response.headers.get('strict-transport-security')).toBe('max-age=31536000');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leave the page its own policy, with the same https rule', async () => {
+    const response = await app.request('/', {}, env(fakeBucket().bucket));
+    expect(response.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect(response.headers.get('cross-origin-resource-policy')).toBeNull();
+    expect(response.headers.get('strict-transport-security')).toBe('max-age=31536000');
+  });
+});
+
 /** Assets the way Cloudflare's asset handling answers: revalidate everything. */
 function assets(contentType: string, status = 200) {
   return {
