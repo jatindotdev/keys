@@ -172,7 +172,10 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
     async (input, init) => {
       if (down && !fromWeb) throw new TypeError('fetch failed');
       if (refuse)
-        return new Response(null, { status: 302, headers: { location: 'https://login' } });
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://login', 'content-type': 'text/html' },
+        });
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (versionAnswer && url.pathname === VERSION_PATH) return versionAnswer();

@@ -214,6 +214,8 @@ function ConfirmStep({
   onCancel: () => void;
 }) {
   const { session } = useSession();
+  // The replacement this page was opened for: a refresh may find it gone, or another one.
+  const [since] = useState(() => session.getSnapshot().recovery?.unfinishedSince);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -223,7 +225,7 @@ function ConfirmStep({
     setError('');
     try {
       if (change === 'finish') {
-        const outcome = await session.resumeRecoveryReplacement();
+        const outcome = await session.resumeRecoveryReplacement(since);
         if (outcome) onOver(endingOfChecking(outcome));
         else onResumed();
       } else {

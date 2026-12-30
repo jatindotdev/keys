@@ -428,6 +428,8 @@ function RecoveryRow({
   const { history } = useRouter();
   const readOnly = useReadOnly();
   const [undoing, setUndoing] = useState(false);
+  /** The replacement the dialog was opened for: a refresh may find it gone, or another one. */
+  const undoingSince = useRef<string>(undefined);
   const [busy, setBusy] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -453,7 +455,7 @@ function RecoveryRow({
   async function undo() {
     setBusy(true);
     try {
-      const ending = endingOfUndo(await session.undoRecoveryReplacement());
+      const ending = endingOfUndo(await session.undoRecoveryReplacement(undoingSince.current));
       if (!('toast' in ending)) open(ending);
       else if (ending.isError) toast.error(ending.toast);
       else toast.success(ending.toast);
@@ -496,7 +498,13 @@ function RecoveryRow({
           </Button>
         ) : recovery.unfinishedSince ? (
           <>
-            <Button disabled={readOnly || busy} onClick={() => setUndoing(true)}>
+            <Button
+              disabled={readOnly || busy}
+              onClick={() => {
+                undoingSince.current = recovery.unfinishedSince;
+                setUndoing(true);
+              }}
+            >
               Undo
             </Button>
             <Button ref={opener} disabled={readOnly || busy} onClick={() => open('finish')}>

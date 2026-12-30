@@ -74,6 +74,8 @@ function waiting(storage: MemoryStorage): string[] {
 }
 
 const recoveryOf = (session: Session) => session.getSnapshot().recovery;
+/** What a page opened now would pass on. */
+const sinceOf = (session: Session) => recoveryOf(session)?.unfinishedSince;
 
 /** A new key stored and typed, with the swap never reaching the server. */
 async function halfDone() {
@@ -287,7 +289,7 @@ describe('a replacement that stops part way', () => {
     await other.session.unlockWithPasskey();
     expect(recoveryOf(other.session)?.unfinishedSince).toBeDefined();
     await expect(other.session.startRecoveryReplacement()).rejects.toThrow('already waiting');
-    await other.session.resumeRecoveryReplacement();
+    await other.session.resumeRecoveryReplacement(sinceOf(other.session));
     for (const typed of [oldKey, WRONG_KEY]) {
       await expect(other.session.finishRecoveryReplacement(typed)).rejects.toThrow(
         NotNewRecoveryKeyError,
@@ -298,11 +300,58 @@ describe('a replacement that stops part way', () => {
     expect(await opens(storage, [oldKey, newKey])).toEqual([false, true]);
   });
 
+  it.each(['resumeRecoveryReplacement', 'undoRecoveryReplacement'] as const)(
+    '%s tells the truth when its page was open while the replacement ended',
+    async (go) => {
+      const ends = {
+        finished: async ({ session, newKey }: Awaited<ReturnType<typeof halfDone>>) => {
+          await session.finishRecoveryReplacement(newKey);
+        },
+        undone: async ({ session }: Awaited<ReturnType<typeof halfDone>>) => {
+          await session.undoRecoveryReplacement(sinceOf(session));
+        },
+        'finished, then another one started': async (
+          world: Awaited<ReturnType<typeof halfDone>>,
+        ) => {
+          const { session, storage, newKey } = world;
+          await session.finishRecoveryReplacement(newKey);
+          const { recoveryKey } = await session.startRecoveryReplacement();
+          storage.beforeSwap = () => Promise.reject(new OfflineError());
+          await session.finishRecoveryReplacement(recoveryKey);
+        },
+      };
+      const works: Record<string, string> = {};
+      for (const [name, end] of Object.entries(ends)) {
+        // oxlint-disable no-await-in-loop -- one world at a time
+        const world = await halfDone();
+        const other = device(world.storage, world.passkeys);
+        await other.session.unlockWithPasskey();
+        const since = sinceOf(other.session);
+        expect(since).toBeDefined();
+        await end(world);
+        // The window got the focus back.
+        await other.session.refresh();
+        works[name] = (await other.session[go](since))?.works ?? 'goes on';
+        expect(await opens(world.storage, [world.oldKey, world.newKey])).toEqual(
+          name === 'undone' ? [true, false] : [false, true],
+        );
+        // One started since is none of this page's business.
+        expect(waiting(world.storage)).toHaveLength(name.endsWith('started') ? 1 : 0);
+        // oxlint-enable no-await-in-loop
+      }
+      expect(works).toEqual({
+        finished: 'new',
+        undone: 'old',
+        'finished, then another one started': 'new',
+      });
+    },
+  );
+
   it('is no error when another device just finished it with the same key', async () => {
     const { session, storage, oldKey, newKey, passkeys } = await halfDone();
     const other = device(storage, passkeys);
     await other.session.unlockWithPasskey();
-    await other.session.resumeRecoveryReplacement();
+    await other.session.resumeRecoveryReplacement(sinceOf(other.session));
     await session.finishRecoveryReplacement(newKey);
     await expect(other.session.finishRecoveryReplacement(oldKey)).rejects.toThrow(
       NotNewRecoveryKeyError,
@@ -317,22 +366,26 @@ describe('a replacement that stops part way', () => {
     await other.session.unlockWithPasskey();
     const third = device(storage, passkeys);
     await third.session.unlockWithPasskey();
-    expect(await other.session.undoRecoveryReplacement()).toEqual(UNDONE);
+    expect(await other.session.undoRecoveryReplacement(sinceOf(other.session))).toEqual(UNDONE);
     expect(recoveryOf(other.session)?.unfinishedSince).toBeUndefined();
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
     // Its Settings still showed Finish.
-    expect(await third.session.resumeRecoveryReplacement()).toEqual(UNDONE);
+    expect(await third.session.resumeRecoveryReplacement(sinceOf(third.session))).toEqual(UNDONE);
     expect(recoveryOf(third.session)?.unfinishedSince).toBeUndefined();
   });
 
-  it('is undone by a device that hadn’t heard of it before', async () => {
+  it('is undone by a device once it has heard of it', async () => {
     const { session, storage, oldKey, passkeys } = await setUp();
     const other = device(storage, passkeys);
     await other.session.unlockWithPasskey();
     const { recoveryKey: newKey } = await session.startRecoveryReplacement();
     storage.beforeSwap = () => Promise.reject(new OfflineError());
     expect(await session.finishRecoveryReplacement(newKey)).toEqual(BOTH_WORK);
-    expect(await other.session.undoRecoveryReplacement()).toEqual(UNDONE);
+    await expect(other.session.undoRecoveryReplacement(sinceOf(other.session))).rejects.toThrow(
+      'already finished or undone',
+    );
+    await other.session.refresh();
+    expect(await other.session.undoRecoveryReplacement(sinceOf(other.session))).toEqual(UNDONE);
     expect(await opens(storage, [oldKey, newKey])).toEqual([true, false]);
   });
 

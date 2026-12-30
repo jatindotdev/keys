@@ -584,6 +584,11 @@ export class Session implements VaultSession {
   private slotFiles: Record<string, SlotFile> = {};
   /** New recovery wraps waiting to replace `keys/recovery.age`, by object name. */
   private waitingRecovery: Record<string, SlotFile> = {};
+  /**
+   * The replacements Settings offered to finish or undo, by `unfinishedSince`, as they were
+   * first seen. Kept when a refresh finds one gone: a page opened before still means that one.
+   */
+  private readonly offered = new Map<string, RecoveryWraps>();
   private replacement: RecoveryReplacement | undefined;
   /** A replacement that ended before anything could be said about it: `checkRecovery` does. */
   private left: RecoveryWraps | undefined;
@@ -747,9 +752,13 @@ export class Session implements VaultSession {
     );
     const isRecordLater = record && Date.parse(record.createdAt) >= Date.parse(current.uploaded);
     const [unfinished] = this.unfinishedRecovery();
+    const since = unfinished?.[1].uploaded;
+    if (since !== undefined && !this.offered.has(since)) {
+      this.offered.set(since, this.recoveryWraps());
+    }
     return {
       madeAt: isRecordLater ? record.createdAt : current.uploaded,
-      ...(unfinished ? { unfinishedSince: unfinished[1].uploaded } : {}),
+      ...(since === undefined ? {} : { unfinishedSince: since }),
       ...(this.unchecked ? { isUnchecked: true } : {}),
       ...(record ? {} : { isUnrecorded: true }),
     };
@@ -1762,6 +1771,18 @@ export class Session implements VaultSession {
   }
 
   /** The wrap in place and the ones waiting, as last read. */
+  /**
+   * What Finish and Undo are about. Never the wraps there now when none waits: the one in place
+   * would then pass for the old one, though it may be the new one.
+   */
+  private offeredWraps(since: string | undefined): RecoveryWraps {
+    const wraps = since === undefined ? undefined : this.offered.get(since);
+    if (!wraps) {
+      throw new Error('This was already finished or undone. Check the date in Settings.');
+    }
+    return wraps;
+  }
+
   private recoveryWraps(): RecoveryWraps {
     const current = this.slotFiles[RECOVERY_KEY];
     if (!current) throw new Error(NO_RECOVERY_FILE);
@@ -1801,10 +1822,10 @@ export class Session implements VaultSession {
     return { recoveryKey: newKey };
   }
 
-  async resumeRecoveryReplacement(): Promise<RecoveryOutcome | undefined> {
-    const shown = this.recoveryWraps();
+  async resumeRecoveryReplacement(since?: string): Promise<RecoveryOutcome | undefined> {
+    const shown = this.offeredWraps(since);
     await this.confirmRecoveryChange();
-    if (this.unfinishedRecovery().length > 0) {
+    if (this.isFreshWaiting(shown)) {
       this.replacement = { wraps: this.recoveryWraps() };
       return undefined;
     }
@@ -1845,11 +1866,10 @@ export class Session implements VaultSession {
     return outcome;
   }
 
-  async undoRecoveryReplacement(): Promise<RecoveryOutcome> {
-    const shown = this.recoveryWraps();
-    await this.confirmRecoveryChange();
+  async undoRecoveryReplacement(since?: string): Promise<RecoveryOutcome> {
     // The ones the person saw, which may be gone or in place by now.
-    const wraps = shown.fresh.length > 0 ? shown : this.recoveryWraps();
+    const wraps = this.offeredWraps(since);
+    await this.confirmRecoveryChange();
     this.replacement = undefined;
     // For a lock meanwhile.
     this.left = wraps;

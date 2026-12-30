@@ -123,9 +123,11 @@ export class ApiStorage implements ObjectStorage {
     } catch {
       throw new OfflineError();
     }
-    // The Worker's API never answers with a page. A sign-in or error page in its place, even one
-    // that says 200, means the request didn't get there.
-    if (response.headers.get('content-type')?.startsWith('text/html')) throw new OfflineError();
+    // The Worker's API never answers with a page. One that says 200, such as a sign-in page, means
+    // the request didn't get there. A refusal keeps its status, which says more.
+    if (response.ok && response.headers.get('content-type')?.startsWith('text/html')) {
+      throw new OfflineError();
+    }
     return response;
   }
 

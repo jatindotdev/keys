@@ -404,9 +404,12 @@ async function firstShown(bucket = newBucket()): Promise<World> {
   return { bucket, device, old, fresh };
 }
 
+/** What a page opened now would pass on. */
+const sinceOf = (session: Device['session']) => session.getSnapshot().recovery?.unfinishedSince;
+
 async function resumed(bucket = newBucket()): Promise<World> {
   const world = await halfDone(bucket);
-  await world.device.session.resumeRecoveryReplacement();
+  await world.device.session.resumeRecoveryReplacement(sinceOf(world.device.session));
   return world;
 }
 
@@ -542,7 +545,8 @@ describe.concurrent('undoing', () => {
           device,
           at,
           (send, path) => FAULTS[fault](send, path, device),
-          () => device.session.undoRecoveryReplacement().catch(() => undefined),
+          () =>
+            device.session.undoRecoveryReplacement(sinceOf(device.session)).catch(() => undefined),
         );
         // The refresh after the passkey failed: nothing was tried and nothing is said.
         const found = result ? await check(world, wordsOf(endingOfUndo(result)), result) : [];
@@ -569,7 +573,7 @@ describe.concurrent('undoing', () => {
     device.session.cancelRecoveryReplacement();
     expect(device.session.getSnapshot().recovery?.isUnchecked).toBe(true);
     device.network = (send) => send();
-    const undone = await device.session.undoRecoveryReplacement();
+    const undone = await device.session.undoRecoveryReplacement(sinceOf(device.session));
     expect(undone).toEqual({ works: 'new' });
     expect(await untrue(wordsOf(endingOfUndo(undone)), undone, world)).toEqual([]);
     expect(device.session.getSnapshot().recovery?.isUnchecked).toBeUndefined();
@@ -579,11 +583,11 @@ describe.concurrent('undoing', () => {
 /** What a second device does while the first is at it. `theirs` was made before. */
 const MEANWHILE = {
   finishes: async (other: Device, fresh: string) => {
-    await other.session.resumeRecoveryReplacement();
+    await other.session.resumeRecoveryReplacement(sinceOf(other.session));
     await other.session.finishRecoveryReplacement(fresh);
   },
   undoes: async (other: Device) => {
-    await other.session.undoRecoveryReplacement();
+    await other.session.undoRecoveryReplacement(sinceOf(other.session));
   },
   'puts its own key in place': async (other: Device, _fresh: string, theirs: string) => {
     await other.session.finishRecoveryReplacement(theirs);
@@ -609,12 +613,12 @@ describe.concurrent('two devices', () => {
     },
     'going on with one left waiting': {
       begin: halfDone,
-      act: ({ device }: World) => device.session.resumeRecoveryReplacement(),
+      act: ({ device }: World) => device.session.resumeRecoveryReplacement(sinceOf(device.session)),
       say: (outcome: RecoveryOutcome) => wordsOf(endingOfChecking(outcome)),
     },
     undoing: {
       begin: halfDone,
-      act: ({ device }: World) => device.session.undoRecoveryReplacement(),
+      act: ({ device }: World) => device.session.undoRecoveryReplacement(sinceOf(device.session)),
       say: (outcome: RecoveryOutcome) => wordsOf(endingOfUndo(outcome)),
     },
   };
@@ -678,7 +682,8 @@ describe.concurrent('two devices', () => {
         if (typeof value !== 'function') return value;
         return async (key: string, ...rest: unknown[]) => {
           const isRetiring = name === 'put' && key.startsWith(RETIRED_PREFIX);
-          if (isRetiring) undone = await other.session.undoRecoveryReplacement();
+          if (isRetiring)
+            undone = await other.session.undoRecoveryReplacement(sinceOf(other.session));
           return Reflect.apply(value, target, [key, ...rest]);
         };
       },
@@ -710,7 +715,7 @@ describe.concurrent('two devices', () => {
                 return response;
               };
             });
-            undoing = other.session.undoRecoveryReplacement();
+            undoing = other.session.undoRecoveryReplacement(sinceOf(other.session));
             await looked;
           }
           return Reflect.apply(value, target, [key, ...rest]);

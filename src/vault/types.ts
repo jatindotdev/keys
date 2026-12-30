@@ -233,9 +233,10 @@ export interface VaultSession {
   startFirstRecovery(): Promise<SetupResult>;
   /**
    * Goes on with an unfinished replacement (`RecoveryInfo.unfinishedSince`), after a passkey.
+   * `since` is the `unfinishedSince` the person's page was opened for, which may be gone by now.
    * Returns how it ended when another device finished or undid it meanwhile.
    */
-  resumeRecoveryReplacement(): Promise<RecoveryOutcome | undefined>;
+  resumeRecoveryReplacement(since: string | undefined): Promise<RecoveryOutcome | undefined>;
   /**
    * Finishes with the new key as the person typed it: stores its wrap beside the old one,
    * fetches it back and opens it, and only then puts it in the old one's place. May be called
@@ -247,8 +248,11 @@ export interface VaultSession {
   finishRecoveryReplacement(typed: string): Promise<RecoveryOutcome>;
   /** Forgets the new key of a started replacement. What's stored stays. */
   cancelRecoveryReplacement(): void;
-  /** Removes an unfinished new recovery key, after a passkey, unless it is in place by then. */
-  undoRecoveryReplacement(): Promise<RecoveryOutcome>;
+  /**
+   * Removes an unfinished new recovery key, after a passkey, unless it is in place by then.
+   * `since` as in `resumeRecoveryReplacement`.
+   */
+  undoRecoveryReplacement(since: string | undefined): Promise<RecoveryOutcome>;
   /**
    * How a replacement ended that a lock or a lost connection cut short: which key works.
    * Undefined when there is none.
