@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { ageOps } from '@/vault/age-ops';
 import { PasskeyCancelledError, type Passkeys } from '@/vault/passkeys';
 import { Session, type SessionHost } from '@/vault/session';
-import type { ObjectStorage } from '@/vault/storage';
+import type { ObjectStorage, SeenStore } from '@/vault/storage';
 
 import { systemTimeZone } from './lock';
 
@@ -62,7 +62,11 @@ const CLI_RP_ID = 'cli';
 export function cliSession(
   storage: ObjectStorage,
   host: NodeHost,
-  { recoveryLogN, idleLock }: { recoveryLogN?: number; idleLock?: boolean } = {},
+  {
+    recoveryLogN,
+    idleLock,
+    seen,
+  }: { recoveryLogN?: number; idleLock?: boolean; seen?: SeenStore } = {},
 ): Session {
   return new Session({
     storage,
@@ -72,5 +76,8 @@ export function cliSession(
     host,
     recoveryLogN,
     idleLock,
+    seen,
+    // Only the newest copy, or nothing: a person picks an older one in the web app.
+    lookBack: false,
   });
 }

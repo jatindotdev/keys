@@ -46,6 +46,7 @@ export function questionText(question: Question): { title: string; text: string;
  * What the lock screen shows instead of its button when the vault needs a yes before it
  * opens. The text takes focus, not the button, so a second Enter can't answer it.
  */
+// @action copy.accept
 // @action copy.open-older
 export function OpenQuestion({
   question,

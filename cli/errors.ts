@@ -10,7 +10,10 @@ export const EXIT = {
   usage: 2,
   /** No credential, field or tag by that name. */
   notFound: 3,
-  /** The vault couldn't be unlocked: the prompt was cancelled, or this Mac's key is gone. */
+  /**
+   * The vault couldn't be unlocked: the prompt was cancelled, this Mac's key is gone, or the
+   * newest copy on the server is damaged or older than one this Mac has seen.
+   */
   locked: 4,
   /** This Mac isn't set up, or Access refused the service token. */
   setup: 5,

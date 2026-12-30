@@ -48,6 +48,7 @@ import {
   search,
   setValue,
 } from './vault-ops';
+import { readOnlyTrouble, vaultTrouble } from './vault-trouble';
 
 /**
  * The session agent: after one unlock, a background process holds the vault
@@ -108,7 +109,8 @@ const MB = 1024 * 1024;
 const TOO_LARGE = `Keys keeps files up to ${MAX_OBJECT_BYTES / MB} MB.`;
 
 function failure(error: unknown): { message: string; code: ExitCode } {
-  if (error instanceof CliError) return { message: error.message, code: error.code };
+  const known = vaultTrouble(error) ?? error;
+  if (known instanceof CliError) return { message: known.message, code: known.code };
   if (error instanceof FileTooLargeError) return { message: TOO_LARGE, code: EXIT.usage };
   return {
     message: error instanceof Error ? error.message : 'Something went wrong.',
@@ -232,7 +234,11 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
         mode,
         ...(at === undefined ? {} : { locksInMs: Math.max(0, at - host.now()) }),
         ...(mode === 'day' ? { locksAt: at } : {}),
-        ...(snap.sync.kind === 'error' ? { syncError: snap.sync.message } : {}),
+        ...(snap.readOnly
+          ? { syncError: readOnlyTrouble(snap.readOnly).message }
+          : snap.sync.kind === 'error'
+            ? { syncError: snap.sync.message }
+            : {}),
       },
     };
   };

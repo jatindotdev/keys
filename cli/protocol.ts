@@ -71,7 +71,7 @@ export interface AgentStatus {
   mode?: LockMode;
   /** Day mode: when the agent locks, epoch milliseconds. */
   locksAt?: number;
-  /** The last read from the server failed: it couldn't be reached or refused. */
+  /** The last read from the server failed, or its newest copy is damaged or went back. */
   syncError?: string;
 }
 

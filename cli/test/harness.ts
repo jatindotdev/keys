@@ -16,6 +16,7 @@ import { systemTimeZone } from '../lock';
 import type { Context } from '../main';
 import { paths } from '../paths';
 import { remoteFetch, remoteStorage } from '../remote';
+import { SeenFile } from '../seen';
 import { cliSession, NodeHost } from '../session';
 import { checkSlot } from '../slot-check';
 import { SoftwareEnclave } from './software-enclave';
@@ -33,6 +34,14 @@ export const TEST_BUILD = 'test-build';
 /** Just enough of R2 for the API: create-only puts, head, list, get, delete. */
 export function memoryBucket() {
   const store = new Map<string, Uint8Array>();
+  /** When each object's bytes were stored, moved on whenever a test puts other bytes there. */
+  const times = new WeakMap<Uint8Array, Date>();
+  let clock = 0;
+  function uploaded(bytes: Uint8Array): Date {
+    const at = times.get(bytes) ?? new Date(++clock);
+    times.set(bytes, at);
+    return at;
+  }
   const bucket = {
     async put(key: string, body: ArrayBuffer, options?: { onlyIf?: Headers }) {
       if (options?.onlyIf?.get('if-none-match') === '*' && store.has(key)) return null;
@@ -49,7 +58,7 @@ export function memoryBucket() {
     async list({ prefix }: { prefix: string }) {
       const objects = [...store.entries()]
         .filter(([key]) => key.startsWith(prefix))
-        .map(([key, bytes]) => ({ key, size: bytes.byteLength, uploaded: new Date(0) }));
+        .map(([key, bytes]) => ({ key, size: bytes.byteLength, uploaded: uploaded(bytes) }));
       return { objects, truncated: false };
     },
     async delete(key: string) {
@@ -208,6 +217,7 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
       const lock = lockSettings(config);
       const session = cliSession(remoteStorage(config.url, await readAccess(p), fetcher), host, {
         idleLock: lock.mode === 'idle',
+        seen: new SeenFile(p, config.url),
       });
       await session.unlockWithSlot(() => Promise.resolve(identity));
       const access = await readAccess(p);

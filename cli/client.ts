@@ -25,6 +25,7 @@ import {
   type StampedRequest,
 } from './protocol';
 import { remoteStorage } from './remote';
+import { vaultTrouble } from './vault-trouble';
 
 /** How long a new agent may take to load the vault and start listening. */
 const AGENT_START_TIMEOUT_MS = 30_000;
@@ -73,6 +74,17 @@ export function ask(socketPath: string, req: StampedRequest): Promise<AgentRespo
  */
 export type AgentLauncher = (identity: string) => Promise<void>;
 
+/** The agent's one-line answer when it couldn't start. */
+export function failureLine(error: CliError): string {
+  return `error ${error.code} ${error.message}`;
+}
+
+function startFailure(line: string): CliError {
+  const [, digits, message] = /^error (\d) (.+)$/.exec(line) ?? [];
+  const code = Object.values(EXIT).find((c) => String(c) === digits);
+  return new CliError(message ?? 'The Keys agent failed to start.', code ?? EXIT.failed);
+}
+
 export function processLauncher(script: string): AgentLauncher {
   return (identity) =>
     new Promise((resolve, reject) => {
@@ -98,7 +110,7 @@ export function processLauncher(script: string): AgentLauncher {
         const line = out.split('\n')[0];
         if (!out.includes('\n') || line === undefined) return;
         if (line === 'ready') finish();
-        else finish(new CliError(line.replace(/^error /, '') || 'The Keys agent failed to start.'));
+        else finish(startFailure(line));
       });
       child.on('exit', () => {
         if (!out.includes('\n')) finish(new CliError('The Keys agent failed to start.'));
@@ -123,6 +135,8 @@ const REFUSED_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308, 
 
 /** Turns storage errors into what the person can do about them. */
 export function explain(error: unknown, config?: Pick<Config, 'label'>): unknown {
+  const trouble = vaultTrouble(error);
+  if (trouble) return trouble;
   if (error instanceof ApiRequestError && REFUSED_STATUSES.has(error.status)) {
     return new CliError(
       'Cloudflare Access refused the service token. Run keys logout, then keys login with a current token.',

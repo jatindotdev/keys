@@ -5,6 +5,7 @@ import { basename, resolve as resolvePath } from 'node:path';
 import { ENV_OFF, isValidEnvName, toDotenv } from '@/core/env';
 
 import { MAX_OBJECT_BYTES } from '../shared/objects';
+import { acceptCommand } from './accept';
 import { startAgent } from './agent';
 import {
   AGENT_REFUSAL,
@@ -17,6 +18,7 @@ import { checkAppReadsOurFormat } from './app-version';
 import {
   AFTER_UPDATE_ARG,
   AGENT_ARG,
+  failureLine,
   ask,
   type ClientContext,
   explain,
@@ -95,6 +97,7 @@ import {
   UPDATE_CHECK_TIMEOUT_MS,
 } from './release';
 import { remoteFetch, remoteStorage } from './remote';
+import { SeenFile } from './seen';
 import { cliSession, NodeHost } from './session';
 import { checkSlot } from './slot-check';
 import { terminalPrompter } from './tty';
@@ -186,6 +189,9 @@ const USAGE = `Usage: keys <command>
                          --no-digits, --no-symbols, --avoid-look-alikes)
                          or passphrase (--words n, --separator s,
                          --capitalize, --digit)
+  accept                 Go on when keys says the server went back to an older
+                         copy, for example after restoring a backup.
+                         Asks first, in a terminal. Agents can't
   lock                   Lock now
   status                 Locked or unlocked, and this Mac's setup
   config                 How long an unlock lasts on this Mac
@@ -1297,6 +1303,8 @@ export async function main(argv: string[], ctx: Context): Promise<number> {
       case 'backup':
         await backupCommand(ctx, args);
         return EXIT.ok;
+      case 'accept':
+        return await acceptCommand(ctx, args);
       case 'lock':
         await lock(ctx, args);
         return EXIT.ok;
@@ -1377,6 +1385,7 @@ async function agentProcess(): Promise<void> {
     const settings = lockSettings(config);
     const session = cliSession(remoteStorage(config.url, access), host, {
       idleLock: settings.mode === 'idle',
+      seen: new SeenFile(p, config.url),
     });
     await session.unlockWithSlot(() => Promise.resolve(identity));
     await startAgent({
@@ -1393,7 +1402,14 @@ async function agentProcess(): Promise<void> {
     respond('ready');
     process.stdout.end();
   } catch (error) {
-    respond(`error ${error instanceof Error ? error.message : 'The agent failed.'}`);
+    const known = explain(error);
+    respond(
+      failureLine(
+        known instanceof CliError
+          ? known
+          : new CliError(error instanceof Error ? error.message : 'The agent failed.'),
+      ),
+    );
     process.exit(EXIT.failed);
   }
 }

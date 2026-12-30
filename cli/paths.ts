@@ -11,6 +11,8 @@ import { join } from 'node:path';
  *   kept out of Time Machine (`backup-exclusion.ts`).
  * - `enclave.key`: the Secure Enclave key's `dataRepresentation`, a blob only
  *   this Mac's Secure Enclave can use, and only after Touch ID or the password.
+ * - `seen.json`: the newest vault copy this Mac has seen: its number and the SHA-256
+ *   of its encrypted bytes (`seen.ts`).
  * - `cache/`: an earlier CLI's copy of the encrypted vault. This one deletes it.
  * - `agent.sock`: the session agent's socket while it runs.
  *
@@ -21,6 +23,7 @@ export interface Paths {
   config: string;
   access: string;
   enclaveKey: string;
+  seen: string;
   oldCache: string;
   socket: string;
 }
@@ -32,6 +35,7 @@ export function paths(env: NodeJS.ProcessEnv = process.env): Paths {
     config: join(home, 'config.json'),
     access: join(home, 'access.json'),
     enclaveKey: join(home, 'enclave.key'),
+    seen: join(home, 'seen.json'),
     oldCache: join(home, 'cache'),
     socket: join(home, 'agent.sock'),
   };
