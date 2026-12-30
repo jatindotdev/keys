@@ -17,6 +17,7 @@ import {
   RECOVERY_KEY,
   RECOVERY_PATH,
   RETIRED_DAYS,
+  RETIRED_ENDING_CHARS,
   RETIRED_PREFIX,
   retiredKey,
 } from '../shared/objects';
@@ -173,48 +174,87 @@ function looksLikeRecoveryWrap(bytes: ArrayBuffer): boolean {
   return new TextDecoder().decode(bytes.slice(0, SCRYPT_HEADER.length)) === SCRYPT_HEADER;
 }
 
+/** Which recovery wrap is in place, by its SHA-256. */
+async function recoveryInPlace(bucket: R2Bucket): Promise<string | undefined> {
+  const object = await bucket.get(RECOVERY_KEY);
+  return object ? sha256Hex(await object.arrayBuffer()) : undefined;
+}
+
+/** Keeps a wrap under `retired/`, in a file of this swap's own even when two run at once. */
+async function retire(bucket: R2Bucket, bytes: ArrayBuffer, sha256: string): Promise<string> {
+  for (let time = Date.now(); ; time++) {
+    const key = retiredKey(new Date(time), sha256);
+    // oxlint-disable-next-line no-await-in-loop -- once, unless the name is taken
+    if (await bucket.put(key, bytes, { onlyIf: new Headers({ 'if-none-match': '*' }) })) return key;
+  }
+}
+
+/** Whether another copy of the wrap kept as `key` is there too. */
+async function hasOtherCopy(bucket: R2Bucket, key: string): Promise<boolean> {
+  const ending = key.slice(-RETIRED_ENDING_CHARS);
+  const { objects } = await bucket.list({ prefix: RETIRED_PREFIX, limit: LIST_PAGE });
+  return objects.some((object) => object.key !== key && object.key.endsWith(ending));
+}
+
 /**
  * The one place a recovery wrap is overwritten. Keeps the old one under `retired/` first, and
- * swaps nothing when that fails. False when another swap came first.
+ * swaps nothing when that fails. Looks for the waiting wrap once more right before the write,
+ * so an undo during the swap still counts. Says why when it wrote nothing.
  */
 async function swapRecovery(
   bucket: R2Bucket,
   current: { bytes: ArrayBuffer; sha256: string; etag: string },
+  from: string,
   next: ArrayBuffer,
-): Promise<boolean> {
-  await bucket.put(retiredKey(new Date(), current.sha256), current.bytes);
-  const written = await bucket.put(RECOVERY_KEY, next, {
-    onlyIf: { etagMatches: current.etag },
-  });
-  return written !== null;
+): Promise<'swapped' | 'not-found' | 'changed'> {
+  const kept = await retire(bucket, current.bytes, current.sha256);
+  const isWaiting = (await bucket.head(from)) !== null;
+  const written =
+    isWaiting && (await bucket.put(RECOVERY_KEY, next, { onlyIf: { etagMatches: current.etag } }));
+  if (written) return 'swapped';
+  try {
+    // Nothing waiting: the old wrap is still in place, or the swap that replaced it kept its own.
+    if (!isWaiting || (await hasOtherCopy(bucket, kept))) await bucket.delete(kept);
+  } catch {
+    // One copy too many, which goes with the others after `RETIRED_DAYS`.
+  }
+  return isWaiting ? 'changed' : 'not-found';
 }
 
 /**
  * Puts a waiting recovery wrap in place of `keys/recovery.age`, so the old recovery key stops
  * working. One conditional R2 write: there is always a whole wrap in place, and of two
- * devices swapping at once only one wins. Asking again after a lost answer succeeds.
+ * devices swapping at once only one wins. The same request sent twice, one after the other or
+ * at once, succeeds both times: before it refuses, it reads what is in place again.
  */
 app.put(RECOVERY_PATH, async (c) => {
   if (c.var.caller.kind !== 'person') return c.json(fail('person-only'), 403);
   const swap: unknown = await c.req.json().catch(() => undefined);
   if (!isRecoverySwap(swap)) return c.json(fail('bad-key'), 400);
   const { VAULT } = c.env;
+  const done = async () => {
+    // In place already, so a copy left behind is no failure: it opens with the same key.
+    await VAULT.delete(swap.from).catch(() => undefined);
+    return c.body(null, 204);
+  };
+  const refuse = async (error: 'not-found' | 'changed') =>
+    (await recoveryInPlace(VAULT)) === swap.sha256
+      ? done()
+      : c.json(fail(error), error === 'not-found' ? 404 : 409);
+
   const object = await VAULT.get(RECOVERY_KEY);
   if (!object) return c.json(fail('changed'), 409);
   const bytes = await object.arrayBuffer();
   const current = { bytes, sha256: await sha256Hex(bytes), etag: object.etag };
-  if (current.sha256 !== swap.sha256) {
-    if (current.sha256 !== swap.replaces) return c.json(fail('changed'), 409);
-    const waiting = await VAULT.get(swap.from);
-    if (!waiting) return c.json(fail('not-found'), 404);
-    const next = await waiting.arrayBuffer();
-    if ((await sha256Hex(next)) !== swap.sha256) return c.json(fail('changed'), 409);
-    if (!looksLikeRecoveryWrap(next)) return c.json(fail('bad-wrap'), 400);
-    if (!(await swapRecovery(VAULT, current, next))) return c.json(fail('changed'), 409);
-  }
-  // In place already, so a copy left behind is no failure: it opens with the same key.
-  await VAULT.delete(swap.from).catch(() => undefined);
-  return c.body(null, 204);
+  if (current.sha256 === swap.sha256) return done();
+  if (current.sha256 !== swap.replaces) return c.json(fail('changed'), 409);
+  const waiting = await VAULT.get(swap.from);
+  if (!waiting) return refuse('not-found');
+  const next = await waiting.arrayBuffer();
+  if ((await sha256Hex(next)) !== swap.sha256) return c.json(fail('changed'), 409);
+  if (!looksLikeRecoveryWrap(next)) return c.json(fail('bad-wrap'), 400);
+  const result = await swapRecovery(VAULT, current, swap.from, next);
+  return result === 'swapped' ? done() : refuse(result);
 });
 
 /** This build's commit (`vite.config.ts`), or `unknown` when it wasn't built by Vite. */

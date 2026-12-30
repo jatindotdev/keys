@@ -105,6 +105,21 @@ async function halfDone() {
   await bucket.put(NEW_KEY, NEW);
 }
 
+/** The bucket, with `before` run ahead of every call of one method. */
+function intercept(method: 'put' | 'get', before: (key: string) => Promise<void>): R2Bucket {
+  return new Proxy(bucket, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== 'function') return value;
+      if (name !== method) return value.bind(target);
+      return async (key: string, ...rest: unknown[]) => {
+        await before(key);
+        return Reflect.apply(value, target, [key, ...rest]);
+      };
+    },
+  });
+}
+
 describe('swapping the recovery wrap', () => {
   it('puts the waiting wrap in place, removes it and keeps the old one', async () => {
     await halfDone();
@@ -124,6 +139,33 @@ describe('swapping the recovery wrap', () => {
     expect((await swap(body)).status).toBe(204);
     expect(await text(RECOVERY_KEY)).toBe(decode(NEW));
     expect(await names(RETIRED_PREFIX)).toHaveLength(1);
+  });
+
+  it('says yes to both of two identical requests at once, and keeps one copy', async () => {
+    for (let round = 0; round < 20; round++) {
+      await halfDone();
+      const body = await swapOf(NEW_KEY, NEW, OLD);
+      const answers = await Promise.all([swap(body), swap(body), swap(body)]);
+      expect(answers.map(({ status }) => status)).toEqual([204, 204, 204]);
+      expect(await text(RECOVERY_KEY)).toBe(decode(NEW));
+      expect(await names('recovery/')).toEqual([]);
+      const kept = await names(RETIRED_PREFIX);
+      expect(kept).toHaveLength(1);
+      expect(await text(kept[0] ?? '')).toBe(decode(OLD));
+      await bucket.delete(kept);
+    }
+  });
+
+  it('keeps the old wrap when the new one is undone during the swap', async () => {
+    await halfDone();
+    const undoing = intercept('put', async (key) => {
+      if (key.startsWith(RETIRED_PREFIX))
+        await send(`/api/objects/${NEW_KEY}`, { method: 'DELETE' });
+    });
+    const response = await swap(await swapOf(NEW_KEY, NEW, OLD), {}, undoing);
+    expect(response.status).toBe(404);
+    expect(await names()).toEqual([RECOVERY_KEY]);
+    expect(await text(RECOVERY_KEY)).toBe(decode(OLD));
   });
 
   it('refuses an old request once the key was replaced again', async () => {
@@ -157,17 +199,8 @@ describe('swapping the recovery wrap', () => {
 
   it('loses to a swap that lands after it read the old wrap', async () => {
     await halfDone();
-    const racing = new Proxy(bucket, {
-      get(target, name) {
-        if (name !== 'put') {
-          const value: unknown = Reflect.get(target, name);
-          return typeof value === 'function' ? value.bind(target) : value;
-        }
-        return async (key: string, body: ArrayBuffer, options?: R2PutOptions) => {
-          if (key === RECOVERY_KEY) await target.put(RECOVERY_KEY, wrap('theirs'));
-          return target.put(key, body, options);
-        };
-      },
+    const racing = intercept('put', async (key) => {
+      if (key === RECOVERY_KEY) await bucket.put(RECOVERY_KEY, wrap('theirs'));
     });
     const response = await swap(await swapOf(NEW_KEY, NEW, OLD), {}, racing);
     expect(response.status).toBe(409);

@@ -37,6 +37,8 @@ export const RETIRED_PREFIX = 'retired/';
 export const RETIRED_DAYS = 7;
 /** Hex characters of the SHA-256 in a retired wrap's name. */
 const RETIRED_SHA256_CHARS = 16;
+/** The end of a retired wrap's name that says which wrap it is. */
+export const RETIRED_ENDING_CHARS = RETIRED_SHA256_CHARS + '.age'.length;
 /** The largest recovery wrap the Worker puts in place. A real one is a few hundred bytes. */
 export const MAX_RECOVERY_WRAP_BYTES = 4096;
 /** `PUT` here with a `RecoverySwap` puts a waiting recovery wrap in place. */
