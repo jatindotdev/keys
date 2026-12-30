@@ -6,7 +6,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { ApiRequestError, OfflineError } from '@/vault/storage';
 
 import { slotKey } from '../shared/objects';
-import { type AccessToken, type Config, readAccess, requireConfig } from './config';
+import {
+  type AccessToken,
+  type Config,
+  excludeAccessFromBackups,
+  readAccess,
+  requireConfig,
+} from './config';
 import { type Enclave, openSlot } from './enclave';
 import { CliError, EXIT } from './errors';
 import { readIfExists } from './files';
@@ -152,6 +158,7 @@ export async function unlock(ctx: ClientContext): Promise<void> {
   const config = await requireConfig(ctx.paths);
   const access = await readAccess(ctx.paths);
   await removeOldCache(ctx.paths);
+  await excludeAccessFromBackups(ctx.paths);
   if (!(await readIfExists(ctx.paths.enclaveKey))) {
     throw new CliError('This Mac’s key is missing. Run keys logout, then keys login.', EXIT.setup);
   }

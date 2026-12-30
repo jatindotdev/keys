@@ -7,7 +7,8 @@ import { join } from 'node:path';
  * folder with 0600 files. Nothing in it is decrypted vault data.
  *
  * - `config.json`: the server URL, this Mac's slot id and label.
- * - `access.json`: the Cloudflare Access service token (secret; never printed).
+ * - `access.json`: the Cloudflare Access service token (secret; never printed),
+ *   kept out of Time Machine (`backup-exclusion.ts`).
  * - `enclave.key`: the Secure Enclave key's `dataRepresentation`, a blob only
  *   this Mac's Secure Enclave can use, and only after Touch ID or the password.
  * - `cache/`: an earlier CLI's copy of the encrypted vault. This one deletes it.

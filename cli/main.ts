@@ -31,6 +31,7 @@ import {
   writeOut,
 } from './command-kit';
 import {
+  excludeAccessFromBackups,
   isAllowedUrl,
   lockSettings,
   readAccess,
@@ -1087,6 +1088,7 @@ async function afterUpdate(ctx: Context, args: string[]) {
   parse(args, {}, false);
   if (await lockAgent(ctx.paths.socket)) ctx.say('Locked, so the new build unlocks next time.');
   await removeOldCache(ctx.paths);
+  await excludeAccessFromBackups(ctx.paths);
 }
 
 /** A Keys URL for usage examples. */

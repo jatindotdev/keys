@@ -15,12 +15,16 @@ export async function ensureDir(dir: string): Promise<void> {
  * Writes a file only the owner can read. `createOnly` fails when it exists, so
  * two logins can't overwrite each other's key. Otherwise the file is written
  * beside its path and renamed over it, so a reader never sees half a file: the
- * CLI and its agent are two processes sharing the cache.
+ * CLI and its agent are two processes sharing the cache. `prepare` runs on that
+ * finished file before the rename.
  */
 export async function writePrivate(
   path: string,
   data: string | Uint8Array,
-  { createOnly = false }: { createOnly?: boolean } = {},
+  {
+    createOnly = false,
+    prepare,
+  }: { createOnly?: boolean; prepare?: (path: string) => Promise<unknown> } = {},
 ): Promise<void> {
   if (createOnly) {
     await writeFile(path, data, { mode: FILE_MODE, flag: 'wx' });
@@ -31,6 +35,7 @@ export async function writePrivate(
   try {
     await writeFile(temp, data, { mode: FILE_MODE, flag: 'wx' });
     await chmod(temp, FILE_MODE);
+    await prepare?.(temp);
     await rename(temp, path);
   } catch (error) {
     await rm(temp, { force: true });

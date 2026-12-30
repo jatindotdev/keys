@@ -1,5 +1,6 @@
+import { excludeFromBackups } from './backup-exclusion';
 import { CliError, EXIT } from './errors';
-import { readJson, writePrivate } from './files';
+import { readIfExists, readJson, writePrivate } from './files';
 import { DEFAULT_LOCK, isLockMode, type LockMode, type LockSettings, parseDayEnd } from './lock';
 import type { Paths } from './paths';
 
@@ -76,8 +77,14 @@ export async function readAccess(p: Paths): Promise<AccessToken | undefined> {
   throw new CliError(`${p.access} is damaged. Run keys logout, then keys login.`, EXIT.setup);
 }
 
+/** Saves the service token, kept out of backups from the moment the file has its name. */
 export async function writeAccess(p: Paths, token: AccessToken): Promise<void> {
-  await writePrivate(p.access, `${JSON.stringify(token)}\n`);
+  await writePrivate(p.access, `${JSON.stringify(token)}\n`, { prepare: excludeFromBackups });
+}
+
+/** Keeps a service token an earlier CLI saved out of backups too. */
+export async function excludeAccessFromBackups(p: Paths): Promise<void> {
+  if (await readIfExists(p.access)) await excludeFromBackups(p.access);
 }
 
 /** Local dev servers have no Cloudflare Access, so no service token is needed. */
