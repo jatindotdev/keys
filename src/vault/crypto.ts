@@ -21,6 +21,14 @@ export type CryptoResponse =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: { name: string; message: string } };
 
+/** The worker died before it answered: says nothing about the bytes it was given. */
+export class CryptoStoppedError extends Error {
+  override name = 'CryptoStoppedError';
+  constructor() {
+    super('The crypto worker stopped. Reload Keys.');
+  }
+}
+
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
@@ -50,7 +58,7 @@ export class WorkerCrypto implements VaultCrypto {
     });
     worker.addEventListener('error', () => {
       for (const waiting of this.pending.values()) {
-        waiting.reject(new Error('The crypto worker stopped. Reload Keys.'));
+        waiting.reject(new CryptoStoppedError());
       }
       this.pending.clear();
       this.worker = undefined;

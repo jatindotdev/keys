@@ -1,4 +1,4 @@
-import { createStore, delMany, get, set, type UseStore } from 'idb-keyval';
+import { createStore, delMany, get, set, update, type UseStore } from 'idb-keyval';
 
 import type { ApiError, ObjectInfo } from '../../shared/objects';
 
@@ -168,11 +168,56 @@ export interface HintStore {
   removeHint(slotId: string): Promise<void>;
 }
 
+/** The newest vault copy a device has seen: its number, and the SHA-256 of its encrypted bytes. */
+export interface SeenCopy {
+  version: number;
+  sha256: string;
+}
+
+/**
+ * Where a device keeps the newest copy it has seen, for one server. With it, Keys notices
+ * when the server later offers an older copy, or other bytes under the same number.
+ */
+export interface SeenStore {
+  get(): Promise<SeenCopy | undefined>;
+  /** Keeps `copy` when its number is higher than the one kept. */
+  raise(copy: SeenCopy): Promise<void>;
+  /** Keeps `copy` whatever was there. */
+  reset(copy: SeenCopy): Promise<void>;
+}
+
 const DB_NAME = 'keys';
 const STORE_NAME = 'cache';
 const HINTS_ENTRY = 'passkey-hints';
+const SEEN_ENTRY = 'newest-seen';
 /** The encrypted vault and slot files that builds with offline reading kept beside the hints. */
 const OLD_VAULT_ENTRIES = ['vault', 'slots'];
+
+/** The newest copy seen, in IndexedDB beside the hints. IndexedDB is per origin, so per server. */
+export class SeenCopies implements SeenStore {
+  private readonly store: UseStore;
+
+  constructor(dbName = DB_NAME) {
+    this.store = createStore(dbName, STORE_NAME);
+  }
+
+  get(): Promise<SeenCopy | undefined> {
+    return get<SeenCopy>(SEEN_ENTRY, this.store);
+  }
+
+  /** One transaction, so two tabs can't leave the lower number. */
+  raise(copy: SeenCopy): Promise<void> {
+    return update<SeenCopy>(
+      SEEN_ENTRY,
+      (old) => (old && old.version >= copy.version ? old : copy),
+      this.store,
+    );
+  }
+
+  reset(copy: SeenCopy): Promise<void> {
+    return set(SEEN_ENTRY, copy, this.store);
+  }
+}
 
 /** Passkey hints in IndexedDB. No vault data goes here. */
 export class PasskeyHints implements HintStore {

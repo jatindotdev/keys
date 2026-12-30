@@ -1,4 +1,4 @@
-import type { ObjectInfo } from '../../../shared/objects';
+import { type ObjectInfo, vaultKey, vaultVersion } from '../../../shared/objects';
 import { ageOps } from '../age-ops';
 import { toBase64Url } from '../encoding';
 import {
@@ -14,16 +14,23 @@ import { ConflictError, type ObjectStorage, OfflineError } from '../storage';
 /** scrypt work factor for tests only, so recovery wraps take milliseconds. */
 export const TEST_SCRYPT_LOG_N = 4;
 
-/** The Worker's bucket in memory, with a switch for going offline. */
+/** The Worker's API and its bucket in memory, with a switch for going offline. */
 export class MemoryStorage implements ObjectStorage {
   readonly objects = new Map<string, { bytes: Uint8Array; uploaded: string }>();
   offline = false;
   /** Runs before a put lands, to let a test slip in another device's write. */
   beforePut: ((key: string) => Promise<void>) | undefined;
   puts: string[] = [];
+  gets: string[] = [];
+  private writes = 0;
 
   private check() {
     if (this.offline) throw new OfflineError();
+  }
+
+  /** Writes past the API, as someone with the bucket's own credentials (or a fault) could. */
+  tamper(key: string, bytes: Uint8Array) {
+    this.objects.set(key, { bytes, uploaded: new Date(++this.writes).toISOString() });
   }
 
   list(prefix: string): Promise<ObjectInfo[]> {
@@ -38,6 +45,7 @@ export class MemoryStorage implements ObjectStorage {
 
   get(key: string): Promise<Uint8Array> {
     this.check();
+    this.gets.push(key);
     const o = this.objects.get(key);
     if (!o) return Promise.reject(new Error(`missing ${key}`));
     return Promise.resolve(new Uint8Array(o.bytes));
@@ -51,8 +59,13 @@ export class MemoryStorage implements ObjectStorage {
       await hook(key);
     }
     if (this.objects.has(key)) throw new ConflictError(key);
+    // The Worker's `no-previous`: also a 409.
+    const version = vaultVersion(key);
+    if (version !== undefined && version > 1 && !this.objects.has(vaultKey(version - 1))) {
+      throw new ConflictError(key);
+    }
     this.puts.push(key);
-    this.objects.set(key, { bytes: new Uint8Array(bytes), uploaded: new Date(0).toISOString() });
+    this.tamper(key, new Uint8Array(bytes));
   }
 
   delete(key: string): Promise<void> {

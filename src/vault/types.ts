@@ -1,5 +1,7 @@
 import type { SlotType, VaultDoc } from '@/core/model';
 
+import type { WentBack } from './seen';
+
 /**
  * What the UI sees of the vault session. The implementation (`session.ts`) holds
  * the vault key in memory only while unlocked, keeps no
@@ -7,13 +9,40 @@ import type { SlotType, VaultDoc } from '@/core/model';
  * writes, re-applying edits when another device saved first.
  */
 
+/** One stored copy of the vault (`vault/<n>.age`) and when it was saved. */
+export interface CopyInfo {
+  version: number;
+  savedAt: string;
+}
+
+/**
+ * What the person has to settle before the vault opens. Asked only after a passkey or the
+ * recovery key opened the vault key, so nobody else can answer it.
+ */
+export type OpenQuestion =
+  /**
+   * The newest copy doesn't decrypt or parse. `older` is the newest one that does, or
+   * absent when none of the `tried` copies below it does.
+   */
+  | { kind: 'damaged'; damaged: CopyInfo; older?: CopyInfo; tried: number }
+  /**
+   * The server's newest copy is an older number than this device has seen (`older`), or
+   * the same number with other bytes (`changed`).
+   */
+  | { kind: 'went-back'; change: WentBack; seen: number; server: CopyInfo };
+
+/** Why the open vault can't be changed. `shown` is the copy on screen. */
+export type ReadOnly =
+  | { reason: 'damaged'; damaged: CopyInfo; shown: CopyInfo }
+  | { reason: 'went-back'; server: CopyInfo; shown: CopyInfo };
+
 export type SessionStatus =
   /** Reading what's stored on the server. */
   | { kind: 'loading' }
   /** No vault exists yet: show setup. */
   | { kind: 'empty' }
   /** A vault exists and is locked. `slots` says which unlock methods exist. */
-  | { kind: 'locked'; passkeys: number; hasRecovery: boolean }
+  | { kind: 'locked'; passkeys: number; hasRecovery: boolean; question?: OpenQuestion }
   | { kind: 'unlocked' }
   /** The server couldn't be reached. */
   | { kind: 'unavailable'; message: string };
@@ -29,6 +58,8 @@ export interface SessionSnapshot {
   vault?: VaultDoc;
   /** The current vault version number (`vault/<n>.age`). */
   version?: number;
+  /** Set while the open vault can only be read. Every change throws `ReadOnlyError`. */
+  readOnly?: ReadOnly;
   sync: SyncState;
 }
 
@@ -54,6 +85,18 @@ export interface VaultSession {
   unlockWithPasskey(): Promise<void>;
   /** Unlocks with the recovery key (slow on purpose: scrypt). */
   unlockWithRecovery(recoveryKey: string): Promise<void>;
+  /**
+   * Yes to the locked status's `question`: opens the older copy read only, or accepts what
+   * the server has now and goes on opening (which may ask the other question).
+   */
+  openAnyway(): Promise<void>;
+  /** No to the question: forgets the vault key and stays locked. */
+  cancelOpening(): void;
+  /**
+   * Saves the older copy on screen as the newest one, on top of the damaged copy, which
+   * stays stored. Changes saved after the copy on screen are not in it.
+   */
+  makeNewest(): Promise<void>;
   /** Forgets the vault key and the decrypted vault. */
   lock(): void;
   /**

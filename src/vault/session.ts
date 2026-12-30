@@ -15,13 +15,27 @@ import {
   vaultVersion,
 } from '../../shared/objects';
 import { RECOVERY_SCRYPT_LOG_N } from './age-ops';
-import type { VaultCrypto } from './crypto';
+import { CryptoStoppedError, type VaultCrypto } from './crypto';
 import { PasskeyCancelledError, type Passkeys } from './passkeys';
 import { generateRecoveryKey, normalizeRecoveryKey } from './recovery';
+import { SeenMemory, sha256Hex, type WentBack, wentBack } from './seen';
 import { isCliSlotFile } from './slots';
-import { ConflictError, type HintStore, type ObjectStorage, OfflineError } from './storage';
+import {
+  ConflictError,
+  type HintStore,
+  type ObjectStorage,
+  OfflineError,
+  type SeenStore,
+} from './storage';
 import { tar } from './tar';
-import type { SessionSnapshot, SetupResult, VaultSession } from './types';
+import type {
+  CopyInfo,
+  OpenQuestion,
+  ReadOnly,
+  SessionSnapshot,
+  SetupResult,
+  VaultSession,
+} from './types';
 
 /** Save attempts (the first plus retries after conflicts) before giving up. */
 export const MAX_SAVE_ATTEMPTS = 5;
@@ -29,6 +43,10 @@ export const MAX_SAVE_ATTEMPTS = 5;
 export const REFRESH_INTERVAL_MS = 60_000;
 /** How often the auto-lock deadline is checked. */
 export const IDLE_CHECK_INTERVAL_MS = 15_000;
+/** How many copies below a damaged newest one are tried, newest first. */
+export const MAX_LOOK_BACK = 20;
+/** How long a question before opening may wait for an answer, with the vault key in memory. */
+export const QUESTION_TIMEOUT_MS = 5 * 60_000;
 const MS_PER_MINUTE = 60_000;
 const RECOVERY_SLOT_ID = 'recovery';
 const RECOVERY_SLOT_LABEL = 'Recovery key';
@@ -60,6 +78,57 @@ export class VaultFormatError extends Error {
   override name = 'VaultFormatError';
   constructor() {
     super('This vault was saved by a newer version of Keys. Reload to update.');
+  }
+}
+
+/** A stored copy was fetched whole, and doesn't decrypt or doesn't hold a vault. */
+class UnreadableCopyError extends Error {
+  override name = 'UnreadableCopyError';
+  constructor(options?: ErrorOptions) {
+    super('That copy of the vault can’t be opened.', options);
+  }
+}
+
+/** The server's newest copy is damaged. `older` is the newest one that opens, when looked for. */
+export class DamagedVaultError extends Error {
+  override name = 'DamagedVaultError';
+  constructor(
+    readonly damaged: CopyInfo,
+    readonly older?: CopyInfo,
+  ) {
+    super(`The newest copy of your vault (${damaged.version}) can’t be opened.`);
+  }
+}
+
+/** The server's newest copy is not the one this device saw, or a newer one. */
+export class WentBackError extends Error {
+  override name = 'WentBackError';
+  constructor(
+    readonly change: WentBack,
+    readonly seen: number,
+    readonly server: CopyInfo,
+  ) {
+    super(
+      change === 'older'
+        ? `The server went back to copy ${server.version}. This device has seen copy ${seen}.`
+        : `The server changed copy ${server.version} since this device saw it.`,
+    );
+  }
+}
+
+/** The open vault can only be read (`SessionSnapshot.readOnly`). */
+export class ReadOnlyError extends Error {
+  override name = 'ReadOnlyError';
+  constructor() {
+    super('Keys is read only right now. Nothing was saved.');
+  }
+}
+
+/** `makeNewest` found another newest copy than the damaged one the person was told about. */
+export class NewestChangedError extends Error {
+  override name = 'NewestChangedError';
+  constructor() {
+    super('The newest copy just changed on the server. Nothing was saved.');
   }
 }
 
@@ -121,6 +190,13 @@ export interface SessionOptions {
   storage: ObjectStorage;
   /** Passkey hints kept on this device. The CLI has none. */
   hints?: HintStore;
+  /** The newest copy this device has seen. Without it, only this session remembers. */
+  seen?: SeenStore;
+  /**
+   * Whether to look for an older copy when the newest is damaged (default true). The CLI
+   * passes false: it never opens anything but the newest.
+   */
+  lookBack?: boolean;
   crypto: VaultCrypto;
   passkeys: Passkeys;
   /** The relying party passkey hints are kept for. */
@@ -175,13 +251,53 @@ export function decodeVault(bytes: Uint8Array): VaultDoc {
   throw new Error('The vault couldn’t be read.');
 }
 
-function highestVersion(objects: ObjectInfo[]): number | undefined {
-  let highest: number | undefined;
-  for (const o of objects) {
-    const v = vaultVersion(o.key);
-    if (v !== undefined && (highest === undefined || v > highest)) highest = v;
-  }
-  return highest;
+/** A stored copy as the listing gives it. */
+interface ListedCopy {
+  version: number;
+  size: number;
+  uploaded: string;
+}
+
+/** Every stored copy of the vault, newest first. */
+function listedCopies(objects: ObjectInfo[]): ListedCopy[] {
+  return objects
+    .flatMap(({ key, size, uploaded }) => {
+      const version = vaultVersion(key);
+      return version === undefined ? [] : [{ version, size, uploaded }];
+    })
+    .toSorted((a, b) => b.version - a.version);
+}
+
+/** A copy's encrypted bytes. `uploaded` is unset for one this session saved itself. */
+interface StoredCopy {
+  version: number;
+  bytes: Uint8Array;
+  sha256: string;
+  uploaded?: string;
+}
+
+/** A copy that opened. */
+interface OpenedCopy {
+  version: number;
+  sha256: string;
+  vault: VaultDoc;
+}
+
+interface VaultKeys {
+  identity: string;
+  recipient: string;
+}
+
+/** What `pull` found: the newest copy, and how it disagrees with what this device saw. */
+interface Pulled {
+  newest: StoredCopy | undefined;
+  /** The copies below the newest, newest first. */
+  below: ListedCopy[];
+  back: WentBackError | undefined;
+}
+
+function copyInfo({ version, vault }: OpenedCopy): CopyInfo {
+  return { version, savedAt: vault.savedAt };
 }
 
 function slotIdOf(key: string): string {
@@ -203,10 +319,26 @@ export class Session implements VaultSession {
   private readonly listeners = new Set<() => void>();
   private readonly recoveryLogN: number;
 
+  private readonly seen: SeenMemory;
+
   private identity: string | undefined;
   private recipient: string | undefined;
-  /** The newest vault ciphertext seen from the server, in memory only. */
-  private latest: { version: number; bytes: Uint8Array } | undefined;
+  /** The server's newest vault ciphertext, in memory only. */
+  private latest: StoredCopy | undefined;
+  /** The SHA-256 of the copy on screen while unlocked. */
+  private shown: string | undefined;
+  /** The SHA-256 of the damaged newest copy already looked behind, so a refresh doesn't look again. */
+  private lookedBehind: string | undefined;
+  /** The vault key and what it opened so far, while a question waits for its answer. */
+  private pending:
+    | {
+        keys: VaultKeys;
+        question: OpenQuestion;
+        /** The server's newest copy the question is about. */
+        newest: StoredCopy;
+        older?: OpenedCopy;
+      }
+    | undefined;
   /** Unlock slot files by object name. */
   private slotFiles: Record<string, Uint8Array> = {};
 
@@ -220,6 +352,7 @@ export class Session implements VaultSession {
 
   constructor(private readonly options: SessionOptions) {
     this.recoveryLogN = options.recoveryLogN ?? RECOVERY_SCRYPT_LOG_N;
+    this.seen = new SeenMemory(options.seen);
   }
 
   getSnapshot = (): SessionSnapshot => this.snapshot;
@@ -260,6 +393,7 @@ export class Session implements VaultSession {
       kind: 'locked',
       passkeys: this.passkeySlotKeys().length,
       hasRecovery: RECOVERY_KEY in this.slotFiles,
+      ...(this.pending ? { question: this.pending.question } : {}),
     };
   }
 
@@ -270,9 +404,14 @@ export class Session implements VaultSession {
       .map(([key]) => key);
   }
 
-  /** Lists `vault/` and `keys/`, fetches new slot files and a newer vault. */
-  private async pull(): Promise<void> {
+  /**
+   * Lists `vault/` and `keys/`, fetches new slot files and the newest vault when it isn't
+   * the one in memory, and compares it with what this device has seen. What was seen is
+   * read before the listing: another tab may save and remember a newer copy in between.
+   */
+  private async pull(): Promise<Pulled> {
     const { storage } = this.options;
+    const seen = await this.seen.get();
     const [vaults, keys] = await Promise.all([
       storage.list(VAULT_PREFIX),
       storage.list(KEYS_PREFIX),
@@ -284,10 +423,79 @@ export class Session implements VaultSession {
         ),
       ),
     );
-    const highest = highestVersion(vaults);
-    if (highest !== undefined && (!this.latest || highest > this.latest.version)) {
-      this.latest = { version: highest, bytes: await storage.get(vaultKey(highest)) };
+    const [first, ...below] = listedCopies(vaults);
+    if (!first) {
+      if (this.latest) throw new Error('The vault is missing on the server.');
+      return { newest: undefined, below, back: undefined };
     }
+    const kept = this.latest;
+    const newest =
+      kept?.version === first.version && kept.uploaded === first.uploaded
+        ? kept
+        : await this.fetchCopy(first);
+    this.latest = newest;
+    const change = wentBack(newest, seen);
+    const back =
+      change && seen
+        ? new WentBackError(change, seen.version, {
+            version: first.version,
+            savedAt: first.uploaded,
+          })
+        : undefined;
+    return { newest, below, back };
+  }
+
+  /**
+   * One stored copy's encrypted bytes. A download that isn't the listed size was cut short
+   * or answered by something else on the way, which says nothing about the stored copy.
+   */
+  private async fetchCopy({ version, size, uploaded }: ListedCopy): Promise<StoredCopy> {
+    const bytes = await this.options.storage.get(vaultKey(version));
+    if (bytes.length !== size)
+      throw new OfflineError('The vault didn’t download whole. Try again.');
+    return { version, bytes, uploaded, sha256: await sha256Hex(bytes) };
+  }
+
+  /**
+   * Decrypts and parses one copy. Throws `UnreadableCopyError` only when the bytes
+   * themselves are at fault; a newer format throws `VaultFormatError`.
+   */
+  private async readCopy(identity: string, copy: StoredCopy): Promise<OpenedCopy> {
+    let plain: Uint8Array;
+    try {
+      plain = await this.options.crypto.decrypt(identity, copy.bytes);
+    } catch (cause) {
+      if (cause instanceof CryptoStoppedError) throw cause;
+      throw new UnreadableCopyError({ cause });
+    }
+    try {
+      return { version: copy.version, sha256: copy.sha256, vault: decodeVault(plain) };
+    } catch (cause) {
+      if (cause instanceof VaultFormatError) throw cause;
+      throw new UnreadableCopyError({ cause });
+    }
+  }
+
+  /**
+   * The newest of `copies` (newest first) that opens, trying at most `MAX_LOOK_BACK`, one
+   * at a time. One in a newer format stops the search: this build must not pass over it.
+   */
+  private async findOlder(
+    identity: string,
+    copies: ListedCopy[],
+  ): Promise<{ opened?: OpenedCopy; tried: number }> {
+    if (this.options.lookBack === false) return { tried: 0 };
+    let tried = 0;
+    for (const copy of copies.slice(0, MAX_LOOK_BACK)) {
+      tried++;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time, and most vaults stop at the first
+        return { opened: await this.readCopy(identity, await this.fetchCopy(copy)), tried };
+      } catch (error) {
+        if (!(error instanceof UnreadableCopyError)) throw error;
+      }
+    }
+    return { tried };
   }
 
   private async load(): Promise<void> {
@@ -387,9 +595,11 @@ export class Session implements VaultSession {
     await storage.put(RECOVERY_KEY, recoveryWrap);
 
     this.slotFiles = { [slotKey(ref.slotId)]: wrapped, [RECOVERY_KEY]: recoveryWrap };
-    this.latest = { version: FIRST_VAULT_VERSION, bytes: vaultBytes };
+    const sha256 = await sha256Hex(vaultBytes);
+    this.latest = { version: FIRST_VAULT_VERSION, bytes: vaultBytes, sha256 };
+    await this.seen.reset(this.latest);
     await hints?.putHint({ rpId, ...ref });
-    this.becomeUnlocked(identity, recipient, vault, FIRST_VAULT_VERSION);
+    this.becomeUnlocked({ identity, recipient }, { version: FIRST_VAULT_VERSION, sha256, vault });
     return { recoveryKey };
   }
 
@@ -442,35 +652,119 @@ export class Session implements VaultSession {
     await this.open(await open(slots));
   }
 
-  private requireLocked(): { version: number; bytes: Uint8Array } {
+  private requireLocked(): void {
     if (this.snapshot.status.kind === 'unavailable') throw new OfflineError();
-    if (this.snapshot.status.kind !== 'locked' || !this.latest) {
+    if (this.snapshot.status.kind !== 'locked') {
       throw new Error('There is no locked vault to open.');
     }
-    return this.latest;
   }
 
-  /** Fetches the newest vault, so opening it needs the server, then decrypts it. */
   private async open(identity: string) {
-    const { crypto } = this.options;
-    const recipient = await crypto.recipientOf(identity);
-    await this.enqueue(() => this.pull());
-    const latest = this.requireLocked();
-    const vault = decodeVault(await crypto.decrypt(identity, latest.bytes));
-    this.becomeUnlocked(identity, recipient, vault, latest.version);
+    await this.openWith({ identity, recipient: await this.options.crypto.recipientOf(identity) });
   }
 
-  private becomeUnlocked(identity: string, recipient: string, vault: VaultDoc, version: number) {
-    this.identity = identity;
-    this.recipient = recipient;
+  /**
+   * Fetches the newest vault, so opening it needs the server, then decrypts it. When it
+   * isn't what this device saw, or is damaged, asks first (`question`) and throws.
+   */
+  private async openWith(keys: VaultKeys) {
+    const { newest, below, back } = await this.enqueue(() => this.pull());
+    this.requireLocked();
+    if (!newest) throw new Error('There is no locked vault to open.');
+    if (back) {
+      const { change, seen, server } = back;
+      this.ask({ keys, newest, question: { kind: 'went-back', change, seen, server } });
+      throw back;
+    }
+    await this.seen.raise(newest);
+    let opened: OpenedCopy;
+    try {
+      opened = await this.readCopy(keys.identity, newest);
+    } catch (error) {
+      if (!(error instanceof UnreadableCopyError)) throw error;
+      const damaged = { version: newest.version, savedAt: newest.uploaded ?? '' };
+      const { opened: older, tried } = await this.findOlder(keys.identity, below);
+      const info = older && copyInfo(older);
+      this.requireLocked();
+      this.ask({
+        keys,
+        newest,
+        question: { kind: 'damaged', damaged, tried, ...(info ? { older: info } : {}) },
+        ...(older ? { older } : {}),
+      });
+      throw new DamagedVaultError(damaged, info);
+    }
+    this.requireLocked();
+    this.becomeUnlocked(keys, opened);
+  }
+
+  /** Holds the vault key while the person decides, for at most `QUESTION_TIMEOUT_MS`. */
+  private ask(pending: NonNullable<Session['pending']>) {
+    this.unwatch();
+    this.pending = pending;
+    this.update({ status: this.lockedStatus() });
+    const { host } = this.options;
+    const deadline = host.now() + QUESTION_TIMEOUT_MS;
+    const check = () => {
+      if (host.now() >= deadline) this.cancelOpening();
+    };
+    this.stopWatching = [host.every(IDLE_CHECK_INTERVAL_MS, check), host.onFocus(check)];
+  }
+
+  async openAnyway(): Promise<void> {
+    const { pending } = this;
+    if (!pending) throw new Error('There is no question to answer.');
+    const { keys, question, newest, older } = pending;
+    if (question.kind === 'damaged') {
+      if (!older) throw new DamagedVaultError(question.damaged);
+      this.lookedBehind = newest.sha256;
+      this.becomeUnlocked(keys, older, {
+        reason: 'damaged',
+        damaged: question.damaged,
+        shown: copyInfo(older),
+      });
+      return;
+    }
+    await this.seen.reset(newest);
+    try {
+      await this.openWith(keys);
+    } catch (error) {
+      // Opening may have asked the next question; anything else ends this one.
+      if (this.pending === pending) this.cancelOpening();
+      throw error;
+    }
+  }
+
+  cancelOpening(): void {
+    if (!this.pending) return;
+    this.pending = undefined;
+    this.unwatch();
+    if (this.snapshot.status.kind === 'locked') this.update({ status: this.lockedStatus() });
+  }
+
+  private becomeUnlocked(keys: VaultKeys, opened: OpenedCopy, readOnly?: ReadOnly) {
+    this.pending = undefined;
+    this.identity = keys.identity;
+    this.recipient = keys.recipient;
     this.lastInput = this.options.host.now();
+    this.show(opened, readOnly, { status: { kind: 'unlocked' } });
+    this.watch();
+  }
+
+  /** Puts a copy on screen, for changing unless `readOnly` says why not. */
+  private show(
+    { version, sha256, vault }: OpenedCopy,
+    readOnly?: ReadOnly,
+    changes: Partial<SessionSnapshot> = {},
+  ) {
+    this.shown = sha256;
     this.update({
-      status: { kind: 'unlocked' },
+      ...changes,
       vault,
       version,
+      readOnly,
       sync: { kind: 'idle', savedAt: vault.savedAt },
     });
-    this.watch();
   }
 
   /**
@@ -514,11 +808,20 @@ export class Session implements VaultSession {
 
   lock(): void {
     this.cancelPasskey();
+    this.cancelOpening();
     this.unwatch();
     this.identity = undefined;
     this.recipient = undefined;
+    this.shown = undefined;
     if (this.snapshot.status.kind !== 'unlocked') return;
-    this.update({ status: this.lockedStatus(), vault: undefined });
+    this.update({ status: this.lockedStatus(), vault: undefined, readOnly: undefined });
+  }
+
+  /** The unlocked vault, for a change. Throws `ReadOnlyError` while it can only be read. */
+  private requireWritable() {
+    const unlocked = this.requireUnlocked();
+    if (this.snapshot.readOnly) throw new ReadOnlyError();
+    return unlocked;
   }
 
   save(change: (draft: VaultDoc) => void): Promise<void> {
@@ -526,7 +829,7 @@ export class Session implements VaultSession {
   }
 
   private async saveNow(change: (draft: VaultDoc) => void): Promise<void> {
-    const { recipient, identity, vault } = this.requireUnlocked();
+    const { recipient, identity, vault } = this.requireWritable();
     const { storage, crypto, host } = this.options;
     const mine = structuredClone(vault);
     change(mine);
@@ -553,32 +856,69 @@ export class Session implements VaultSession {
         const theirs = await this.fetchNewest(identity);
         return attempt(theirs.vault, theirs.version, rebase(base, doc, theirs.vault), tries + 1);
       }
-      this.commit(doc, version, bytes);
+      await this.commit(doc, version, bytes);
     };
 
     try {
       await attempt(vault, this.snapshot.version ?? 0, mine, 0);
     } catch (error) {
       this.update({ sync: this.failedSync(error) });
+      // The server's newest copy isn't one to save on: turn read only and say why.
+      if (error instanceof DamagedVaultError || error instanceof WentBackError) {
+        await this.refreshNow();
+      }
       throw error;
     }
   }
 
-  private async fetchNewest(identity: string) {
-    const { storage, crypto } = this.options;
-    const version = highestVersion(await storage.list(VAULT_PREFIX));
-    if (version === undefined) throw new Error('The vault is missing on the server.');
-    const bytes = await storage.get(vaultKey(version));
-    const vault = decodeVault(await crypto.decrypt(identity, bytes));
-    this.latest = { version, bytes };
-    return { version, vault };
+  /** The server's newest copy, for a save that lost the race. Never an older one. */
+  private async fetchNewest(identity: string): Promise<OpenedCopy> {
+    const { newest, back } = await this.pull();
+    if (!newest) throw new Error('The vault is missing on the server.');
+    if (back) throw back;
+    try {
+      return await this.readCopy(identity, newest);
+    } catch (error) {
+      if (!(error instanceof UnreadableCopyError)) throw error;
+      throw new DamagedVaultError({ version: newest.version, savedAt: newest.uploaded ?? '' });
+    }
   }
 
-  private commit(vault: VaultDoc, version: number, bytes: Uint8Array) {
-    this.latest = { version, bytes };
+  private async commit(vault: VaultDoc, version: number, bytes: Uint8Array) {
+    const sha256 = await sha256Hex(bytes);
+    this.latest = { version, bytes, sha256 };
+    await this.seen.raise(this.latest);
     // A lock while the save was in flight must not bring the vault back.
     if (this.snapshot.status.kind !== 'unlocked') return;
-    this.update({ vault, version, sync: { kind: 'idle', savedAt: vault.savedAt } });
+    this.show({ version, sha256, vault });
+  }
+
+  makeNewest(): Promise<void> {
+    return this.enqueue(() => this.makeNewestNow());
+  }
+
+  private async makeNewestNow(): Promise<void> {
+    const { recipient, vault } = this.requireUnlocked();
+    const { readOnly } = this.snapshot;
+    if (readOnly?.reason !== 'damaged') throw new NewestChangedError();
+    const { storage, crypto, host } = this.options;
+    this.update({ sync: { kind: 'saving' } });
+    try {
+      const { newest, back } = await this.pull();
+      // Only on top of the damaged copy the person was told about.
+      if (back || newest?.sha256 !== this.lookedBehind) throw new NewestChangedError();
+      const doc = { ...structuredClone(vault), savedAt: new Date(host.now()).toISOString() };
+      const version = readOnly.damaged.version + 1;
+      const bytes = await crypto.encrypt(recipient, encodeVault(doc));
+      await storage.put(vaultKey(version), bytes).catch((error: unknown) => {
+        throw error instanceof ConflictError ? new NewestChangedError() : error;
+      });
+      await this.commit(doc, version, bytes);
+    } catch (error) {
+      if (error instanceof NewestChangedError) await this.refreshNow();
+      else this.update({ sync: this.failedSync(error) });
+      throw error;
+    }
   }
 
   refresh(): Promise<void> {
@@ -592,24 +932,13 @@ export class Session implements VaultSession {
   private async refreshNow(): Promise<void> {
     await this.start();
     try {
-      await this.pull();
-      const { status } = this.snapshot;
-      const latest = this.latest;
-      if (status.kind === 'unlocked' && this.identity !== undefined && latest) {
-        const vault =
-          latest.version === this.snapshot.version
-            ? this.snapshot.vault
-            : decodeVault(await this.options.crypto.decrypt(this.identity, latest.bytes));
-        if (this.snapshot.status.kind !== 'unlocked') return;
+      const { newest, below, back } = await this.pull();
+      if (this.identity !== undefined && newest) {
+        await this.refreshOpen(this.identity, newest, below, back);
+      } else if (this.snapshot.status.kind !== 'unlocked') {
         this.update({
-          vault,
-          version: latest.version,
-          sync: { kind: 'idle', savedAt: vault?.savedAt },
-        });
-      } else if (status.kind !== 'unlocked') {
-        this.update({
-          status: latest ? this.lockedStatus() : { kind: 'empty' },
-          version: latest?.version,
+          status: newest ? this.lockedStatus() : { kind: 'empty' },
+          version: newest?.version,
           sync: { kind: 'idle' },
         });
       }
@@ -618,8 +947,57 @@ export class Session implements VaultSession {
     }
   }
 
+  /**
+   * Brings the open vault up to date. When the server went back, or its newest copy is
+   * damaged, the vault on screen stays and turns read only.
+   */
+  private async refreshOpen(
+    identity: string,
+    newest: StoredCopy,
+    below: ListedCopy[],
+    back: WentBackError | undefined,
+  ): Promise<void> {
+    const { vault, version, readOnly } = this.snapshot;
+    if (!vault || version === undefined || this.shown === undefined) return;
+    const open: OpenedCopy = { version, sha256: this.shown, vault };
+    if (back) {
+      const shown = copyInfo(open);
+      this.show(open, { reason: 'went-back', server: back.server, shown });
+      return;
+    }
+    await this.seen.raise(newest);
+    if (newest.sha256 === open.sha256) {
+      this.showIfUnlocked(open);
+      return;
+    }
+    if (readOnly?.reason === 'damaged' && newest.sha256 === this.lookedBehind) {
+      this.showIfUnlocked(open, readOnly);
+      return;
+    }
+    try {
+      this.showIfUnlocked(await this.readCopy(identity, newest));
+    } catch (error) {
+      if (!(error instanceof UnreadableCopyError)) throw error;
+      // Another device may have saved good copies between the one on screen and the damaged one.
+      const between = below.filter((copy) => copy.version > open.version);
+      const found = await this.findOlder(identity, between);
+      const kept = found.opened ?? open;
+      this.lookedBehind = newest.sha256;
+      this.showIfUnlocked(kept, {
+        reason: 'damaged',
+        damaged: { version: newest.version, savedAt: newest.uploaded ?? '' },
+        shown: copyInfo(kept),
+      });
+    }
+  }
+
+  /** `show`, unless the vault was locked while the copy was being read. */
+  private showIfUnlocked(copy: OpenedCopy, readOnly?: ReadOnly) {
+    if (this.snapshot.status.kind === 'unlocked') this.show(copy, readOnly);
+  }
+
   async putFile(bytes: Uint8Array): Promise<string> {
-    const { recipient } = this.requireUnlocked();
+    const { recipient } = this.requireWritable();
     const id = newId();
     const encrypted = await this.options.crypto.encrypt(recipient, bytes);
     if (encrypted.length > MAX_OBJECT_BYTES) throw new FileTooLargeError();
@@ -635,7 +1013,7 @@ export class Session implements VaultSession {
 
   async addPasskey(label: string): Promise<void> {
     const cancelsAtStart = this.cancels;
-    const { identity } = this.requireUnlocked();
+    const { identity } = this.requireWritable();
     const { passkeys, hints, rpId } = this.options;
     const { ref, wrapped } = await this.withPrompt(async (signal) => {
       const created = await passkeys.create(label, signal);
@@ -651,7 +1029,7 @@ export class Session implements VaultSession {
     slot: { slotId: string; type: Exclude<SlotType, 'recovery'>; label: string },
     wrap: (identity: string) => Promise<Uint8Array>,
   ): Promise<void> {
-    const { identity } = this.requireUnlocked();
+    const { identity } = this.requireWritable();
     const { storage, host } = this.options;
     const wrapped = await wrap(identity);
     const key = slotKey(slot.slotId);
@@ -665,7 +1043,7 @@ export class Session implements VaultSession {
   }
 
   async removeSlot(slotId: string): Promise<void> {
-    this.requireUnlocked();
+    this.requireWritable();
     const key = slotKey(slotId);
     const passkeys = this.passkeySlotKeys();
     if (passkeys.includes(key) && passkeys.length === 1) throw new LastPasskeyError();

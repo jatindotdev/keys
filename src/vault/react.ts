@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { WorkerCrypto } from './crypto';
 import { RP_ID, WebAuthnPasskeys } from './passkeys';
 import { browserHost, Session } from './session';
-import { ApiStorage, PasskeyHints } from './storage';
+import { ApiStorage, PasskeyHints, SeenCopies } from './storage';
 import type { SessionSnapshot, VaultSession } from './types';
 
 const hints = new PasskeyHints();
@@ -17,6 +17,7 @@ hints.dropVaultCopy().catch(() => undefined);
 export const session: VaultSession = new Session({
   storage: new ApiStorage(),
   hints,
+  seen: new SeenCopies(),
   crypto: new WorkerCrypto(),
   passkeys: new WebAuthnPasskeys({ rpId: RP_ID }),
   rpId: RP_ID,
