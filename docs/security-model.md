@@ -34,6 +34,7 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 ### What stays in memory only
 
 - The unlocked identity and the decrypted vault live in the page's memory (`Session` in `src/vault/session.ts`). The crypto worker gets the identity with each call and keeps nothing (`src/vault/crypto.ts`).
+- When Keys asks a question before it opens (a damaged newest copy, or a server that went back), the identity stays in memory while it waits, and so does the older copy it offers, already decrypted. Both are forgotten when you say no or lock, or after 5 minutes (`QUESTION_TIMEOUT_MS`). Each press that tries more copies starts the 5 minutes again.
 - No copy of the vault is kept on the device, encrypted or not. Loading and unlocking need the server, and vault files are sent with `no-store`.
 - The browser's IndexedDB keeps only two things, neither secret (`src/vault/storage.ts`): passkey hints (credential ids), and the newest vault copy this browser has seen (its number and the SHA-256 of its encrypted bytes).
 - The web app locks after 15 minutes without input by default (`autoLockMinutes`, `src/core/model.ts`).
@@ -66,7 +67,7 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 - Access logs each sign-in: your email, IP address and the time.
 - A service token (the CLI's) can read and create objects, as you can. It can't delete any.
 - Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
-  - add a junk next vault version. Keys then says the newest copy can't be opened and offers an older one, read only, until you make that one the newest (see [A damaged newest copy](#a-damaged-newest-copy)). Meanwhile nothing saves, and the CLI stops. They can't jump to the last version number, so it's one version at a time, but they can repeat it until you remove their access. After more than 20 in a row, Keys finds no older copy to offer until you remove some in R2 by hand;
+  - add a junk next vault version. Keys then says the newest copy can't be opened and offers an older one, read only, until you make that one the newest (see [A damaged newest copy](#a-damaged-newest-copy)). Meanwhile nothing saves, and the CLI stops. They can't jump to the last version number, so it's one version at a time, but they can repeat it until you remove their access. After more than 20 in a row, unlocking takes one press for every 20 more copies Keys has to try;
   - delete unlock slots, if they signed in as a person, which locks those devices out (the recovery key still works). A service token can't;
   - upload files until storage costs money (no quota).
 
@@ -91,7 +92,7 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 - **Removed passkeys.** Removing a passkey doesn't revoke it. It still opens any copy of its slot file, such as one in a downloaded backup.
 - **A leaked recovery key.** It can't be changed. Whoever has it and a copy of the files can open the vault for good.
 - **Rollback and fork by whoever controls storage.** Cloudflare or anyone with your R2 credentials can serve an old version under a new number, hide newer versions, or show two devices different histories. The vault doesn't carry its own version or the previous version's hash yet, so Keys catches only part of this. The same goes for swapping one attached file for another.
-  - **What it catches:** each device remembers the newest copy it has seen. When the server offers a lower number, or other bytes under the same number, Keys says so and asks before it opens (`src/vault/seen.ts`). A backup you restored yourself looks the same, so you can go on.
+  - **What it catches:** each device remembers the newest copy it has seen. When the server offers a lower number, or other bytes under the same number, Keys says so and asks before it opens (`src/vault/seen.ts`). Before each save it also checks that the server's newest copy is the one your change was made on, and re-applies the change when it isn't. The check and the save are two requests, so a change on the server in the moment between them isn't caught. A backup you restored yourself looks the same, so you can go on.
   - **What it doesn't:** an old copy under a new, higher number. A device's first visit, cleared browser data, or `keys login` after `keys logout`, since nothing is remembered then. A vault that's gone altogether, which looks like a first setup.
 - **Files you save in plain text.** An attached file downloaded from the web app, and the recovery key `.txt` from setup, land in your Downloads folder unencrypted. Move or delete them.
 
@@ -105,12 +106,16 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 
 Every save is a new copy of the vault, and older ones are kept. When the newest doesn't decrypt or doesn't hold a vault:
 
-- **Unlocking says so,** with its number and date, and offers the newest older copy that opens. Keys tries up to 20 copies below it (`MAX_LOOK_BACK` in `src/vault/session.ts`). It never opens one without asking.
+- **What counts as damage** is a fixed list of failures (`DamagedFileError` in `src/vault/age-ops.ts`, and a document that isn't a vault), found twice, the second time in bytes fetched again. Anything else, such as no memory left, is an ordinary error you can retry.
+- **Unlocking says so,** with its number and date, and offers the newest older copy that opens. Keys tries 20 copies at a time (`MAX_LOOK_BACK` in `src/vault/session.ts`). When none of them opens, it says how many older ones are left and tries the next 20 when you ask. It never opens one without asking.
 - **The older copy is read only.** You can read, copy and export. Nothing can be changed.
 - **Make it the newest** saves it as a new copy on top, after asking. Changes saved after it are lost. The damaged copy stays stored.
+  - Keys reads the damaged copy once more first. If it opens after all, nothing is saved and you get that copy.
+  - It isn't offered while copies newer than the open one are still untried.
+  - A passkey or Mac added after that copy still unlocks, but the vault no longer lists it. **Settings** and `keys slots` show it as unknown, and you can remove it in **Settings**.
 - **While Keys is open,** what's on screen stays and turns read only. What you typed in an open editor stays too, and can be saved after **Make it the newest**.
 - **The CLI never opens an older copy.** It stops with exit code 4 and points to the web app.
-- No connection, a refused sign-in, a wrong recovery key, or a vault saved by a newer version of Keys isn't damage. Those keep their own messages.
+- No connection, a refused sign-in, no memory left, a wrong recovery key, or a vault saved by a newer version of Keys isn't damage. Those keep their own messages.
 
 ### Backups
 
