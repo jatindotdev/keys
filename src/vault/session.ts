@@ -1770,7 +1770,6 @@ export class Session implements VaultSession {
     if (sync.kind === 'error') throw new Error(sync.message);
   }
 
-  /** The wrap in place and the ones waiting, as last read. */
   /**
    * What Finish and Undo are about. Never the wraps there now when none waits: the one in place
    * would then pass for the old one, though it may be the new one.
@@ -1783,6 +1782,7 @@ export class Session implements VaultSession {
     return wraps;
   }
 
+  /** The wrap in place and the ones waiting, as last read. */
   private recoveryWraps(): RecoveryWraps {
     const current = this.slotFiles[RECOVERY_KEY];
     if (!current) throw new Error(NO_RECOVERY_FILE);
