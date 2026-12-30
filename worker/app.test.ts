@@ -153,7 +153,7 @@ describe('storage API', () => {
         bindings,
       );
       expect(created.status).toBe(201);
-      expect((await app.request('/api/objects?prefix=keys/', { headers }, bindings)).status).toBe(
+      expect((await app.request('/api/objects?prefix=files/', { headers }, bindings)).status).toBe(
         200,
       );
       expect((await app.request(`/api/objects/${slotKey(ID)}`, { headers }, bindings)).status).toBe(

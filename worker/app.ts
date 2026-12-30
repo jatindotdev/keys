@@ -4,11 +4,23 @@ import { ICON_PATH } from '../shared/icons';
 import {
   type ApiError,
   isDeletableKey,
+  isHiddenKey,
+  isPersonOnlyKey,
+  isRecoverySwap,
+  isWaitingRecoveryKey,
   isWritableKey,
+  KEYS_PREFIX,
   MAX_OBJECT_BYTES,
+  MAX_RECOVERY_WRAP_BYTES,
   type ObjectInfo,
   previousVaultKey,
+  RECOVERY_KEY,
+  RECOVERY_PATH,
+  RETIRED_DAYS,
+  RETIRED_PREFIX,
+  retiredKey,
 } from '../shared/objects';
+import { sha256Hex } from '../shared/sha256';
 import { type AppVersion, UNKNOWN_BUILD, VAULT_FORMAT, VERSION_PATH } from '../shared/version';
 import { type AccessConfig, accessCaller, type Caller } from './access';
 import { findIcon, forBrowser, iconResponse, publicHost } from './site-icon';
@@ -27,8 +39,8 @@ function fail(error: ApiError) {
 
 /**
  * The storage API. It only ever sees ciphertext. It lists, reads and creates
- * objects, never overwrites one, and deletes only unlock slots
- * (`shared/objects.ts`), for a signed-in person.
+ * objects. For a signed-in person only, it deletes unlock slots and puts a new recovery
+ * wrap in place of the old one, the one object it ever overwrites (`shared/objects.ts`).
  */
 export const app = new Hono<{ Bindings: Bindings; Variables: { caller: Caller } }>();
 
@@ -61,7 +73,7 @@ app.use('*', async (c, next) => {
 
 /**
  * Every route needs a caller Access let in: a signed-in person or a service token
- * (the CLI). Both may read and create; only a person may delete.
+ * (the CLI). Both may read and create; only a person may delete, or touch a recovery wrap.
  */
 app.use('*', async (c, next) => {
   const caller = await accessCaller(c.req.raw, c.env);
@@ -70,14 +82,29 @@ app.use('*', async (c, next) => {
   return next();
 });
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Deletes replaced recovery wraps older than `RETIRED_DAYS`, by R2's own time for them. */
+async function deleteExpiredRetired(bucket: R2Bucket): Promise<void> {
+  const expired = Date.now() - RETIRED_DAYS * MS_PER_DAY;
+  const { objects } = await bucket.list({ prefix: RETIRED_PREFIX, limit: LIST_PAGE });
+  const old = objects.filter(({ uploaded }) => uploaded.getTime() <= expired);
+  if (old.length > 0) await bucket.delete(old.map(({ key }) => key));
+}
+
+/** Every app and CLI lists `keys/`, so that listing also clears expired wraps, in the background. */
 app.get('/api/objects', async (c) => {
   const prefix = c.req.query('prefix') ?? '';
+  if (prefix === KEYS_PREFIX) {
+    c.executionCtx.waitUntil(deleteExpiredRetired(c.env.VAULT).catch(() => undefined));
+  }
   const objects: ObjectInfo[] = [];
   let cursor: string | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- each page needs the previous page's cursor
     const page = await c.env.VAULT.list({ prefix, cursor, limit: LIST_PAGE });
     for (const o of page.objects) {
+      if (isHiddenKey(o.key)) continue;
       objects.push({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString() });
     }
     cursor = page.truncated ? page.cursor : undefined;
@@ -86,7 +113,8 @@ app.get('/api/objects', async (c) => {
 });
 
 app.get('/api/objects/:key{.+}', async (c) => {
-  const object = await c.env.VAULT.get(c.req.param('key'));
+  const key = c.req.param('key');
+  const object = isHiddenKey(key) ? null : await c.env.VAULT.get(key);
   if (!object) return c.json(fail('not-found'), 404);
   return new Response(object.body, {
     headers: {
@@ -101,6 +129,9 @@ app.get('/api/objects/:key{.+}', async (c) => {
 app.put('/api/objects/:key{.+}', async (c) => {
   const key = c.req.param('key');
   if (!isWritableKey(key)) return c.json(fail('bad-key'), 400);
+  if (isPersonOnlyKey(key) && c.var.caller.kind !== 'person') {
+    return c.json(fail('person-only'), 403);
+  }
   const length = Number(c.req.header('content-length') ?? NaN);
   if (!Number.isFinite(length) || length > MAX_OBJECT_BYTES) {
     return c.json(fail('too-large'), 413);
@@ -126,7 +157,63 @@ app.delete('/api/objects/:key{.+}', async (c) => {
   if (c.var.caller.kind !== 'person') return c.json(fail('person-only'), 403);
   const key = c.req.param('key');
   if (!isDeletableKey(key)) return c.json(fail('bad-key'), 400);
+  if (isWaitingRecoveryKey(key) && !(await c.env.VAULT.head(RECOVERY_KEY))) {
+    return c.json(fail('last-recovery'), 409);
+  }
   await c.env.VAULT.delete(key);
+  return c.body(null, 204);
+});
+
+/** How a file encrypted to a passphrase starts, which every recovery wrap is. */
+const SCRYPT_HEADER = 'age-encryption.org/v1\n-> scrypt ';
+
+/** Catches accidents: whether a recovery key opens it, only the browser can tell. */
+function looksLikeRecoveryWrap(bytes: ArrayBuffer): boolean {
+  if (bytes.byteLength > MAX_RECOVERY_WRAP_BYTES) return false;
+  return new TextDecoder().decode(bytes.slice(0, SCRYPT_HEADER.length)) === SCRYPT_HEADER;
+}
+
+/**
+ * The one place a recovery wrap is overwritten. Keeps the old one under `retired/` first, and
+ * swaps nothing when that fails. False when another swap came first.
+ */
+async function swapRecovery(
+  bucket: R2Bucket,
+  current: { bytes: ArrayBuffer; sha256: string; etag: string },
+  next: ArrayBuffer,
+): Promise<boolean> {
+  await bucket.put(retiredKey(new Date(), current.sha256), current.bytes);
+  const written = await bucket.put(RECOVERY_KEY, next, {
+    onlyIf: { etagMatches: current.etag },
+  });
+  return written !== null;
+}
+
+/**
+ * Puts a waiting recovery wrap in place of `keys/recovery.age`, so the old recovery key stops
+ * working. One conditional R2 write: there is always a whole wrap in place, and of two
+ * devices swapping at once only one wins. Asking again after a lost answer succeeds.
+ */
+app.put(RECOVERY_PATH, async (c) => {
+  if (c.var.caller.kind !== 'person') return c.json(fail('person-only'), 403);
+  const swap: unknown = await c.req.json().catch(() => undefined);
+  if (!isRecoverySwap(swap)) return c.json(fail('bad-key'), 400);
+  const { VAULT } = c.env;
+  const object = await VAULT.get(RECOVERY_KEY);
+  if (!object) return c.json(fail('changed'), 409);
+  const bytes = await object.arrayBuffer();
+  const current = { bytes, sha256: await sha256Hex(bytes), etag: object.etag };
+  if (current.sha256 !== swap.sha256) {
+    if (current.sha256 !== swap.replaces) return c.json(fail('changed'), 409);
+    const waiting = await VAULT.get(swap.from);
+    if (!waiting) return c.json(fail('not-found'), 404);
+    const next = await waiting.arrayBuffer();
+    if ((await sha256Hex(next)) !== swap.sha256) return c.json(fail('changed'), 409);
+    if (!looksLikeRecoveryWrap(next)) return c.json(fail('bad-wrap'), 400);
+    if (!(await swapRecovery(VAULT, current, next))) return c.json(fail('changed'), 409);
+  }
+  // In place already, so a copy left behind is no failure: it opens with the same key.
+  await VAULT.delete(swap.from).catch(() => undefined);
   return c.body(null, 204);
 });
 

@@ -31,7 +31,14 @@ import { SoftwareEnclave } from './software-enclave';
 export const URL_BASE = 'https://keys.test';
 export const TEST_BUILD = 'test-build';
 
-/** Just enough of R2 for the API: create-only puts, head, list, get, delete. */
+/** What the API asks R2 to check before a put. */
+type OnlyIf = Headers | { etagMatches: string };
+
+function etag(bytes: Uint8Array | undefined): string | undefined {
+  return bytes && Buffer.from(bytes).toString('hex');
+}
+
+/** Just enough of R2 for the API: conditional puts, head, list, get, delete. */
 export function memoryBucket() {
   const store = new Map<string, Uint8Array>();
   /** When each object's bytes were stored, moved on whenever a test puts other bytes there. */
@@ -43,8 +50,11 @@ export function memoryBucket() {
     return at;
   }
   const bucket = {
-    async put(key: string, body: ArrayBuffer, options?: { onlyIf?: Headers }) {
-      if (options?.onlyIf?.get('if-none-match') === '*' && store.has(key)) return null;
+    async put(key: string, body: ArrayBuffer, options?: { onlyIf?: OnlyIf }) {
+      const onlyIf = options?.onlyIf;
+      if (onlyIf instanceof Headers) {
+        if (onlyIf.get('if-none-match') === '*' && store.has(key)) return null;
+      } else if (onlyIf && etag(store.get(key)) !== onlyIf.etagMatches) return null;
       store.set(key, new Uint8Array(body));
       return { size: body.byteLength, uploaded: new Date(0) };
     },
@@ -53,7 +63,9 @@ export function memoryBucket() {
     },
     async get(key: string) {
       const bytes = store.get(key);
-      return bytes ? { body: bytes, httpEtag: '"e"' } : null;
+      if (!bytes) return null;
+      const arrayBuffer = () => Promise.resolve(new Uint8Array(bytes).buffer);
+      return { body: bytes, httpEtag: '"e"', etag: etag(bytes), arrayBuffer };
     },
     async list({ prefix }: { prefix: string }) {
       const objects = [...store.entries()]
@@ -81,7 +93,12 @@ export class MemoryClipboard implements Clipboard {
 
 /** The part of the Worker's Hono app the harness calls. */
 interface WorkerApp {
-  request(url: string, init: RequestInit, env: unknown): Response | Promise<Response>;
+  request(
+    url: string,
+    init: RequestInit,
+    env: unknown,
+    ctx: { waitUntil: (work: Promise<unknown>) => void; passThroughOnException: () => void },
+  ): Response | Promise<Response>;
 }
 
 /**
@@ -170,7 +187,8 @@ export async function world({ idleMs, tickMs }: { idleMs?: number; tickMs?: numb
       // The Worker honours DEV_SKIP_ACCESS only on localhost, so the request reaches
       // it there, whatever host the CLI was given.
       const local = new URL(`${url.pathname}${url.search}`, 'http://localhost');
-      return app.request(local.href, { method: request.method, headers, body }, bindings);
+      const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined };
+      return app.request(local.href, { method: request.method, headers, body }, bindings, ctx);
     };
   const fetcher = serve(false);
 
