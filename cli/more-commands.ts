@@ -264,7 +264,7 @@ export async function totpCommand(ctx: Context, args: string[]) {
 
 const SLOT_NAMES = { passkey: 'passkey', cli: 'Mac', recovery: 'recovery key' } as const;
 
-/** `keys slots`: what unlocks the vault. No keys. Removing one stays in the web's Settings. */
+/** `keys slots`: what unlocks the vault, with any the vault doesn't list. No keys. Removing one stays in the web's Settings. */
 export async function slotsCommand(ctx: Context, args: string[]) {
   const { values } = parse(args, { json: { type: 'boolean' } }, false);
   const result = await request(ctx, { op: 'slots' });
@@ -279,6 +279,11 @@ export async function slotsCommand(ctx: Context, args: string[]) {
     `added ${s.createdAt.slice(0, 10)}`,
   ]);
   ctx.out(lines.length > 0 ? `${columns(lines)}\n` : '');
+  if (result.slots.some((s) => s.unknown)) {
+    ctx.say(
+      'The vault doesn’t list the unknown ones, but they may still unlock it. Remove any that isn’t yours in Settings, in your browser.',
+    );
+  }
 }
 
 /**

@@ -255,18 +255,21 @@ export function SettingsPage() {
   );
 }
 
+const UNKNOWN_SLOT_LABELS = { passkey: 'Unknown passkey', cli: 'Unknown CLI' } as const;
+
 // @action slots.list
 // @action recovery.when
 function UnlockingGroup({ vault }: { vault: VaultDoc }) {
-  const { session } = useSession();
+  const { session, snapshot } = useSession();
   const readOnly = useReadOnly();
+  const { unknownSlots = [] } = snapshot;
   const passkeys = vault.slots.filter((s) => s.type === 'passkey');
   const clis = vault.slots.filter((s) => s.type === 'cli');
   const recovery = vault.slots.find((s) => s.type === 'recovery');
   const [adding, setAdding] = useState(false);
-  const removing = useSubject<{ slotId: string; label: string; cli: boolean }>();
+  const removing = useSubject<{ slotId: string; label: string; cli: boolean; unknown?: boolean }>();
   const onlyOne = passkeys.length <= 1;
-  const arrived = useArrived([...passkeys, ...clis].map((s) => s.slotId));
+  const arrived = useArrived([...passkeys, ...clis, ...unknownSlots].map((s) => s.slotId));
 
   // @action slots.remove
   async function remove(slotId: string, label: string) {
@@ -316,6 +319,25 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
           />
         </Row>
       ))}
+      {unknownSlots.map(({ slotId, type, uploaded }) => {
+        const label = UNKNOWN_SLOT_LABELS[type];
+        return (
+          <Row
+            key={slotId}
+            inline
+            className={cn(arrived(slotId) && 'enter')}
+            label={label}
+            caption={`Added ${formatDate(uploaded)}. This vault doesn’t list it, but it may still unlock Keys.`}
+          >
+            <IconButton
+              icon={Delete02Icon}
+              label={`Remove ${label}, added ${formatDate(uploaded)}`}
+              disabled={readOnly}
+              onClick={() => removing.show({ slotId, label, cli: type === 'cli', unknown: true })}
+            />
+          </Row>
+        );
+      })}
       <Row label="Add a passkey" caption="Unlock from another device or security key.">
         <Button icon={Add01Icon} disabled={readOnly} onClick={() => setAdding(true)}>
           Add
@@ -330,11 +352,17 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
       <Confirm
         open={removing.open}
         onOpenChange={removing.setOpen}
-        title={`Remove ${removing.subject?.label ?? 'passkey'}?`}
+        title={
+          removing.subject?.unknown
+            ? `Remove this ${removing.subject.cli ? 'unknown CLI' : 'unknown passkey'}?`
+            : `Remove ${removing.subject?.label ?? 'passkey'}?`
+        }
         description={
-          removing.subject?.cli
-            ? 'The keys command on that Mac won’t unlock anymore. Run keys login there to add it back.'
-            : 'It won’t unlock Keys anymore. Your other passkeys and the recovery key still will.'
+          removing.subject?.unknown && !removing.subject.cli
+            ? 'It won’t unlock Keys anymore. If it’s one of yours, you can add it again.'
+            : removing.subject?.cli
+              ? 'The keys command on that Mac won’t unlock anymore. Run keys login there to add it back.'
+              : 'It won’t unlock Keys anymore. Your other passkeys and the recovery key still will.'
         }
         confirmLabel="Remove"
         danger

@@ -29,6 +29,7 @@ import { credentialsWithShape, findProvider } from '@/core/providers';
 import { isRotationDays, ROTATION_DAYS } from '@/core/rotation';
 import { rows, tagsOf } from '@/core/select';
 import { findTagByName, makeTag, TAG_ICON_IDS, tagNameError } from '@/core/tags';
+import type { UnknownSlot } from '@/vault/types';
 
 import { CliError, EXIT } from './errors';
 import {
@@ -400,17 +401,30 @@ export interface SlotLine {
   type: SlotType;
   label: string;
   createdAt: string;
+  /** On the server, but not in the vault's list. */
+  unknown?: true;
 }
+
+const UNKNOWN_SLOT_LABELS = { passkey: 'Unknown passkey', cli: 'Unknown CLI' } as const;
 
 const SLOT_ORDER: readonly SlotType[] = ['passkey', 'cli', 'recovery'];
 
-/** Passkeys, Macs, then the recovery key, as the web's Unlocking group lists them. */
-export function listSlots(vault: VaultDoc): SlotLine[] {
-  return SLOT_ORDER.flatMap((type) =>
+/** Passkeys, Macs, the recovery key, then ones the vault doesn't list (Settings shows them too). */
+export function listSlots(vault: VaultDoc, unknown: readonly UnknownSlot[] = []): SlotLine[] {
+  const listed = SLOT_ORDER.flatMap((type) =>
     vault.slots
       .filter((s) => s.type === type)
-      .map((s) => ({ type: s.type, label: s.label, createdAt: s.createdAt })),
+      .map((s): SlotLine => ({ type: s.type, label: s.label, createdAt: s.createdAt })),
   );
+  return [
+    ...listed,
+    ...unknown.map(({ type, uploaded }): SlotLine => ({
+      type,
+      label: UNKNOWN_SLOT_LABELS[type],
+      createdAt: uploaded,
+      unknown: true,
+    })),
+  ];
 }
 
 /**

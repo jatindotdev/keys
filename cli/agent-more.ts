@@ -98,7 +98,7 @@ export async function handleMore(request: MoreRequest, deps: MoreDeps): Promise<
       return { op: 'totp', name, secondsLeft, clearAfterSeconds };
     }
     case 'slots':
-      return { op: 'slots', slots: listSlots(vault()) };
+      return { op: 'slots', slots: listSlots(vault(), session.getSnapshot().unknownSlots) };
     case 'env-scope':
       return {
         op: 'env-scope',

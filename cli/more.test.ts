@@ -467,6 +467,25 @@ describe('keys slots, totp and backup', () => {
     expect(shown.out).toMatch(/recovery key/);
     const json = JSON.parse((await run(w, 'slots', '--json')).out);
     expect(Object.keys(json[0]).toSorted()).toEqual(['createdAt', 'label', 'type']);
+    expect(shown.err).not.toContain('unknown');
+  });
+
+  it('slots shows ones the vault doesn’t list as unknown', async () => {
+    const w = await loggedIn();
+    await w.web.refresh();
+    await w.web.save((draft) => {
+      draft.slots = draft.slots.filter((s) => s.type === 'recovery');
+    });
+    const shown = await run(w, 'slots');
+    expect(shown.out).toMatch(/passkey\s+Unknown passkey\s+added \d{4}-\d{2}-\d{2}/);
+    expect(shown.out).toMatch(/Mac\s+Unknown CLI\s+added/);
+    expect(shown.err).toContain('may still unlock it');
+    const json = JSON.parse((await run(w, 'slots', '--json')).out);
+    expect(json.map((s: { type: string; unknown?: true }) => [s.type, s.unknown])).toEqual([
+      ['recovery', undefined],
+      ['passkey', true],
+      ['cli', true],
+    ]);
   });
 
   it('totp prints the code and seconds left; agents need --copy', async () => {
