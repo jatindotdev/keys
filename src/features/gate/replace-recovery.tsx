@@ -265,7 +265,7 @@ function ConfirmStep({
             // Keeps focus while waiting, and after a cancelled prompt.
             focusableWhenDisabled
             disabled={busy}
-            className="data-disabled:opacity-50"
+            className="data-disabled:opacity-(--keys-disabled-opacity)"
             onClick={() => void confirm()}
           >
             {busy ? 'Waiting for your passkey…' : 'Confirm with passkey'}

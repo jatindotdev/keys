@@ -285,7 +285,7 @@ export function Unlock({
                     // Keeps focus while waiting, so Esc and Enter still have somewhere to land.
                     focusableWhenDisabled
                     disabled={busy}
-                    className="data-disabled:opacity-50"
+                    className="data-disabled:opacity-(--keys-disabled-opacity)"
                     onClick={unlockWithPasskey}
                   >
                     Unlock with passkey

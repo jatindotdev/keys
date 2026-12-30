@@ -88,6 +88,7 @@ export function TotpCode({ seed, clearAfterSeconds }: { seed: string; clearAfter
               strokeDasharray={RING_CIRCUMFERENCE}
               strokeDashoffset={RING_CIRCUMFERENCE * (1 - left / periodMs)}
               className={cn(
+                // design-ok: the ring moves in step with the clock, one second at a time
                 'transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none',
                 refilled && 'transition-none',
               )}

@@ -104,6 +104,7 @@ export function ReviewRow({
       <div
         className={cn(
           'flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity duration-(--motion-duration-hover)',
+          // design-ok: a row left out of the import, still editable, so not the disabled look
           muted && 'opacity-50',
         )}
       >
