@@ -10,7 +10,7 @@ import { autoPromptAllowed, spendAutoPrompt } from './auto-prompt';
 import { FadeSwap } from './fade-swap';
 
 import './lock.css';
-import { OpenQuestion } from './open-question';
+import { OpenQuestion, questionKey } from './open-question';
 import { PasskeyBadge, type BadgeState } from './passkey-badge';
 import { completeKey, RecoveryKeyField, recoveryHint } from './recovery-key-field';
 
@@ -144,8 +144,23 @@ export function Unlock({
     void run(() => session.openAnyway(), passkeyFailure);
   }
 
+  // @action copy.look-further
+  async function lookFurther() {
+    if (busy || leaving) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await session.lookFurther();
+    } catch (cause) {
+      setError(passkeyFailure(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function answerNo() {
     session.cancelOpening();
+    setError(undefined);
     setRecoveryKey('');
     // Hands focus back to the passkey button or the key field (the effect below).
     setSwitched(true);
@@ -243,10 +258,12 @@ export function Unlock({
         </div>
         {question ? (
           <OpenQuestion
-            key={question.kind}
+            key={questionKey(question)}
             question={question}
             busy={busy}
+            error={error}
             onYes={answerYes}
+            onLook={() => void lookFurther()}
             onNo={answerNo}
           />
         ) : (

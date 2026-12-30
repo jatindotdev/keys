@@ -274,6 +274,12 @@ export const ACTIONS: readonly Action[] = [
       'Web only: the CLI never opens an older copy, so a script can’t work from old values.',
   },
   {
+    id: 'copy.look-further',
+    label: 'Try older copies when the ones tried so far don’t open',
+    web: 'unlock screen, read-only banner',
+    oneSided: 'Web only: it goes with opening an older copy.',
+  },
+  {
     id: 'copy.make-newest',
     label: 'Make the older copy the newest',
     web: 'read-only banner',

@@ -6,15 +6,23 @@ import { Button } from '@/ui/button';
 import { Confirm } from '@/ui/dialog';
 import { Icon } from '@/ui/icon';
 import { useSession } from '@/vault/react';
-import { NewestChangedError } from '@/vault/session';
+import { NewestChangedError, OpenFailedError, UntriedCopiesError } from '@/vault/session';
 import type { ReadOnly } from '@/vault/types';
 
 import { formatDateTime } from '../credential/format';
+import { lookFurtherLabel } from '../gate/open-question';
 
 export function readOnlyText(why: ReadOnly): string {
   const { shown } = why;
   if (why.reason === 'damaged') {
-    return `Read only. This is copy ${shown.version}, from ${formatDateTime(shown.savedAt)}. The newest, copy ${why.damaged.version}, can’t be opened.`;
+    const { untried } = why;
+    const left =
+      untried === 0
+        ? ''
+        : untried === 1
+          ? ' One copy in between wasn’t tried yet.'
+          : ` ${untried} copies in between weren’t tried yet.`;
+    return `Read only. This is copy ${shown.version}, from ${formatDateTime(shown.savedAt)}. The newest, copy ${why.damaged.version}, can’t be opened.${left}`;
   }
   const what =
     why.change === 'older'
@@ -32,14 +40,18 @@ export function MakeNewest({ why }: { why: Extract<ReadOnly, { reason: 'damaged'
 
   async function make() {
     try {
-      await session.makeNewest();
-      toast.success(`Copy ${damaged.version + 1} is the newest now`);
-    } catch (error) {
-      toast.error(
-        error instanceof NewestChangedError
-          ? error.message
-          : 'Couldn’t save. Check your connection and try again.',
+      const done = await session.makeNewest();
+      toast.success(
+        done === 'saved'
+          ? `Copy ${damaged.version + 1} is the newest now`
+          : `Copy ${damaged.version} opens after all. Nothing was saved.`,
       );
+    } catch (error) {
+      const saysWhy =
+        error instanceof NewestChangedError ||
+        error instanceof OpenFailedError ||
+        error instanceof UntriedCopiesError;
+      toast.error(saysWhy ? error.message : 'Couldn’t save. Check your connection and try again.');
     }
   }
 
@@ -57,6 +69,32 @@ export function MakeNewest({ why }: { why: Extract<ReadOnly, { reason: 'damaged'
         onConfirm={() => void make()}
       />
     </>
+  );
+}
+
+/** Tries copies between the one on screen and the damaged newest; they may hold newer changes. */
+// @action copy.look-further
+function LookFurther({ untried, onDone }: { untried: number; onDone: () => void }) {
+  const { session } = useSession();
+  const [busy, setBusy] = useState(false);
+
+  async function look() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await session.lookFurther();
+      onDone();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Couldn’t look further. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button size="small" focusableWhenDisabled disabled={busy} onClick={() => void look()}>
+      {lookFurtherLabel(untried)}
+    </Button>
   );
 }
 
@@ -86,7 +124,11 @@ export function ReadOnlyBanner() {
           <p className="tabular min-w-0 flex-1 text-pretty">{readOnlyText(readOnly)}</p>
           <div className="flex shrink-0 max-md:w-full max-md:justify-end">
             {readOnly.reason === 'damaged' ? (
-              <MakeNewest why={readOnly} />
+              readOnly.untried > 0 ? (
+                <LookFurther untried={readOnly.untried} onDone={() => box.current?.focus()} />
+              ) : (
+                <MakeNewest why={readOnly} />
+              )
             ) : (
               <Button size="small" onClick={() => session.lock()}>
                 Lock

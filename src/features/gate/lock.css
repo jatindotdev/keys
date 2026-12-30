@@ -173,10 +173,6 @@
   overflow-wrap: anywhere;
 }
 
-.lock-question-no {
-  margin-top: var(--space-l);
-}
-
 .lock-status {
   margin-top: var(--space-s);
   min-height: calc(1em * var(--line-height-interface));

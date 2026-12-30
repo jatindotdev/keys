@@ -22,6 +22,7 @@ export class MemoryStorage implements ObjectStorage {
   beforePut: ((key: string) => Promise<void>) | undefined;
   puts: string[] = [];
   gets: string[] = [];
+  lists: string[] = [];
   private writes = 0;
 
   private check() {
@@ -35,6 +36,7 @@ export class MemoryStorage implements ObjectStorage {
 
   list(prefix: string): Promise<ObjectInfo[]> {
     this.check();
+    this.lists.push(prefix);
     return Promise.resolve(
       [...this.objects.entries()]
         .filter(([key]) => key.startsWith(prefix))
@@ -51,7 +53,7 @@ export class MemoryStorage implements ObjectStorage {
     return Promise.resolve(new Uint8Array(o.bytes));
   }
 
-  async put(key: string, bytes: Uint8Array): Promise<void> {
+  async put(key: string, bytes: Uint8Array): Promise<string | undefined> {
     this.check();
     const hook = this.beforePut;
     if (hook) {
@@ -66,6 +68,7 @@ export class MemoryStorage implements ObjectStorage {
     }
     this.puts.push(key);
     this.tamper(key, new Uint8Array(bytes));
+    return this.objects.get(key)?.uploaded;
   }
 
   delete(key: string): Promise<void> {

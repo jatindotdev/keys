@@ -38,8 +38,11 @@ export class ApiRequestError extends Error {
 export interface ObjectStorage {
   list(prefix: string): Promise<ObjectInfo[]>;
   get(key: string): Promise<Uint8Array>;
-  /** Creates `key`; throws `ConflictError` when it exists. */
-  put(key: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * Creates `key`; throws `ConflictError` when it exists. Returns the server's time for the
+   * new object, as the listing gives it, when the server says it.
+   */
+  put(key: string, bytes: Uint8Array): Promise<string | undefined>;
   /** Deletes a passkey slot (the only deletable kind of object). */
   delete(key: string): Promise<void>;
 }
@@ -130,13 +133,16 @@ export class ApiStorage implements ObjectStorage {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async put(key: string, bytes: Uint8Array): Promise<void> {
+  async put(key: string, bytes: Uint8Array): Promise<string | undefined> {
     const response = await this.request(objectUrl(key), {
       method: 'PUT',
       body: new Blob([new Uint8Array(bytes)]),
       headers: { 'content-type': 'application/octet-stream' },
     });
-    if (!response.ok) await this.fail(response, key);
+    if (!response.ok) return this.fail(response, key);
+    // Saved already, so an unreadable answer is no failure.
+    const body: unknown = await response.json().catch(() => undefined);
+    return isObjectInfo(body) ? body.uploaded : undefined;
   }
 
   async delete(key: string): Promise<void> {

@@ -1,18 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { appendVersion } from '@/core/merge';
 import { VAULT_FORMAT, type VaultDoc } from '@/core/model';
 
-import { RECOVERY_KEY, vaultKey } from '../../shared/objects';
-import { ageOps } from './age-ops';
-import { CryptoStoppedError, type VaultCrypto } from './crypto';
+import { RECOVERY_KEY, slotKey, VAULT_PREFIX, vaultKey } from '../../shared/objects';
+import { ageOps, DamagedFileError } from './age-ops';
+import { CryptoStoppedError, type VaultCrypto, WorkerCrypto } from './crypto';
+import { PasskeyCancelledError } from './passkeys';
 import {
   DamagedVaultError,
   MAX_LOOK_BACK,
   NewestChangedError,
+  OpenFailedError,
   QUESTION_TIMEOUT_MS,
   ReadOnlyError,
   Session,
+  UntriedCopiesError,
   VaultFormatError,
   WentBackError,
   WrongRecoveryKeyError,
@@ -24,17 +27,18 @@ let dbCount = 0;
 
 function device(storage: MemoryStorage, options: { seen?: SeenCopies; crypto?: VaultCrypto } = {}) {
   const host = new FakeHost();
+  const passkeys = new FakePasskeys();
   const seen = options.seen ?? new SeenCopies(`damaged-test-${dbCount++}`);
   const session = new Session({
     storage,
     seen,
     crypto: options.crypto ?? ageOps,
-    passkeys: new FakePasskeys(),
+    passkeys,
     rpId: 'localhost',
     host,
     recoveryLogN: TEST_SCRYPT_LOG_N,
   });
-  return { session, host, seen };
+  return { session, host, seen, passkeys };
 }
 
 function add(name: string) {
@@ -76,6 +80,26 @@ async function setUp() {
   return { storage, recoveryKey, bytesOf, text, ...first };
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
+/** Crypto that works, except for the next `times` decrypts after `fail`. */
+function flaky() {
+  let left = 0;
+  let error = new Error();
+  const crypto: VaultCrypto = {
+    ...ageOps,
+    decrypt: (identity, data) =>
+      left-- > 0 ? Promise.reject(error) : ageOps.decrypt(identity, data),
+  };
+  return {
+    crypto,
+    fail: (next: Error, times: number) => {
+      error = next;
+      left = times;
+    },
+  };
+}
+
 const garbage = () => crypto.getRandomValues(new Uint8Array(300));
 
 type World = Awaited<ReturnType<typeof setUp>>;
@@ -85,6 +109,11 @@ const damage: [string, (w: World) => Promise<Uint8Array>][] = [
   ['cut short', async (w) => w.bytesOf(3).slice(0, -20)],
   ['valid age around broken JSON', async (w) => w.text('{"format": 2, "cred')],
   ['valid age around something else', async (w) => w.text('{"hello": true}')],
+  ['no credentials', async (w) => w.text('{"format": 2, "credentials": null, "settings": {}}')],
+  [
+    'a list of credentials',
+    async (w) => w.text('{"format": 2, "credentials": [], "settings": {}}'),
+  ],
   [
     'another vault’s copy',
     async () => {
@@ -151,11 +180,52 @@ describe('a damaged newest copy', () => {
     await session.start();
     w.storage.gets = [];
     await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
-    expect(w.storage.gets).toEqual(
-      Array.from({ length: MAX_LOOK_BACK }, (_, i) => vaultKey(last - 1 - i)),
+    // Each is read again from fresh bytes before it counts as damaged.
+    const [, ...older] = w.storage.gets;
+    expect(older).toEqual(
+      Array.from({ length: MAX_LOOK_BACK }, (_, i) => vaultKey(last - 1 - i)).flatMap((key) => [
+        key,
+        key,
+      ]),
     );
-    expect(question(session)).toMatchObject({ tried: MAX_LOOK_BACK });
+    expect(question(session)).toMatchObject({ tried: MAX_LOOK_BACK, untried: 4 });
     expect(question(session)).not.toHaveProperty('older');
+  });
+
+  it('goes on looking, one press at a time, until one opens', async () => {
+    const w = await setUp();
+    const last = 2 * MAX_LOOK_BACK + 5;
+    for (let n = 3; n <= last; n++) w.storage.tamper(vaultKey(n), garbage());
+    const { session } = device(w.storage);
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
+    expect(question(session)).toMatchObject({ tried: 20, untried: 24 });
+    await session.lookFurther();
+    expect(question(session)).toMatchObject({ tried: 40, untried: 4 });
+    expect(question(session)).not.toHaveProperty('older');
+    await session.lookFurther();
+    expect(question(session)).toMatchObject({ tried: 43, older: { version: 2 } });
+    await session.openAnyway();
+    expect(names(session)).toEqual(['one']);
+    await session.makeNewest();
+    expect(session.getSnapshot().version).toBe(last + 1);
+  });
+
+  it('keeps its place when looking further fails, and stops when locked', async () => {
+    const w = await setUp();
+    for (let n = 2; n <= 25; n++) w.storage.tamper(vaultKey(n), garbage());
+    const { session } = device(w.storage);
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
+    w.storage.offline = true;
+    await expect(session.lookFurther()).rejects.toThrow(OfflineError);
+    expect(question(session)).toMatchObject({ tried: 20, untried: 4 });
+    w.storage.offline = false;
+    const looking = session.lookFurther();
+    session.lock();
+    await looking;
+    expect(question(session)).toBeUndefined();
+    // A new unlock goes on from the copies already found damaged.
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
+    expect(question(session)).toMatchObject({ older: { version: 1 } });
   });
 
   it('forgets the vault key when the person says no, or never answers', async () => {
@@ -242,13 +312,86 @@ describe('not damage', () => {
     await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(CryptoStoppedError);
     expect(question(session)).toBeUndefined();
   });
+
+  it.each<[string, () => Error]>([
+    ['no memory left', () => new RangeError('Array buffer allocation failed')],
+    ['a request the worker can’t be sent', () => new DOMException('x', 'DataCloneError')],
+    ['an error nobody knows', () => new Error('something new')],
+  ])('%s: an ordinary error, and a retry opens it', async (_name, make) => {
+    const w = await setUp();
+    const { crypto, fail } = flaky();
+    const { session } = device(w.storage, { crypto });
+    fail(make(), 1);
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(OpenFailedError);
+    expect(question(session)).toBeUndefined();
+    await session.unlockWithRecovery(w.recoveryKey);
+    expect(session.getSnapshot().readOnly).toBeUndefined();
+    expect(names(session)).toEqual(['one', 'two']);
+
+    // The same while open: the copy on screen stays writable.
+    await w.session.save(add('Three'));
+    fail(make(), 1);
+    await session.refresh();
+    expect(session.getSnapshot().readOnly).toBeUndefined();
+    expect(session.getSnapshot().sync.kind).toBe('error');
+    await session.refresh();
+    expect(names(session)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('a postMessage that throws', async () => {
+    const w = await setUp();
+    vi.stubGlobal(
+      'Worker',
+      class extends EventTarget {
+        postMessage() {
+          throw new RangeError('Out of memory');
+        }
+      },
+    );
+    const worker = new WorkerCrypto();
+    const crypto = { ...ageOps, decrypt: worker.decrypt.bind(worker) };
+    const { session } = device(w.storage, { crypto });
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(OpenFailedError);
+    expect(question(session)).toBeUndefined();
+  });
+
+  it('a copy that fails once and then opens', async () => {
+    const w = await setUp();
+    const { crypto, fail } = flaky();
+    const { session } = device(w.storage, { crypto });
+    fail(new DamagedFileError(), 1);
+    await session.unlockWithRecovery(w.recoveryKey);
+    expect(session.getSnapshot().readOnly).toBeUndefined();
+    expect(names(session)).toEqual(['one', 'two']);
+  });
+
+  it('bytes that arrive wrong once', async () => {
+    const w = await setUp();
+    const { session, seen } = device(w.storage);
+    await session.start();
+    await w.session.save(add('Three'));
+    const get = w.storage.get.bind(w.storage);
+    let wrong = 1;
+    w.storage.get = async (key) => {
+      const bytes = await get(key);
+      if (key === vaultKey(4) && wrong-- > 0) bytes.fill(0);
+      return bytes;
+    };
+    await session.unlockWithRecovery(w.recoveryKey);
+    expect(names(session)).toEqual(['one', 'two', 'three']);
+    session.lock();
+    // Only the right bytes were remembered.
+    const again = device(w.storage, { seen });
+    await again.session.unlockWithRecovery(w.recoveryKey);
+    expect(again.session.getSnapshot().status.kind).toBe('unlocked');
+  });
 });
 
 /** A device reading copy 3 because copy 4 is damaged. */
-async function readOnly() {
+async function readOnly(crypto?: VaultCrypto) {
   const w = await setUp();
   w.storage.tamper(vaultKey(4), garbage());
-  const other = device(w.storage);
+  const other = device(w.storage, { crypto });
   await other.session.unlockWithRecovery(w.recoveryKey).catch(() => undefined);
   await other.session.openAnyway();
   return { ...w, first: w.session, ...other };
@@ -316,6 +459,47 @@ describe('while read only', () => {
     expect(session.getSnapshot().readOnly?.reason).toBe('went-back');
   });
 
+  it('opens the newest instead when it opens after all, and writes nothing', async () => {
+    const w = await setUp();
+    await w.session.save(add('Three'));
+    const { crypto, fail } = flaky();
+    const { session, seen } = device(w.storage, { crypto });
+    fail(new DamagedFileError(), 2);
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
+    await session.openAnyway();
+    expect(names(session)).toEqual(['one', 'two']);
+    expect(await session.makeNewest()).toBe('opened');
+    expect(names(session)).toEqual(['one', 'two', 'three']);
+    expect(session.getSnapshot()).toMatchObject({ version: 4, readOnly: undefined });
+    expect(w.storage.objects.has(vaultKey(5))).toBe(false);
+    session.lock();
+    const again = device(w.storage, { seen });
+    await again.session.unlockWithRecovery(w.recoveryKey);
+    expect(names(again.session)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('writes nothing when it can’t tell whether the newest is still damaged', async () => {
+    const { crypto, fail } = flaky();
+    const { session, storage } = await readOnly(crypto);
+    fail(new RangeError('Array buffer allocation failed'), 1);
+    await expect(session.makeNewest()).rejects.toThrow(OpenFailedError);
+    expect(storage.objects.has(vaultKey(5))).toBe(false);
+    expect(await session.makeNewest()).toBe('saved');
+  });
+
+  it('asks again about the same damaged bytes under a new number', async () => {
+    const { session, storage, bytesOf } = await readOnly();
+    storage.tamper(vaultKey(5), bytesOf(4));
+    await expect(session.makeNewest()).rejects.toThrow(NewestChangedError);
+    expect(session.getSnapshot().readOnly).toMatchObject({
+      damaged: { version: 5 },
+      shown: { version: 3 },
+      untried: 0,
+    });
+    expect(await session.makeNewest()).toBe('saved');
+    expect(storage.puts.at(-1)).toBe(vaultKey(6));
+  });
+
   it('a new lock ends it', async () => {
     const { session } = await readOnly();
     session.lock();
@@ -348,6 +532,28 @@ describe('damage found while open', () => {
     await w.session.refresh();
     expect(names(w.session)).toEqual(['one', 'two', 'three']);
     expect(w.session.getSnapshot().readOnly).toMatchObject({ shown: { version: 4 } });
+  });
+
+  it('never makes the open copy the newest while newer ones weren’t tried', async () => {
+    const w = await setUp();
+    const other = device(w.storage);
+    await other.session.unlockWithRecovery(w.recoveryKey);
+    await other.session.save(add('Three'));
+    for (let n = 5; n <= 27; n++) w.storage.tamper(vaultKey(n), garbage());
+    await w.session.refresh();
+    expect(w.session.getSnapshot().readOnly).toMatchObject({ shown: { version: 3 }, untried: 3 });
+    await expect(w.session.makeNewest()).rejects.toThrow(UntriedCopiesError);
+    // One more junk copy doesn't start the search over.
+    w.storage.tamper(vaultKey(28), garbage());
+    await w.session.lookFurther();
+    expect(names(w.session)).toEqual(['one', 'two', 'three']);
+    expect(w.session.getSnapshot().readOnly).toMatchObject({
+      damaged: { version: 28 },
+      shown: { version: 4 },
+      untried: 0,
+    });
+    await w.session.makeNewest();
+    expect(w.storage.puts.at(-1)).toBe(vaultKey(29));
   });
 
   it('a save that meets it fails, writes nothing, and turns read only', async () => {
@@ -463,5 +669,172 @@ describe('a server that went back', () => {
     expect(tab.session.getSnapshot().readOnly).toBeUndefined();
     await tab.session.refresh();
     expect(names(tab.session)).toEqual(['one', 'two', 'three']);
+  });
+});
+
+describe('a save checks what it goes on top of', () => {
+  it('re-applies on another copy with the same number', async () => {
+    const w = await setUp();
+    const tab = device(w.storage, { seen: w.seen });
+    await tab.session.unlockWithRecovery(w.recoveryKey);
+    // The server goes back to copy 2; the person accepts it in one tab and saves copy 3 again.
+    w.storage.objects.delete(vaultKey(3));
+    w.session.lock();
+    await expect(w.session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(WentBackError);
+    await w.session.openAnyway();
+    await w.session.save(add('Theirs'));
+
+    await tab.session.save(add('Mine'));
+    expect(names(tab.session)).toContain('theirs');
+    expect(names(tab.session)).toContain('mine');
+    expect(tab.session.getSnapshot().version).toBe(4);
+  });
+
+  it('stops when this device had not agreed to the other copy', async () => {
+    const w = await setUp();
+    w.storage.tamper(vaultKey(3), w.bytesOf(2));
+    await expect(w.session.save(add('Mine'))).rejects.toThrow(WentBackError);
+    expect(w.storage.objects.has(vaultKey(4))).toBe(false);
+    expect(w.session.getSnapshot().readOnly).toMatchObject({ change: 'changed' });
+  });
+
+  it('costs one listing, and no download', async () => {
+    const w = await setUp();
+    w.storage.gets = [];
+    w.storage.lists = [];
+    w.storage.puts = [];
+    await w.session.save(add('Three'));
+    await w.session.save(add('Four'));
+    expect(w.storage.gets).toEqual([]);
+    expect(w.storage.lists).toEqual([VAULT_PREFIX, VAULT_PREFIX]);
+    expect(w.storage.puts).toEqual([vaultKey(4), vaultKey(5)]);
+  });
+});
+
+describe('locking while the vault is opening', () => {
+  it('ends locked right after a yes', async () => {
+    const w = await seenThree();
+    w.storage.objects.delete(vaultKey(3));
+    await expect(w.session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(WentBackError);
+    const opening = w.session.openAnyway();
+    w.session.lock();
+    await expect(opening).rejects.toThrow(PasskeyCancelledError);
+    expect(w.session.getSnapshot().status.kind).toBe('locked');
+    expect(w.session.getSnapshot().vault).toBeUndefined();
+    expect(question(w.session)).toBeUndefined();
+  });
+
+  it.each(['the vault is read', 'the copy is decrypted'])('ends locked while %s', async (when) => {
+    const w = await setUp();
+    let session: Session | undefined;
+    const crypto: VaultCrypto = {
+      ...ageOps,
+      decrypt(identity, data) {
+        if (when === 'the copy is decrypted') session?.lock();
+        return ageOps.decrypt(identity, data);
+      },
+    };
+    const other = device(w.storage, { crypto });
+    session = other.session;
+    await session.start();
+    const list = w.storage.list.bind(w.storage);
+    w.storage.list = (prefix) => {
+      if (when === 'the vault is read') other.session.lock();
+      return list(prefix);
+    };
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(PasskeyCancelledError);
+    expect(session.getSnapshot().status.kind).toBe('locked');
+    expect(session.getSnapshot().vault).toBeUndefined();
+    expect(other.host.timerCount).toBe(0);
+  });
+
+  it('asks nothing when the newest is damaged', async () => {
+    const w = await setUp();
+    w.storage.tamper(vaultKey(4), garbage());
+    const { session, host } = device(w.storage);
+    await session.start();
+    const opening = session.unlockWithRecovery(w.recoveryKey);
+    session.lock();
+    await expect(opening).rejects.toThrow(PasskeyCancelledError);
+    expect(question(session)).toBeUndefined();
+    expect(host.timerCount).toBe(0);
+  });
+});
+
+const unknown = (session: Session) => session.getSnapshot().unknownSlots;
+
+describe('slots the open vault doesn’t list', () => {
+  it('shows a passkey left out by making an older copy the newest, and removes it', async () => {
+    const w = await setUp();
+    await w.session.addPasskey('Phone');
+    const phone = w.passkeys.created[1]!.slotId;
+    expect(unknown(w.session)).toEqual([]);
+    w.storage.tamper(vaultKey(4), garbage());
+    const { session } = device(w.storage);
+    await expect(session.unlockWithRecovery(w.recoveryKey)).rejects.toThrow(DamagedVaultError);
+    await session.openAnyway();
+    await expect(session.removeSlot(phone)).rejects.toThrow(ReadOnlyError);
+    await session.makeNewest();
+    expect(unknown(session)).toEqual([
+      {
+        slotId: phone,
+        type: 'passkey',
+        uploaded: w.storage.objects.get(slotKey(phone))!.uploaded,
+      },
+    ]);
+
+    await session.removeSlot(phone);
+    expect(unknown(session)).toEqual([]);
+    expect(w.storage.objects.has(slotKey(phone))).toBe(false);
+    expect(w.storage.objects.has(vaultKey(6))).toBe(false);
+  });
+
+  it('tells a CLI from a passkey, and never lists the recovery slot', async () => {
+    const w = await setUp();
+    const cli = 'age-encryption.org/v1\n-> p256tag AAAA BBBB\nCCCC\n--- DDDD\n';
+    w.storage.tamper(slotKey('0'.repeat(26)), new TextEncoder().encode(cli));
+    await w.session.save((draft) => {
+      draft.slots = draft.slots.filter((s) => s.type !== 'recovery');
+    });
+    await w.session.refresh();
+    expect(unknown(w.session)).toMatchObject([{ slotId: '0'.repeat(26), type: 'cli' }]);
+    w.session.lock();
+    expect(unknown(w.session)).toBeUndefined();
+  });
+
+  it('an unknown passkey doesn’t let the last known one go', async () => {
+    const w = await setUp();
+    w.storage.tamper(slotKey('0'.repeat(26)), garbage());
+    await w.session.refresh();
+    await expect(w.session.removeSlot(w.passkeys.created[0]!.slotId)).rejects.toThrow(
+      'last passkey',
+    );
+    await w.session.removeSlot('0'.repeat(26));
+    expect(unknown(w.session)).toEqual([]);
+  });
+
+  it('adding a passkey leaves no file when its save meets a damaged copy', async () => {
+    const w = await setUp();
+    w.storage.tamper(vaultKey(4), garbage());
+    await expect(w.session.addPasskey('Phone')).rejects.toThrow(DamagedVaultError);
+    expect(w.storage.objects.has(slotKey(w.passkeys.created[1]!.slotId))).toBe(false);
+    expect(unknown(w.session)).toEqual([]);
+  });
+
+  it('and shows the file when it can’t be removed, or the save’s answer was lost', async () => {
+    const w = await setUp();
+    w.storage.tamper(vaultKey(4), garbage());
+    w.storage.delete = () => Promise.reject(new ApiRequestError(500, undefined));
+    await expect(w.session.addPasskey('Phone')).rejects.toThrow(DamagedVaultError);
+    expect(unknown(w.session)).toMatchObject([{ slotId: w.passkeys.created[1]!.slotId }]);
+
+    const x = await setUp();
+    x.storage.beforePut = async () => {
+      x.storage.beforePut = async () => {
+        throw new OfflineError();
+      };
+    };
+    await expect(x.session.addPasskey('Phone')).rejects.toThrow(OfflineError);
+    expect(unknown(x.session)).toMatchObject([{ slotId: x.passkeys.created[1]!.slotId }]);
   });
 });

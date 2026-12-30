@@ -22,18 +22,23 @@ export interface CopyInfo {
 export type OpenQuestion =
   /**
    * The newest copy doesn't decrypt or parse. `older` is the newest one that does, or
-   * absent when none of the `tried` copies below it does.
+   * absent when none of the `tried` copies below it does. `untried` counts the ones below
+   * those, which `lookFurther` tries.
    */
-  | { kind: 'damaged'; damaged: CopyInfo; older?: CopyInfo; tried: number }
+  | { kind: 'damaged'; damaged: CopyInfo; older?: CopyInfo; tried: number; untried: number }
   /**
    * The server's newest copy is an older number than this device has seen (`older`), or
    * the same number with other bytes (`changed`).
    */
   | { kind: 'went-back'; change: WentBack; seen: number; server: CopyInfo };
 
-/** Why the open vault can't be changed. `shown` is the copy on screen. */
+/**
+ * Why the open vault can't be changed. `shown` is the copy on screen. `untried` counts
+ * copies between it and the damaged one that weren't tried yet: one of them may open and
+ * hold newer changes, so `makeNewest` refuses until `lookFurther` has tried them.
+ */
 export type ReadOnly =
-  | { reason: 'damaged'; damaged: CopyInfo; shown: CopyInfo }
+  | { reason: 'damaged'; damaged: CopyInfo; shown: CopyInfo; untried: number }
   | {
       reason: 'went-back';
       change: WentBack;
@@ -41,6 +46,17 @@ export type ReadOnly =
       server: CopyInfo;
       shown: CopyInfo;
     };
+
+/**
+ * A way to unlock that is on the server but not in the open vault's list, so it has no name:
+ * an older copy was made the newest, or a save failed half way. It may still unlock Keys.
+ */
+export interface UnknownSlot {
+  slotId: string;
+  type: Exclude<SlotType, 'recovery'>;
+  /** When the server stored it. */
+  uploaded: string;
+}
 
 export type SessionStatus =
   /** Reading what's stored on the server. */
@@ -66,6 +82,8 @@ export interface SessionSnapshot {
   version?: number;
   /** Set while the open vault can only be read. Every change throws `ReadOnlyError`. */
   readOnly?: ReadOnly;
+  /** Slot files with no record in the open vault, oldest first. Present only while unlocked. */
+  unknownSlots?: UnknownSlot[];
   sync: SyncState;
 }
 
@@ -99,10 +117,18 @@ export interface VaultSession {
   /** No to the question: forgets the vault key and stays locked. */
   cancelOpening(): void;
   /**
-   * Saves the older copy on screen as the newest one, on top of the damaged copy, which
-   * stays stored. Changes saved after the copy on screen are not in it.
+   * Tries the next older copies, `MAX_LOOK_BACK` at a time, when the ones tried so far don't
+   * open: for the locked status's question, or for the copies between the open one and a
+   * damaged newest. The answer is in the question, or in `readOnly`.
    */
-  makeNewest(): Promise<void>;
+  lookFurther(): Promise<void>;
+  /**
+   * Saves the older copy on screen as the newest one, on top of the damaged copy, which
+   * stays stored. Changes saved after the copy on screen are not in it. Reads the damaged
+   * copy once more first: when it opens after all, saves nothing, shows it and returns
+   * `opened`.
+   */
+  makeNewest(): Promise<'saved' | 'opened'>;
   /** Forgets the vault key and the decrypted vault. */
   lock(): void;
   /**
@@ -134,7 +160,7 @@ export interface VaultSession {
     slot: { slotId: string; type: Exclude<SlotType, 'recovery'>; label: string },
     wrap: (identity: string) => Promise<Uint8Array>,
   ): Promise<void>;
-  /** Deletes a passkey or CLI slot. Refuses to remove the last passkey. */
+  /** Deletes a passkey or CLI slot, an unknown one too. Refuses to remove the last passkey. */
   removeSlot(slotId: string): Promise<void>;
 
   /** The whole bucket as one download: every object, still encrypted. */
