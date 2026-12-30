@@ -44,6 +44,18 @@ describe('ApiStorage', () => {
     expect(new Uint8Array(await body.arrayBuffer())).toEqual(new Uint8Array([9]));
   });
 
+  it('takes a page in the API’s place for no answer, even one that says 200', async () => {
+    const { storage } = fakeFetch(
+      () => new Response('<html>', { headers: { 'content-type': 'text/html' } }),
+    );
+    const asked = [
+      storage.put('keys/recovery.age', new Uint8Array()),
+      storage.get('keys/recovery.age'),
+      storage.list('keys/'),
+    ];
+    for (const answer of asked) await expect(answer).rejects.toThrow(OfflineError);
+  });
+
   it('surfaces 409 as a typed conflict naming the key', async () => {
     const { storage } = fakeFetch(() => json({ error: 'exists' }, 409));
     const error = await storage
