@@ -29,7 +29,7 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 - **Passkeys:** the PRF output never leaves the browser. A passkey belongs to the hostname that made it (`rpIdFor` in `src/vault/passkeys.ts`), so it works only on your Keys' own domain.
   - A synced passkey (iCloud Keychain, Google Password Manager) carries its PRF secret with it. Whoever gets into that Apple or Google account can open the passkey's slot.
 - **Secure Enclave:** the private key can't leave the chip. It's created with `.userPresence` and `WhenUnlockedThisDeviceOnly`, so every use asks for Touch ID or the Mac's password. The CLI keeps only the key's encrypted handle, in `enclave.key`.
-- **Recovery key:** 28 characters from a 32-letter alphabet, 140 random bits (`generateRecoveryKey`). Shown once at setup. With the bucket's files and this key, the plain `age` tool opens everything, without Keys.
+- **Recovery key:** 28 characters from a 32-letter alphabet, 140 random bits (`generateRecoveryKey`). Shown once, at setup or when you replace it. With the bucket's files and this key, the plain `age` tool opens everything, without Keys.
 
 ### What stays in memory only
 
@@ -44,16 +44,17 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 ### Your Worker and R2
 
 - Ciphertext only, with one exception: the website hosts it fetches icons for (see "Website icons" under Safeguards). The Worker lists, reads and creates age files. It never decrypts (`worker/app.ts`).
-- Through the Worker, objects are created, never overwritten. R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
+- Through the Worker, objects are created, never overwritten, except `keys/recovery.age` when you [replace the recovery key](#replacing-the-recovery-key). R2 refuses a second write to the same name (`If-None-Match: *`), so two devices saving at once can't lose data.
 - Vault versions follow each other: the Worker creates `vault/<n>.age` only when `vault/<n-1>.age` exists (version 1 needs none).
-- Only unlock slots can be deleted through the Worker (`isDeletableKey` in `shared/objects.ts`), and only by a person signed in through Access. A service token gets `403 person-only`. The recovery slot, vault versions and files can't be deleted by anyone.
+- Only unlock slots, and a new recovery key's file that isn't in use yet, can be deleted through the Worker (`isDeletableKey` in `shared/objects.ts`), and only by a person signed in through Access. A service token gets `403 person-only`. `keys/recovery.age`, vault versions and files can't be deleted by anyone.
+- Only a signed-in person can add or replace a recovery key's file. A service token can't.
 - These are Worker rules, not R2 rules. Cloudflare, or anyone with your R2 credentials or dashboard, can overwrite, delete or replay any object. See "What Keys doesn't protect against".
 
 ### Cloudflare
 
 Cloudflare runs the Worker and stores the bucket, so it can see:
 
-- **Object names.** They show how many vault versions, files and unlock slots exist. Names never include a credential's name.
+- **Object names.** They show how many vault versions, files and unlock slots exist, and when the recovery key was last replaced (for 7 days). Names never include a credential's name.
 - **Object sizes and times.** Roughly how big the vault and each file are, and when each was saved.
 - **Slot types.** A slot file's age header shows whether it's a passkey or a CLI slot (`src/vault/slots.ts`).
 - **Website hosts, for icons.** For a credential with a website and no bundled logo, the Worker fetches the site's icon, so Cloudflare sees that host and caches the icon under it (see "Website icons" under Safeguards).
@@ -65,10 +66,11 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 
 - Access decides who reaches the app at all. The Worker checks Access's signed token on every request, pages and app files included (`worker/access.ts`, `runWorkerFirst` in `cloudflare.config.ts`): an RS256 signature from your team, this application, and an expiry that hasn't passed.
 - Access logs each sign-in: your email, IP address and the time.
-- A service token (the CLI's) can read and create objects, as you can. It can't delete any.
+- A service token (the CLI's) can read objects, and create all but the recovery key's. It can't delete or replace any.
 - Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
   - add a junk next vault version. Keys then says the newest copy can't be opened and offers an older one, read only, until you make that one the newest (see [A damaged newest copy](#a-damaged-newest-copy)). Meanwhile nothing saves, and the CLI stops. They can't jump to the last version number, so it's one version at a time, but they can repeat it until you remove their access. After more than 20 in a row, unlocking takes one press for every 20 more copies Keys has to try;
-  - delete unlock slots, if they signed in as a person, which locks those devices out (the recovery key still works). A service token can't;
+  - delete unlock slots, if they signed in as a person, which locks those devices out. A service token can't;
+  - put a recovery key's file that nobody can open in place of yours, if they signed in as a person. The Worker can't check a passkey or open the file. Together with deleting every slot, that would lock you out of the app. The Worker keeps the replaced file for 7 days where they can't reach it, so [you can put it back](#the-replaced-recovery-key). After that, only a backup helps. A service token can't do this;
   - upload files until storage costs money (no quota).
 
 ## The trust line
@@ -90,17 +92,56 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
   - write new versions that every device accepts as genuine;
   - reach your Worker with its Access service token until you revoke the token in Cloudflare Access.
 - **Removed passkeys.** Removing a passkey doesn't revoke it. It still opens any copy of its slot file, such as one in a downloaded backup.
-- **A leaked recovery key.** It can't be changed. Whoever has it and a copy of the files can open the vault for good.
+- **A leaked recovery key and a copy of the files.** Replace the key and the old one no longer opens Keys. But the vault key stays the same, so:
+  - someone with the old key and their own copy of the files, such as a backup, can open that copy for good;
+  - someone who got the vault key out of that copy can also read later versions, if they can still reach the bucket or get past Access;
+  - for 7 days, someone with the old key and access to the bucket itself can use [the replaced file](#the-replaced-recovery-key). That is the price of being able to put it back.
 - **Rollback and fork by whoever controls storage.** Cloudflare or anyone with your R2 credentials can serve an old version under a new number, hide newer versions, or show two devices different histories. The vault doesn't carry its own version or the previous version's hash yet, so Keys catches only part of this. The same goes for swapping one attached file for another.
   - **What it catches:** each device remembers the newest copy it has seen. When the server offers a lower number, or other bytes under the same number, Keys says so and asks before it opens (`src/vault/seen.ts`). Before each save it also checks that the server's newest copy is the one your change was made on, and re-applies the change when it isn't. The check and the save are two requests, so a change on the server in the moment between them isn't caught. A backup you restored yourself looks the same, so you can go on.
   - **What it doesn't:** an old copy under a new, higher number. A device's first visit, cleared browser data, or `keys login` after `keys logout`, since nothing is remembered then. A vault that's gone altogether, which looks like a first setup.
-- **Files you save in plain text.** An attached file downloaded from the web app, and the recovery key `.txt` from setup, land in your Downloads folder unencrypted. Move or delete them.
+- **Files you save in plain text.** An attached file downloaded from the web app, and the recovery key `.txt`, land in your Downloads folder unencrypted. Move or delete them.
 
 ## Recovery
 
 - **Lost a device:** unlock on another one, then remove its passkey or CLI slot in **Settings**.
 - **Lost every passkey:** unlock with the recovery key, then add a new passkey in **Settings**.
+- **Lost or leaked recovery key:** [replace it](#replacing-the-recovery-key) while a passkey still works.
 - **Lost every passkey and the recovery key:** the vault can't be opened. Nobody can reset it, Cloudflare and the author included.
+
+### Replacing the recovery key
+
+**Settings** › **Recovery key** › **Replace**. It needs a passkey, asked for again although Keys is open. The web app asks; the Worker can't check it.
+
+1. Keys shows the new key once. Nothing is stored yet, so leaving here changes nothing.
+2. You type the whole key back.
+3. Keys stores the new file as `recovery/<id>.age`, fetches it back, opens it with what you typed, and checks that it holds the vault key (`replaceRecovery` in `src/vault/session.ts`).
+4. Only then does the Worker put it in place as `keys/recovery.age`, in one write (`PUT /api/recovery`). From that moment the old key no longer opens Keys.
+
+- **There is always a working key.** If it stops between 3 and 4, both keys open the vault, in the web app and in `keys login`. **Settings** says so and offers **Finish** (type the new key) and **Undo** (keep the old one).
+- **Two devices at once:** one wins. The other says so, and its new key is not kept.
+- **Not while Keys is read only.**
+- **An app or lock screen left open from an older version of Keys** may take the old key until it is reloaded.
+
+### The replaced recovery key
+
+The Worker keeps the replaced file for 7 days as `retired/<time>-<start of its SHA-256>.age`, in case someone with your signed-in session replaced it. The app, the CLI and backups can't see it. It's deleted the first time Keys is used after the 7 days, not on the day itself.
+
+**If the old key was stolen,** delete that file now:
+
+1. In the Cloudflare dashboard, open **R2 Object Storage** › `keys-vault` (or your bucket's name) › `retired`.
+2. Delete the file with the time you replaced the key. Times are in UTC.
+
+**If you didn't replace the key,** put the file back. First keep the other person out: end their session in Cloudflare Access.
+
+1. Find the file's name in `retired`, as above. If there are several, the oldest is the one you had first.
+2. Put it back under its old name:
+
+   ```sh
+   npx wrangler r2 object get "keys-vault/retired/<name>.age" --file recovery.age --remote
+   npx wrangler r2 object put keys-vault/keys/recovery.age --file recovery.age --remote
+   ```
+
+3. Unlock with your recovery key. In **Settings**, remove passkeys you don't know.
 
 ### A damaged newest copy
 
@@ -120,6 +161,8 @@ Every save is a new copy of the vault, and older ones are kept. When the newest 
 ### Backups
 
 - **Settings** › **Export** downloads an encrypted backup, and so does `keys backup`. It's a tar of the bucket's age files (`exportBackup` in `src/vault/session.ts`), so it opens with the recovery key and the `age` tool.
+- **It opens with the recovery key from the day you made it.** Backups from before you replaced the key still need the old one, so make a new backup after replacing it.
+- **Made while a replacement is unfinished,** it holds both files: the old key opens `keys/recovery.age`, and the new one opens `recovery/<id>.age`. Restored, it works the same way, and **Settings** offers to finish or undo.
 - **Without Keys,** in a terminal, after unpacking the tar:
 
   ```sh
@@ -129,7 +172,7 @@ Every save is a new copy of the vault, and older ones are kept. When the newest 
 
   `id.txt` opens everything, so delete it when you're done.
 
-- **After you restore a backup into the bucket,** each device says the server went back to an older copy. Go on in the web app, and run `keys accept` on each Mac.
+- **After you restore a backup into the bucket,** each device says the server went back to an older copy. Go on in the web app, and run `keys accept` on each Mac. If the backup is from before you replaced the recovery key, the old key works again and the new one doesn't: replace it again.
 
 ## The CLI
 
