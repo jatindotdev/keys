@@ -6,7 +6,13 @@ import { ENV_OFF, isValidEnvName, toDotenv } from '@/core/env';
 
 import { MAX_OBJECT_BYTES } from '../shared/objects';
 import { startAgent } from './agent';
-import { AGENT_REFUSAL, isAgentEnv, sha256Hex } from './agent-mode';
+import {
+  AGENT_REFUSAL,
+  isAgentEnv,
+  MIN_HASHED_LENGTH,
+  sha256Hex,
+  tooShortToHash,
+} from './agent-mode';
 import { checkAppReadsOurFormat } from './app-version';
 import {
   AFTER_UPDATE_ARG,
@@ -208,7 +214,8 @@ Secrets only come from stdin or files, never from arguments.
 Agent mode (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, any CODEX_* or KEYS_AGENT=1
 in the environment): secret values, notes and files never print. get needs
 --copy, --out or --sha256; env needs --out; totp needs --copy. Non-secret
-fields still print.
+fields still print. --sha256 refuses a secret under ${MIN_HASHED_LENGTH} characters: use
+verify, which prints only MATCH or DIFFERENT.
 `;
 
 /** Whether `--help` or `-h` comes before any `--` (after it, the words are `run`'s command). */
@@ -419,6 +426,16 @@ async function get(ctx: Context, args: string[]) {
   await getValueTo(ctx, { op: 'get', ref: target.ref, field }, to);
 }
 
+/** Agent mode's answer to `--sha256` on a value under `MIN_HASHED_LENGTH`. */
+const SHORT_HASH_REFUSAL =
+  'Agents can’t print the hash of a short value, since it could be guessed.';
+
+/** A credential as typed after `keys verify`. */
+function verifyRef(ref: CredentialRef): string {
+  const env = ref.env === undefined ? '' : ` --env ${ref.env}`;
+  return `${ref.id === undefined ? `"${ref.name ?? ''}"` : `--id ${ref.id}`}${env}`;
+}
+
 /** One value (a field or the notes) to the clipboard, a hash, a file or stdout. */
 async function getValueTo(
   ctx: Context,
@@ -434,8 +451,17 @@ async function getValueTo(
   }
   const result = await request(ctx, wanted);
   if (result.op !== 'get') return;
-  if (to.sha256) ctx.out(`${sha256Hex(result.value)}\n`);
-  else if (to.out !== undefined) {
+  if (to.sha256) {
+    if (ctx.agentMode && result.secret && tooShortToHash(result.value)) {
+      throw new CliError(
+        wanted.notes
+          ? `${SHORT_HASH_REFUSAL} Compare a copy made with --out <path>.`
+          : `${SHORT_HASH_REFUSAL} Compare it with a file: keys verify ${verifyRef(wanted.ref)} ${result.field} <path>.`,
+        EXIT.usage,
+      );
+    }
+    ctx.out(`${sha256Hex(result.value)}\n`);
+  } else if (to.out !== undefined) {
     await writeOut(to.out, result.value, to.force);
     ctx.say(`Wrote ${result.field} to ${to.out}.`);
   } else if (ctx.agentMode && result.secret) throw new CliError(AGENT_REFUSAL, EXIT.usage);
@@ -460,8 +486,15 @@ async function getFile(ctx: Context, ref: CredentialRef, file: string, to: Desti
   const result = await request(ctx, { op: 'file', ref, file });
   if (result.op !== 'file') return;
   const bytes = new Uint8Array(Buffer.from(result.base64, 'base64'));
-  if (to.sha256) ctx.out(`${sha256Hex(bytes)}\n`);
-  else if (to.out === undefined) ctx.outBytes(bytes);
+  if (to.sha256) {
+    if (ctx.agentMode && tooShortToHash(bytes)) {
+      throw new CliError(
+        `${SHORT_HASH_REFUSAL} Compare it with a file: keys verify ${verifyRef(ref)} --file "${result.name}" <path>.`,
+        EXIT.usage,
+      );
+    }
+    ctx.out(`${sha256Hex(bytes)}\n`);
+  } else if (to.out === undefined) ctx.outBytes(bytes);
   else {
     await writeOut(to.out, bytes, to.force);
     ctx.say(`Wrote ${result.name} to ${to.out}.`);

@@ -769,6 +769,44 @@ describe('agent mode', () => {
   });
 });
 
+describe('the hash of a short secret', () => {
+  it('is refused in agent mode, where verify still compares it', async () => {
+    const w = await loggedIn();
+    w.pipe('4821');
+    expect((await run(w, 'set', 'Sim PIN', 'value', '--kind', 'token')).code).toBe(EXIT.ok);
+    const same = join(w.paths.home, 'pin.txt');
+    const other = join(w.paths.home, 'other-pin.txt');
+    await writeFile(same, '4821\n');
+    await writeFile(other, '4822\n');
+    // A person still gets it.
+    expect((await run(w, 'get', 'Sim PIN', 'value', '--sha256')).out).toBe(`${sha('4821')}\n`);
+
+    w.ctx.agentMode = true;
+    const refused = await run(w, 'get', 'Sim PIN', 'value', '--sha256');
+    expect(refused.code).toBe(EXIT.usage);
+    expect(refused.out).toBe('');
+    expect(refused.err).toContain('keys verify "Sim PIN" value <path>');
+    expect(refused.err).not.toContain('4821');
+    expect(refused.err).not.toContain(sha('4821'));
+    expect((await run(w, 'verify', 'Sim PIN', 'value', same)).out).toBe('MATCH\n');
+    expect((await run(w, 'verify', 'Sim PIN', 'value', other)).out).toBe('DIFFERENT\n');
+
+    w.ctx.agentMode = false;
+    w.pipe('short');
+    await run(w, 'notes', 'Sim PIN');
+    w.ctx.agentMode = true;
+    const notes = await run(w, 'get', 'Sim PIN', '--notes', '--sha256');
+    expect(notes.code).toBe(EXIT.usage);
+    expect(notes.err).toContain('--out <path>');
+    expect(notes.err).not.toContain('short\n');
+
+    // A field that isn't secret prints anyway, so its hash does too.
+    await withAppleKey(w);
+    const keyId = await run(w, 'get', 'Apple Key', 'key_id', '--sha256');
+    expect(keyId.out).toBe(`${sha('ABC123DEF4')}\n`);
+  });
+});
+
 describe('keys verify', () => {
   it('prints only MATCH or DIFFERENT, trimming text but not files', async () => {
     const w = await loggedIn();

@@ -11,6 +11,18 @@ import { createHash } from 'node:crypto';
 export const AGENT_REFUSAL = 'Agents can’t print values. Use --sha256, --out or --copy.';
 
 /**
+ * The shortest value or file whose hash agent mode prints. A hash of a PIN or a short
+ * password can be guessed by trying values, so it says as much as the value itself.
+ */
+export const MIN_HASHED_LENGTH = 16;
+
+/** Whether a value is too short to print its hash in agent mode. Text is measured trimmed. */
+export function tooShortToHash(data: string | Uint8Array): boolean {
+  const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+  return text.trim().length < MIN_HASHED_LENGTH;
+}
+
+/**
  * Whether the environment is a coding agent's: Claude Code (`CLAUDECODE`,
  * `CLAUDE_CODE_ENTRYPOINT`), Codex (any `CODEX_*`), or `KEYS_AGENT=1` for any other.
  */

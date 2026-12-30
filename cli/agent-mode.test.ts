@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { isAgentEnv, sha256Hex } from './agent-mode';
+import { isAgentEnv, MIN_HASHED_LENGTH, sha256Hex, tooShortToHash } from './agent-mode';
 
 describe('isAgentEnv', () => {
   it('spots Claude Code, Codex and KEYS_AGENT=1, and nothing else', () => {
@@ -19,5 +19,16 @@ describe('sha256Hex', () => {
     const plain = createHash('sha256').update('abc').digest('hex');
     expect(sha256Hex('  abc\n')).toBe(plain);
     expect(sha256Hex(new TextEncoder().encode('abc\n'))).not.toBe(plain);
+  });
+});
+
+describe('tooShortToHash', () => {
+  it('measures text and files trimmed', () => {
+    const enough = 'x'.repeat(MIN_HASHED_LENGTH);
+    expect(tooShortToHash(enough)).toBe(false);
+    expect(tooShortToHash(enough.slice(1))).toBe(true);
+    expect(tooShortToHash(`   ${enough.slice(1)}\n`)).toBe(true);
+    expect(tooShortToHash(new TextEncoder().encode(enough))).toBe(false);
+    expect(tooShortToHash(new TextEncoder().encode('1234\n'))).toBe(true);
   });
 });
