@@ -56,13 +56,21 @@ const RISKY_NAMES: ReadonlySet<string> = new Set([
   // Which certificates are trusted.
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
-  // What `keys` itself reads to tell it runs inside a coding agent.
+  // What `keys` and its installer read, by exact name: a deploy token for Keys is an
+  // ordinary secret. `cli/risky-env-names.test.ts` fails when the code reads another.
   'CLAUDECODE',
   'CLAUDE_CODE_ENTRYPOINT',
+  'KEYS_AGENT',
+  'KEYS_BIN_DIR',
+  'KEYS_CLI_DIR',
+  'KEYS_ENCLAVE_HELPER',
+  'KEYS_HOME',
+  'KEYS_NO_UPDATE_CHECK',
+  'KEYS_RELEASE_URL',
 ]);
 
-/** The dynamic linker, exported shell functions, Git's configuration, and Keys' own settings. */
-const RISKY_PREFIXES: readonly string[] = ['LD_', 'DYLD_', 'BASH_FUNC_', 'GIT_CONFIG_', 'KEYS_'];
+/** The dynamic linker, exported shell functions and Git's configuration. */
+const RISKY_PREFIXES: readonly string[] = ['LD_', 'DYLD_', 'BASH_FUNC_', 'GIT_CONFIG_'];
 
 /** Whether a variable changes how programs load or run. Names are case-sensitive, as on macOS. */
 export function isRiskyEnvName(name: string): boolean {
