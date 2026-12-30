@@ -1,11 +1,13 @@
 import { Alert02Icon } from '@hugeicons/core-free-icons';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/ui/button';
 import { EmptyState } from '@/ui/empty-state';
 import { useSession } from '@/vault/react';
 import type { SessionStatus } from '@/vault/types';
 
+import { closeRecoveryChange, takeReturning, useRecoveryChange } from './recovery-change';
+import { ReplaceRecovery } from './replace-recovery';
 import { Setup } from './setup';
 import { useSetupHeld } from './setup-hold';
 import { Unlock } from './unlock';
@@ -34,6 +36,14 @@ export function Gate({ children }: { children: ReactNode }) {
   if (status.kind === 'locked' && status !== lastLocked) setLastLocked(status);
 
   const unlocked = !setupHeld && status.kind === 'unlocked';
+  const recoveryChange = useRecoveryChange();
+
+  // A lock ends it: the vault opens on its own page, with nothing to put focus back on.
+  useEffect(() => {
+    if (unlocked) return;
+    closeRecoveryChange();
+    takeReturning();
+  }, [unlocked]);
 
   return (
     <>
@@ -44,7 +54,7 @@ export function Gate({ children }: { children: ReactNode }) {
             if (event.target === event.currentTarget) setOpening(false);
           }}
         >
-          {children}
+          {recoveryChange ? <ReplaceRecovery change={recoveryChange} /> : children}
         </div>
       )}
       {(!unlocked || (opening && lastLocked)) && (

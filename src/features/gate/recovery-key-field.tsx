@@ -55,7 +55,7 @@ export function recoveryHint(key: string): { text: string; bad: boolean } | unde
 }
 
 /**
- * The recovery key typed on the lock screen, drawn as the printed key (Arca's
+ * The recovery key typed whole, on the lock screen and to replace it, drawn as the printed key (Arca's
  * `RecoveryKeyField`, without its pins): seven groups of four in the code font, with the next
  * empty slot's tick as the only cursor. Visible while
  * typing, since it's copied from paper, with an eye to hide it. A real input lies over the
@@ -68,6 +68,8 @@ export function RecoveryKeyField({
   onSubmit,
   busy,
   inputRef,
+  label = 'Recovery key',
+  hasArrow = true,
 }: {
   /** What's typed, from `normalizeTyped`. */
   value: string;
@@ -75,6 +77,9 @@ export function RecoveryKeyField({
   onSubmit: () => void;
   busy: boolean;
   inputRef: Ref<HTMLInputElement>;
+  label?: string;
+  /** Whether the field has its own button. Without it, the screen has one below. */
+  hasArrow?: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
   const ready = completeKey(value) !== undefined && !busy;
@@ -117,7 +122,7 @@ export function RecoveryKeyField({
         ref={inputRef}
         className="rk-input"
         value={value}
-        aria-label={`Recovery key, ${RECOVERY_KEY_CHARS} characters`}
+        aria-label={`${label}, ${RECOVERY_KEY_CHARS} characters`}
         aria-invalid={firstBad(value) !== undefined}
         autoComplete="off"
         autoCapitalize="characters"
@@ -146,20 +151,22 @@ export function RecoveryKeyField({
           label={hidden ? 'Show the key' : 'Hide the key'}
           onClick={() => setHidden(!hidden)}
         />
-        <button
-          type="button"
-          className="rk-submit pressable"
-          data-ready={ready || busy ? '' : undefined}
-          disabled={!ready}
-          aria-label="Unlock"
-          onClick={onSubmit}
-        >
-          <Icon
-            icon={busy ? Loading03Icon : ArrowRight02Icon}
-            size="row"
-            className={busy ? 'rk-spin' : undefined}
-          />
-        </button>
+        {hasArrow && (
+          <button
+            type="button"
+            className="rk-submit pressable"
+            data-ready={ready || busy ? '' : undefined}
+            disabled={!ready}
+            aria-label="Unlock"
+            onClick={onSubmit}
+          >
+            <Icon
+              icon={busy ? Loading03Icon : ArrowRight02Icon}
+              size="row"
+              className={busy ? 'rk-spin' : undefined}
+            />
+          </button>
+        )}
       </div>
     </div>
   );

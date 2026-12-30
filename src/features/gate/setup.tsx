@@ -1,49 +1,23 @@
-import {
-  Copy01Icon,
-  Download01Icon,
-  FingerPrintIcon,
-  PrinterIcon,
-  Tick02Icon,
-} from '@hugeicons/core-free-icons';
-import { useId, useState, type ReactNode } from 'react';
+import { FingerPrintIcon, Tick02Icon } from '@hugeicons/core-free-icons';
+import { useState } from 'react';
 
-import { copySecret } from '@/lib/clipboard';
 import { Button } from '@/ui/button';
-import { Checkbox } from '@/ui/checkbox';
 import { FormField, TextInput } from '@/ui/field';
 import { useSession } from '@/vault/react';
 
 import { guessDeviceName } from './device-name';
+import { GateLayout } from './gate-layout';
+import { groupsOf, SaveRecovery } from './save-recovery';
 import { holdSetup } from './setup-hold';
-import { Wordmark } from './wordmark';
 
 /** How many groups of the recovery key setup asks to be typed back. */
 const GROUPS_TO_CHECK = 2;
-
-/** Seconds before a copied recovery key is cleared from the clipboard. */
-const RECOVERY_CLIPBOARD_SECONDS = 60;
 
 type Step =
   | { kind: 'welcome' }
   | { kind: 'working' }
   | { kind: 'save'; recoveryKey: string }
   | { kind: 'check'; recoveryKey: string; positions: number[] };
-
-export function GateLayout({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-6 py-10 pb-[max(env(safe-area-inset-bottom),var(--space-xxl))]">
-      <div className="flex w-full max-w-(--size-onboarding-text-width) flex-col gap-6">
-        <Wordmark />
-        {children}
-      </div>
-      {footer && <div className="mt-10 text-caption text-secondary">{footer}</div>}
-    </main>
-  );
-}
-
-function groupsOf(key: string): string[] {
-  return key.split('-');
-}
 
 function pickPositions(count: number): number[] {
   const picked = new Set<number>();
@@ -122,6 +96,8 @@ export function Setup() {
     case 'save':
       return (
         <SaveRecovery
+          title="Save your recovery key"
+          lead="It opens your vault if every passkey is lost. Keys shows it only now. Print it or keep it somewhere offline."
           recoveryKey={step.recoveryKey}
           onNext={() =>
             setStep({
@@ -142,82 +118,6 @@ export function Setup() {
         />
       );
   }
-}
-
-function RecoveryKeyBlock({ recoveryKey }: { recoveryKey: string }) {
-  return (
-    <div className="value grid grid-cols-2 gap-x-4 gap-y-2 rounded-card border border-hairline bg-card p-4 text-section text-primary sm:grid-cols-4">
-      {groupsOf(recoveryKey).map((group, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- groups can repeat; their place is their identity
-        <span key={index} className="flex items-baseline gap-2">
-          <span className="w-4 text-right text-caption text-secondary tabular">{index + 1}</span>
-          {group}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function SaveRecovery({ recoveryKey, onNext }: { recoveryKey: string; onNext: () => void }) {
-  const [saved, setSaved] = useState(false);
-  const checkboxId = useId();
-
-  function download() {
-    const text = `Keys recovery key\n\n${recoveryKey}\n\nThis opens your vault if every passkey is lost. Keep it offline.\nWith the age tool: age -d keys/recovery.age (type the key above).\n`;
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'keys-recovery-key.txt';
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return (
-    <GateLayout>
-      <div className="flex flex-col gap-2">
-        <h1 className="text-window font-semibold leading-heading text-primary">
-          Save your recovery key
-        </h1>
-        <p className="leading-reading text-secondary">
-          It opens your vault if every passkey is lost. Keys shows it only now. Print it or keep it
-          somewhere offline.
-        </p>
-      </div>
-      <RecoveryKeyBlock recoveryKey={recoveryKey} />
-      <div className="flex flex-wrap gap-2">
-        <Button icon={PrinterIcon} onClick={() => window.print()}>
-          Print
-        </Button>
-        <Button icon={Download01Icon} onClick={download}>
-          Download
-        </Button>
-        <Button
-          icon={Copy01Icon}
-          onClick={() => void copySecret(recoveryKey, 'Recovery key', RECOVERY_CLIPBOARD_SECONDS)}
-        >
-          Copy
-        </Button>
-      </div>
-      <label htmlFor={checkboxId} className="flex items-center gap-2.5 text-primary">
-        <Checkbox
-          id={checkboxId}
-          checked={saved}
-          onChange={setSaved}
-          label="I saved my recovery key"
-        />
-        I saved my recovery key
-      </label>
-      <Button
-        variant="primary"
-        size="hero"
-        disabled={!saved}
-        onClick={onNext}
-        className="self-start max-md:self-stretch"
-      >
-        Continue
-      </Button>
-    </GateLayout>
-  );
 }
 
 function CheckRecovery({

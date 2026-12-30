@@ -245,7 +245,15 @@ export const ACTIONS: readonly Action[] = [
   {
     id: 'recovery.replace',
     label: 'Recovery key: replace',
-    oneSided: 'Neither side: tracked with the key-rotation security follow-up, not parity.',
+    web: 'Settings',
+    oneSided:
+      'Web only: it asks for a passkey, and the CLI’s service token must never change a way in.',
+  },
+  {
+    id: 'recovery.undo',
+    label: 'Recovery key: undo an unfinished replacement',
+    web: 'Settings',
+    oneSided: 'Web only: the same as replacing it.',
   },
   {
     id: 'setup',

@@ -6,7 +6,7 @@ import {
   MoreHorizontalIcon,
   PencilEdit01Icon,
 } from '@hugeicons/core-free-icons';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import type { Tag, VaultDoc, VaultSettings } from '@/core/model';
@@ -22,9 +22,11 @@ import { Segmented } from '@/ui/segmented';
 import { Select } from '@/ui/select';
 import { PasskeyCancelledError } from '@/vault/passkeys';
 import { useSession } from '@/vault/react';
+import type { RecoveryInfo } from '@/vault/types';
 
 import { formatDate } from '../credential/format';
 import { guessDeviceName } from '../gate/device-name';
+import { openRecoveryChange, takeReturning } from '../gate/recovery-change';
 import { DeleteTagConfirm } from '../tags/tag-sheet';
 import { TagTile } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
@@ -258,14 +260,12 @@ export function SettingsPage() {
 const UNKNOWN_SLOT_LABELS = { passkey: 'Unknown passkey', cli: 'Unknown CLI' } as const;
 
 // @action slots.list
-// @action recovery.when
 function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   const { session, snapshot } = useSession();
   const readOnly = useReadOnly();
   const { unknownSlots = [] } = snapshot;
   const passkeys = vault.slots.filter((s) => s.type === 'passkey');
   const clis = vault.slots.filter((s) => s.type === 'cli');
-  const recovery = vault.slots.find((s) => s.type === 'recovery');
   const [adding, setAdding] = useState(false);
   const removing = useSubject<{ slotId: string; label: string; cli: boolean; unknown?: boolean }>();
   const onlyOne = passkeys.length <= 1;
@@ -343,10 +343,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
           Add
         </Button>
       </Row>
-      <Row
-        label="Recovery key"
-        caption={`Shown once, at setup${recovery ? ` on ${formatDate(recovery.createdAt)}` : ''}. It opens the vault and your backups if every passkey is lost. Keep it printed somewhere safe.`}
-      />
+      {snapshot.recovery && <RecoveryRow recovery={snapshot.recovery} />}
 
       <AddPasskeySheet open={adding} onOpenChange={setAdding} />
       <Confirm
@@ -371,6 +368,73 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
         }}
       />
     </Group>
+  );
+}
+
+/** The recovery key's date, and replacing it. Half done, it offers to finish or undo instead. */
+// @action recovery.when
+function RecoveryRow({ recovery: { madeAt, unfinishedSince } }: { recovery: RecoveryInfo }) {
+  const { session } = useSession();
+  const readOnly = useReadOnly();
+  const [undoing, setUndoing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (takeReturning()) opener.current?.focus();
+  }, []);
+
+  // @action recovery.undo
+  async function undo() {
+    setBusy(true);
+    try {
+      await session.undoRecoveryReplacement();
+      toast.success('Undone. Only your old key works.');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Couldn’t undo it. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Row
+        label="Recovery key"
+        caption={
+          unfinishedSince
+            ? `You started replacing it on ${formatDate(unfinishedSince)}. The old and the new key both open the vault until you finish.`
+            : `Shown once, on ${formatDate(madeAt)}. It opens the vault and your backups if every passkey is lost. Keep it printed somewhere safe.`
+        }
+      >
+        {unfinishedSince ? (
+          <>
+            <Button disabled={readOnly || busy} onClick={() => setUndoing(true)}>
+              Undo
+            </Button>
+            <Button
+              ref={opener}
+              disabled={readOnly || busy}
+              onClick={() => openRecoveryChange('finish')}
+            >
+              Finish
+            </Button>
+          </>
+        ) : (
+          <Button ref={opener} disabled={readOnly} onClick={() => openRecoveryChange('replace')}>
+            Replace
+          </Button>
+        )}
+      </Row>
+      <Confirm
+        open={undoing}
+        onOpenChange={setUndoing}
+        title="Undo the new recovery key?"
+        description="The new key stops working. Your old one stays. You’ll be asked for your passkey."
+        confirmLabel="Undo"
+        onConfirm={() => void undo()}
+      />
+    </>
   );
 }
 
@@ -471,7 +535,7 @@ function today(): string {
 }
 
 function DataGroup({ vault }: { vault: VaultDoc }) {
-  const { session } = useSession();
+  const { session, snapshot } = useSession();
   const [exporting, setExporting] = useState(false);
   const credentials = Object.values(vault.credentials);
   const versions = credentials.reduce((sum, c) => sum + c.versions.length, 0);
@@ -501,7 +565,7 @@ function DataGroup({ vault }: { vault: VaultDoc }) {
     <Group title="Data">
       <Row
         label="Export encrypted backup"
-        caption="Every object, still encrypted. The age tool and your recovery key open it."
+        caption={`Every object, still encrypted. The age tool and ${snapshot.recovery?.unfinishedSince ? 'either recovery key' : 'your recovery key'} open it.`}
       >
         <Button icon={Download01Icon} disabled={exporting} onClick={() => void exportBackup()}>
           {exporting ? 'Exporting…' : 'Export'}
