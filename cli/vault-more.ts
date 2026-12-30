@@ -409,21 +409,24 @@ const UNKNOWN_SLOT_LABELS = { passkey: 'Unknown passkey', cli: 'Unknown CLI' } a
 
 const SLOT_ORDER: readonly SlotType[] = ['passkey', 'cli', 'recovery'];
 
-/** Passkeys, Macs, the recovery key, then ones the vault doesn't list (Settings shows them too). */
+/**
+ * Passkeys, Macs, the recovery key, then ones the vault doesn't list (Settings shows them too).
+ * The recovery key is there when the server has its file, whatever the vault's record says.
+ */
 export function listSlots(
   vault: VaultDoc,
   unknown: readonly UnknownSlot[] = [],
-  recoveryMadeAt?: string,
+  recovery?: { madeAt: string } | 'missing',
 ): SlotLine[] {
-  const listed = SLOT_ORDER.flatMap((type) =>
-    vault.slots
+  const listed = SLOT_ORDER.flatMap((type): SlotLine[] => {
+    if (type === 'recovery' && recovery) {
+      if (recovery === 'missing') return [];
+      return [{ type, label: 'Recovery key', createdAt: recovery.madeAt }];
+    }
+    return vault.slots
       .filter((s) => s.type === type)
-      .map((s): SlotLine => ({
-        type: s.type,
-        label: s.label,
-        createdAt: (s.type === 'recovery' && recoveryMadeAt) || s.createdAt,
-      })),
-  );
+      .map(({ label, createdAt }) => ({ type, label, createdAt }));
+  });
   return [
     ...listed,
     ...unknown.map(({ type, uploaded }): SlotLine => ({

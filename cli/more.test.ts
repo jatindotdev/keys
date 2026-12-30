@@ -8,6 +8,7 @@ import type { CredentialVersion, VaultDoc } from '@/core/model';
 import { newId } from '@/core/model';
 import { parseTotp } from '@/core/totp';
 
+import { RECOVERY_KEY } from '../shared/objects';
 import { EXIT } from './errors';
 import { main } from './main';
 import { URL_BASE, world } from './test/harness';
@@ -468,6 +469,18 @@ describe('keys slots, totp and backup', () => {
     const json = JSON.parse((await run(w, 'slots', '--json')).out);
     expect(Object.keys(json[0]).toSorted()).toEqual(['createdAt', 'label', 'type']);
     expect(shown.err).not.toContain('unknown');
+  });
+
+  it('slots leaves the recovery key out while the server has no file for it', async () => {
+    const w = await loggedIn();
+    const wrap = w.store.get(RECOVERY_KEY)!;
+    w.store.delete(RECOVERY_KEY);
+    expect((await run(w, 'slots')).out).not.toMatch(/recovery key/i);
+    w.store.set(RECOVERY_KEY, wrap);
+    await w.web.save((draft) => {
+      draft.slots = draft.slots.filter(({ type }) => type !== 'recovery');
+    });
+    expect((await run(w, 'slots')).out).toMatch(/recovery key\s+Recovery key\s+added \d{4}/);
   });
 
   it('slots shows ones the vault doesn’t list as unknown', async () => {
