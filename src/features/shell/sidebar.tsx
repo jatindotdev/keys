@@ -25,7 +25,7 @@ import { useSession } from '@/vault/react';
 import { Wordmark } from '../gate/wordmark';
 import { TagMark } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
-import { useAttention, useReadOnly, useVault } from '../vault-hooks';
+import { useAttention, useReadOnly, useRecoveryNotice, useVault } from '../vault-hooks';
 import { SyncStatus } from './sync-status';
 
 function NavRow({
@@ -126,6 +126,7 @@ export function Sidebar() {
   const readOnly = useReadOnly();
   const { session } = useSession();
   const attentionCounts = useAttention();
+  const recoveryNotice = useRecoveryNotice();
   const location = useRouterState({ select: (s) => s.location });
   const navigate = useNavigate();
   const search = location.search as { view?: View; tags?: string[] };
@@ -272,6 +273,15 @@ export function Sidebar() {
               ? '1 credential has expired'
               : `${attentionCounts.expired} credentials have expired`}
           </p>
+        )}
+        {recoveryNotice && (
+          <Link
+            to="/settings"
+            className="mt-2 flex items-center gap-1.5 rounded-menu-row px-2.5 text-callout text-warning-text hover:underline"
+          >
+            <Icon icon={Alert02Icon} size="row" />
+            {recoveryNotice}
+          </Link>
         )}
         <SyncStatus />
       </div>

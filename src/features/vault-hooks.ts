@@ -55,3 +55,10 @@ export function useAttention() {
   const now = useNow();
   return useMemo(() => attention(vault, new Date(now), secretKeys), [vault, secretKeys, now]);
 }
+
+/** What to say of the recovery key where the vault lists what needs attention. Mostly nothing. */
+export function useRecoveryNotice(): string | undefined {
+  const { recovery, noRecovery } = useSession().snapshot;
+  if (noRecovery?.kind === 'none') return 'No recovery key yet';
+  return recovery?.isUnrecorded ? 'Check your recovery key' : undefined;
+}
