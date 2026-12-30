@@ -37,7 +37,7 @@ export function useShortcuts() {
         !getUi().palette &&
         !getUi().editor
       ) {
-        if (key === 'n') {
+        if (key === 'n' && !session.getSnapshot().readOnly) {
           event.preventDefault();
           setUi({ editor: { mode: 'new', instant: true } });
         } else if (key === '/') {

@@ -35,7 +35,7 @@ import { CredentialGlyph } from '../kind-glyph';
 import { SyncStatus } from '../shell/sync-status';
 import { TagFilterChip } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
-import { useRows, useVault } from '../vault-hooks';
+import { useReadOnly, useRows, useVault } from '../vault-hooks';
 import { ExpiryTag } from './expiry-tag';
 
 /** Rows drawn beyond the visible ones, so fast scrolling never shows a gap. */
@@ -85,6 +85,7 @@ export function ListLayout() {
 function CredentialList({ selectedId }: { selectedId: string | undefined }) {
   'use no memo'; // TanStack Virtual returns fresh functions each render; React Compiler must not cache them.
   const vault = useVault();
+  const readOnly = useReadOnly();
   const search = useSearch({ from: '/_app/_list' });
   const navigate = useNavigate({ from: '/' });
   const view = search.view ?? 'all';
@@ -153,12 +154,14 @@ function CredentialList({ selectedId }: { selectedId: string | undefined }) {
             actions={[
               {
                 label: 'New credential',
+                disabled: readOnly,
                 icon: Add01Icon,
                 shortcut: 'N',
                 onSelect: () => setUi({ editor: { mode: 'new' } }),
               },
               {
                 label: 'Import files',
+                disabled: readOnly,
                 icon: Upload01Icon,
                 onSelect: () => void navigate({ to: '/import' }),
               },
@@ -386,6 +389,7 @@ function ListEmpty({
   filtered: boolean;
 }): ReactNode {
   const navigate = useNavigate();
+  const readOnly = useReadOnly();
   if (filtered) {
     return (
       <EmptyState icon={Search01Icon} title="No matches">
@@ -423,12 +427,17 @@ function ListEmpty({
             <div className="flex gap-2">
               <Button
                 variant="primary"
+                disabled={readOnly}
                 icon={Upload01Icon}
                 onClick={() => void navigate({ to: '/import' })}
               >
                 Import files
               </Button>
-              <Button icon={Add01Icon} onClick={() => setUi({ editor: { mode: 'new' } })}>
+              <Button
+                icon={Add01Icon}
+                disabled={readOnly}
+                onClick={() => setUi({ editor: { mode: 'new' } })}
+              >
                 Add one
               </Button>
             </div>

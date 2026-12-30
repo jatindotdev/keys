@@ -21,6 +21,7 @@ export function Select<T extends string>({
   label,
   mono,
   compact,
+  disabled,
   className,
 }: {
   value: T;
@@ -31,6 +32,7 @@ export function Select<T extends string>({
   mono?: boolean;
   /** Drops the minimum width, so it fits beside a row's name and truncates long labels. */
   compact?: boolean;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
@@ -40,6 +42,7 @@ export function Select<T extends string>({
         if (next !== null) onChange(next);
       }}
       items={options}
+      disabled={disabled}
     >
       <BaseSelect.Trigger
         aria-label={label}
@@ -48,6 +51,7 @@ export function Select<T extends string>({
           compact ? 'min-w-0' : 'min-w-(--size-select-min-width)',
           'rounded-control border border-hairline bg-raised pl-(--size-select-padding-leading) pr-2 text-body text-primary',
           'hover:bg-card data-popup-open:outline-(length:--border-open-ring) data-popup-open:outline-open-ring max-md:min-h-(--size-touch-target)',
+          'data-disabled:pointer-events-none data-disabled:opacity-(--keys-disabled-opacity)',
           mono && 'value',
           className,
         )}

@@ -5,6 +5,7 @@ import { HistorySheet } from '../credential/history';
 import { TagSheet } from '../tags/tag-sheet';
 import { CommandPalette } from './command-palette';
 import { PhoneTabs } from './phone-tabs';
+import { ReadOnlyBanner } from './read-only-banner';
 import { useShortcuts } from './shortcuts';
 import { Sidebar } from './sidebar';
 
@@ -21,6 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col max-md:pb-[calc(var(--keys-phone-tabbar)+env(safe-area-inset-bottom))]">
         {children}
+        <ReadOnlyBanner />
       </div>
       <PhoneTabs />
       <CommandPalette />

@@ -28,7 +28,7 @@ import { guessDeviceName } from '../gate/device-name';
 import { DeleteTagConfirm } from '../tags/tag-sheet';
 import { TagTile } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
-import { useVault } from '../vault-hooks';
+import { useReadOnly, useVault } from '../vault-hooks';
 import { setTheme, useThemePreference, type ThemePreference } from './theme';
 
 const AUTO_LOCK_MINUTES = [1, 5, 15, 30, 60] as const;
@@ -172,6 +172,7 @@ function Row({
  */
 export function SettingsPage() {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const { session } = useSession();
 
   // @action settings.auto-lock
@@ -200,6 +201,7 @@ export function SettingsPage() {
         <Group title="Security">
           <Row label="Lock after" caption="Locks when you haven’t used Keys for this long.">
             <Select
+              disabled={readOnly}
               label="Lock after"
               value={String(vault.settings.autoLockMinutes)}
               onChange={(v) => saveSetting('autoLockMinutes', Number(v))}
@@ -214,6 +216,7 @@ export function SettingsPage() {
             caption="Clears when you come back to Keys if you’ve switched away."
           >
             <Select
+              disabled={readOnly}
               label="Clear copied values after"
               value={String(vault.settings.clipboardClearSeconds)}
               onChange={(v) => saveSetting('clipboardClearSeconds', Number(v))}
@@ -231,6 +234,7 @@ export function SettingsPage() {
             caption="Credentials show in Expiring soon this far ahead."
           >
             <Select
+              disabled={readOnly}
               label="Warn before expiry"
               value={String(vault.settings.expiryWarningDays)}
               onChange={(v) => saveSetting('expiryWarningDays', Number(v))}
@@ -255,6 +259,7 @@ export function SettingsPage() {
 // @action recovery.when
 function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   const { session } = useSession();
+  const readOnly = useReadOnly();
   const passkeys = vault.slots.filter((s) => s.type === 'passkey');
   const clis = vault.slots.filter((s) => s.type === 'cli');
   const recovery = vault.slots.find((s) => s.type === 'recovery');
@@ -290,7 +295,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
           <IconButton
             icon={Delete02Icon}
             label={`Remove ${slot.label}`}
-            disabled={onlyOne}
+            disabled={onlyOne || readOnly}
             onClick={() => removing.show({ slotId: slot.slotId, label: slot.label, cli: false })}
           />
         </Row>
@@ -306,12 +311,13 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
           <IconButton
             icon={Delete02Icon}
             label={`Remove ${slot.label}`}
+            disabled={readOnly}
             onClick={() => removing.show({ slotId: slot.slotId, label: slot.label, cli: true })}
           />
         </Row>
       ))}
       <Row label="Add a passkey" caption="Unlock from another device or security key.">
-        <Button icon={Add01Icon} onClick={() => setAdding(true)}>
+        <Button icon={Add01Icon} disabled={readOnly} onClick={() => setAdding(true)}>
           Add
         </Button>
       </Row>
@@ -353,13 +359,14 @@ function AddPasskeySheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { session } = useSession();
+  const readOnly = useReadOnly();
   const [name, setName] = useState(guessDeviceName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const trimmed = name.trim();
 
   async function add() {
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || readOnly) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -391,7 +398,11 @@ function AddPasskeySheet({
       footer={
         <>
           <Button onClick={() => setOpen(false)}>Cancel</Button>
-          <Button variant="primary" disabled={!trimmed || busy} onClick={() => void add()}>
+          <Button
+            variant="primary"
+            disabled={!trimmed || busy || readOnly}
+            onClick={() => void add()}
+          >
             {busy ? 'Waiting for passkey…' : 'Add passkey'}
           </Button>
         </>
@@ -486,6 +497,7 @@ function DataGroup({ vault }: { vault: VaultDoc }) {
 
 function TagsGroup({ vault }: { vault: VaultDoc }) {
   const deleting = useSubject<Tag>();
+  const readOnly = useReadOnly();
   const arrivedTag = useArrived(vault.tags.map((t) => t.id));
   const counts = tagCounts(vault);
 
@@ -497,6 +509,7 @@ function TagsGroup({ vault }: { vault: VaultDoc }) {
           size="small"
           variant="ghost"
           icon={Add01Icon}
+          disabled={readOnly}
           onClick={() => setUi({ tagSheet: { mode: 'new' } })}
         >
           New tag
@@ -529,6 +542,7 @@ function TagsGroup({ vault }: { vault: VaultDoc }) {
               {
                 label: 'Rename, icon and colour',
                 icon: PencilEdit01Icon,
+                disabled: readOnly,
                 onSelect: () => setUi({ tagSheet: { mode: 'edit', id: tag.id } }),
               },
               null,
@@ -536,6 +550,7 @@ function TagsGroup({ vault }: { vault: VaultDoc }) {
                 label: 'Delete',
                 icon: Delete02Icon,
                 danger: true,
+                disabled: readOnly,
                 onSelect: () => deleting.show(tag),
               },
             ]}

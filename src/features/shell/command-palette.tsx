@@ -26,7 +26,7 @@ import { useSession } from '@/vault/react';
 import { CredentialGlyph } from '../kind-glyph';
 import { TagTile } from '../tags/tag-visuals';
 import { setUi, useUi } from '../ui-state';
-import { useVault } from '../vault-hooks';
+import { useReadOnly, useVault } from '../vault-hooks';
 
 function close() {
   setUi({ palette: false });
@@ -72,6 +72,7 @@ export function CommandPalette() {
 
 function PaletteBody() {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const { session } = useSession();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -81,18 +82,22 @@ function PaletteBody() {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = (text: string) => words.every((w) => text.toLowerCase().includes(w));
     const commands: Item[] = [
-      {
-        id: 'new',
-        label: 'New credential',
-        icon: Add01Icon,
-        run: () => setUi({ palette: false, editor: { mode: 'new', instant: true } }),
-      },
-      {
-        id: 'import',
-        label: 'Import files',
-        icon: Upload01Icon,
-        run: () => void navigate({ to: '/import' }),
-      },
+      ...(readOnly
+        ? []
+        : [
+            {
+              id: 'new',
+              label: 'New credential',
+              icon: Add01Icon,
+              run: () => setUi({ palette: false, editor: { mode: 'new', instant: true } }),
+            },
+            {
+              id: 'import',
+              label: 'Import files',
+              icon: Upload01Icon,
+              run: () => void navigate({ to: '/import' }),
+            },
+          ]),
       {
         id: 'expiring',
         label: 'Expiring soon',
@@ -160,7 +165,7 @@ function PaletteBody() {
     const shownCommands =
       words.length > 0 ? commands.filter((c) => matches(c.label)) : commands.slice(0, 3);
     return [...credentials.slice(0, MAX_RESULTS), ...shownCommands];
-  }, [query, vault, navigate, session]);
+  }, [query, vault, readOnly, navigate, session]);
 
   const index = Math.min(active, Math.max(items.length - 1, 0));
 

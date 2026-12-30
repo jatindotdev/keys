@@ -276,6 +276,25 @@ interface StoredCopy {
   uploaded?: string;
 }
 
+/**
+ * One stored copy's encrypted bytes. A download that isn't the listed size was cut short
+ * or answered by something else on the way, which says nothing about the stored copy.
+ */
+async function fetchCopy(
+  storage: ObjectStorage,
+  { version, size, uploaded }: ListedCopy,
+): Promise<StoredCopy & { uploaded: string }> {
+  const bytes = await storage.get(vaultKey(version));
+  if (bytes.length !== size) throw new OfflineError('The vault didn’t download whole. Try again.');
+  return { version, bytes, uploaded, sha256: await sha256Hex(bytes) };
+}
+
+/** The server's newest copy, still encrypted; undefined when there is no vault. */
+export async function newestCopy(storage: ObjectStorage) {
+  const [first] = listedCopies(await storage.list(VAULT_PREFIX));
+  return first && fetchCopy(storage, first);
+}
+
 /** A copy that opened. */
 interface OpenedCopy {
   version: number;
@@ -432,7 +451,7 @@ export class Session implements VaultSession {
     const newest =
       kept?.version === first.version && kept.uploaded === first.uploaded
         ? kept
-        : await this.fetchCopy(first);
+        : await fetchCopy(storage, first);
     this.latest = newest;
     const change = wentBack(newest, seen);
     const back =
@@ -443,17 +462,6 @@ export class Session implements VaultSession {
           })
         : undefined;
     return { newest, below, back };
-  }
-
-  /**
-   * One stored copy's encrypted bytes. A download that isn't the listed size was cut short
-   * or answered by something else on the way, which says nothing about the stored copy.
-   */
-  private async fetchCopy({ version, size, uploaded }: ListedCopy): Promise<StoredCopy> {
-    const bytes = await this.options.storage.get(vaultKey(version));
-    if (bytes.length !== size)
-      throw new OfflineError('The vault didn’t download whole. Try again.');
-    return { version, bytes, uploaded, sha256: await sha256Hex(bytes) };
   }
 
   /**
@@ -490,7 +498,10 @@ export class Session implements VaultSession {
       tried++;
       try {
         // oxlint-disable-next-line no-await-in-loop -- one at a time, and most vaults stop at the first
-        return { opened: await this.readCopy(identity, await this.fetchCopy(copy)), tried };
+        return {
+          opened: await this.readCopy(identity, await fetchCopy(this.options.storage, copy)),
+          tried,
+        };
       } catch (error) {
         if (!(error instanceof UnreadableCopyError)) throw error;
       }
@@ -961,8 +972,8 @@ export class Session implements VaultSession {
     if (!vault || version === undefined || this.shown === undefined) return;
     const open: OpenedCopy = { version, sha256: this.shown, vault };
     if (back) {
-      const shown = copyInfo(open);
-      this.show(open, { reason: 'went-back', server: back.server, shown });
+      const { change, seen, server } = back;
+      this.show(open, { reason: 'went-back', change, seen, server, shown: copyInfo(open) });
       return;
     }
     await this.seen.raise(newest);

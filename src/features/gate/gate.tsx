@@ -84,7 +84,12 @@ function Screen({
       return <Setup />;
     case 'locked':
       return (
-        <Unlock passkeys={status.passkeys} hasRecovery={status.hasRecovery} leaving={leaving} />
+        <Unlock
+          passkeys={status.passkeys}
+          hasRecovery={status.hasRecovery}
+          question={status.question}
+          leaving={leaving}
+        />
       );
     case 'unavailable':
       return (

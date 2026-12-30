@@ -29,7 +29,7 @@ import { Tag } from '@/ui/tag';
 import { useSession } from '@/vault/react';
 
 import { setUi, useUi } from '../ui-state';
-import { useSecretKeys, useVault } from '../vault-hooks';
+import { useReadOnly, useSecretKeys, useVault } from '../vault-hooks';
 import { formatBytes, formatDate, formatDateTime } from './format';
 
 /** How many versions can be compared at once: side by side. */
@@ -56,6 +56,7 @@ export function HistorySheet() {
 // @action history.list
 function HistoryBody({ id, open }: { id: string; open: boolean }) {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const { session } = useSession();
   const [selected, setSelected] = useState<string[]>([]);
   const [restoring, setRestoring] = useState<CredentialVersion | undefined>();
@@ -160,6 +161,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
                   <Button
                     size="small"
                     variant="primary"
+                    disabled={readOnly}
                     className="self-start"
                     onClick={() => void append(contentOf(tip), 'Kept that version')}
                   >
@@ -223,6 +225,7 @@ function HistoryBody({ id, open }: { id: string; open: boolean }) {
                       <Button
                         size="small"
                         variant="ghost"
+                        disabled={readOnly}
                         className="-ml-(--size-button-small-padding-x) self-start"
                         onClick={() => setRestoring(v)}
                       >

@@ -14,6 +14,11 @@ export function useVault(): VaultDoc {
   return useFixture(snapshot.vault);
 }
 
+/** Whether the open vault can only be read, so everything that changes it is off. */
+export function useReadOnly(): boolean {
+  return useSession().snapshot.readOnly !== undefined;
+}
+
 function useDevFixture(real: VaultDoc): VaultDoc {
   const mode = useSyncExternalStore(subscribeFixtureMode, getFixtureMode);
   return fixtureVault(real, mode);

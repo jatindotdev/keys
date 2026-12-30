@@ -25,7 +25,7 @@ import { useSession } from '@/vault/react';
 import { Wordmark } from '../gate/wordmark';
 import { TagMark } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
-import { useAttention, useVault } from '../vault-hooks';
+import { useAttention, useReadOnly, useVault } from '../vault-hooks';
 import { SyncStatus } from './sync-status';
 
 function NavRow({
@@ -123,6 +123,7 @@ function Group({
 // @action find.deleted
 export function Sidebar() {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const { session } = useSession();
   const attentionCounts = useAttention();
   const location = useRouterState({ select: (s) => s.location });
@@ -225,6 +226,7 @@ export function Sidebar() {
             <IconButton
               icon={Add01Icon}
               label="New tag"
+              disabled={readOnly}
               onClick={() => setUi({ tagSheet: { mode: 'new' } })}
             />
           }

@@ -10,7 +10,7 @@ import { FormField, TextInput } from '@/ui/field';
 import { useSession } from '@/vault/react';
 
 import { setUi, useUi } from '../ui-state';
-import { useVault } from '../vault-hooks';
+import { useReadOnly, useVault } from '../vault-hooks';
 import { AppearancePicker } from './appearance-picker';
 
 /** "1 credential", "3 credentials". */
@@ -98,6 +98,7 @@ function TagForm({ open, onClose, tagId }: { open: boolean; onClose: () => void;
   const vault = useVault();
   const { session } = useSession();
   const formId = useId();
+  const readOnly = useReadOnly();
   const existing = tagId ? vault.tags.find((t) => t.id === tagId) : undefined;
   const [fresh] = useState(() => makeTag('', vault.tags));
   const [name, setName] = useState(existing?.name ?? '');
@@ -114,7 +115,7 @@ function TagForm({ open, onClose, tagId }: { open: boolean; onClose: () => void;
 
   async function submit() {
     setSubmitted(true);
-    if (error || saving) return;
+    if (error || saving || readOnly) return;
     setSaving(true);
     const id = existing?.id ?? fresh.id;
     try {
@@ -146,13 +147,14 @@ function TagForm({ open, onClose, tagId }: { open: boolean; onClose: () => void;
               variant="ghost"
               icon={Delete02Icon}
               className="mr-auto text-danger"
+              disabled={readOnly}
               onClick={() => setConfirmDelete(true)}
             >
               Delete
             </Button>
           )}
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form={formId} disabled={saving}>
+          <Button variant="primary" type="submit" form={formId} disabled={saving || readOnly}>
             {existing ? 'Save' : 'Create'}
           </Button>
         </>

@@ -199,7 +199,7 @@ describe('not damage', () => {
     expect(question(session)).toBeUndefined();
   });
 
-  it.each([
+  it.each<[string, () => Error]>([
     ['no network', () => new OfflineError()],
     ['a refused sign-in', () => new ApiRequestError(401, 'unauthorized')],
     ['a server error', () => new ApiRequestError(500, undefined)],

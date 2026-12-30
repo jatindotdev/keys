@@ -34,7 +34,13 @@ export type OpenQuestion =
 /** Why the open vault can't be changed. `shown` is the copy on screen. */
 export type ReadOnly =
   | { reason: 'damaged'; damaged: CopyInfo; shown: CopyInfo }
-  | { reason: 'went-back'; server: CopyInfo; shown: CopyInfo };
+  | {
+      reason: 'went-back';
+      change: WentBack;
+      seen: number;
+      server: CopyInfo;
+      shown: CopyInfo;
+    };
 
 export type SessionStatus =
   /** Reading what's stored on the server. */

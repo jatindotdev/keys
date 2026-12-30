@@ -4,6 +4,7 @@ import {
   FileTextIcon,
   FolderOpenIcon,
   Upload01Icon,
+  Alert02Icon,
 } from '@hugeicons/core-free-icons';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -40,12 +41,13 @@ import {
 import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { Checkbox } from '@/ui/checkbox';
+import { EmptyState } from '@/ui/empty-state';
 import { TextArea } from '@/ui/field';
 import { Icon } from '@/ui/icon';
 import { useSession } from '@/vault/react';
 
 import { TagPicker } from '../tags/tag-picker';
-import { useVault } from '../vault-hooks';
+import { useReadOnly, useVault } from '../vault-hooks';
 import {
   hasFiles,
   listDrop,
@@ -87,6 +89,7 @@ function willImport(item: ReviewItem, clash: boolean): boolean {
  */
 export function ImportPage() {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const { session } = useSession();
   const navigate = useNavigate();
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
@@ -139,7 +142,7 @@ export function ImportPage() {
     };
   }, []);
 
-  const accepting = stage.kind === 'pick' || stage.kind === 'review';
+  const accepting = !readOnly && (stage.kind === 'pick' || stage.kind === 'review');
 
   function add(candidates: Candidate[], newSkips: Skipped[]) {
     setItems((current) => [
@@ -204,7 +207,7 @@ export function ImportPage() {
   // @action import.files
   async function runImport() {
     const picked = chosen;
-    if (picked.length === 0) return;
+    if (picked.length === 0 || readOnly) return;
     const pickedChoices = picked.map(choiceOf);
     const toCreate = tagsToCreate(newTags, pickedChoices);
     setStage({ kind: 'importing', done: 0, total: picked.length });
@@ -291,7 +294,13 @@ export function ImportPage() {
           </p>
         </header>
 
-        {stage.kind === 'pick' && (
+        {stage.kind === 'pick' && readOnly && (
+          <EmptyState icon={Alert02Icon} title="Import is off">
+            Keys is read only right now, so nothing new can be saved.
+          </EmptyState>
+        )}
+
+        {stage.kind === 'pick' && !readOnly && (
           <PickStep
             dragging={dragging}
             onListing={(listing) => void read(listing)}
@@ -606,6 +615,7 @@ function ReviewStep({
   onReset: () => void;
 }) {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const moreInput = useRef<HTMLInputElement>(null);
   const allId = useId();
   const [showSkipped, setShowSkipped] = useState(false);
@@ -805,7 +815,7 @@ function ReviewStep({
         <Button variant="ghost" onClick={onReset}>
           Start over
         </Button>
-        <Button variant="primary" disabled={chosenCount === 0} onClick={onImport}>
+        <Button variant="primary" disabled={chosenCount === 0 || readOnly} onClick={onImport}>
           {chosenCount === 0 ? 'Import' : `Import ${chosenCount}`}
         </Button>
       </footer>

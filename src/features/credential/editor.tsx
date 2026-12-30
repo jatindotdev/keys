@@ -59,6 +59,7 @@ import { Switch } from '@/ui/switch';
 import { useSession } from '@/vault/react';
 
 import { CredentialGlyph, KindGlyph } from '../kind-glyph';
+import { MakeNewest } from '../shell/read-only-banner';
 import { TagPicker } from '../tags/tag-picker';
 import { setUi, useUi, type UiState } from '../ui-state';
 import { useVault } from '../vault-hooks';
@@ -273,7 +274,8 @@ export function CredentialEditor() {
 
 function EditorSheet({ request, open }: { request: EditorRequest; open: boolean }) {
   const vault = useVault();
-  const { session } = useSession();
+  const { session, snapshot } = useSession();
+  const { readOnly } = snapshot;
   const navigate = useNavigate();
   const formId = useId();
   const custom = vault.customKinds;
@@ -357,7 +359,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
   });
   async function save() {
     setSubmitted(true);
-    if (!draft || hasErrors || saving || uploading > 0) return;
+    if (!draft || hasErrors || saving || uploading > 0 || readOnly) return;
     if (request.mode === 'edit' && !dirty) {
       closeEditor();
       return;
@@ -411,7 +413,20 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
       footer={
         draft ? (
           <>
-            {saveError && (
+            {readOnly && (
+              <div
+                role="alert"
+                className="flex items-center gap-3 text-callout text-warning-text md:mr-auto"
+              >
+                <p className="min-w-0 flex-1 text-pretty">
+                  {readOnly.reason === 'damaged'
+                    ? `Keys turned read only. What you typed stays here. Make copy ${readOnly.shown.version} the newest to save it.`
+                    : 'Keys turned read only. Copy what you typed before you close this.'}
+                </p>
+                {readOnly.reason === 'damaged' && <MakeNewest why={readOnly} />}
+              </div>
+            )}
+            {saveError && !readOnly && (
               <p role="alert" className="text-callout text-danger md:mr-auto md:self-center">
                 {saveError}
               </p>
@@ -421,7 +436,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
               variant="primary"
               type="submit"
               form={formId}
-              disabled={saving || uploading > 0}
+              disabled={saving || uploading > 0 || readOnly !== undefined}
             >
               {saving ? 'Saving…' : 'Save'}
               <Kbd tone="onAction" className="max-md:hidden">{`${MOD_KEY}↵`}</Kbd>

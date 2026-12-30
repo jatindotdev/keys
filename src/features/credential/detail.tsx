@@ -38,7 +38,7 @@ import { CredentialGlyph } from '../kind-glyph';
 import { ExpiryTag } from '../list/expiry-tag';
 import { TagChip } from '../tags/tag-visuals';
 import { setUi } from '../ui-state';
-import { useSecretKeys, useVault } from '../vault-hooks';
+import { useReadOnly, useSecretKeys, useVault } from '../vault-hooks';
 import { everyDays, formatBytes, formatDate, relativeDays } from './format';
 import { TotpCode } from './totp-code';
 
@@ -93,6 +93,7 @@ function Row({
 // @action credential.copy-name
 export function CredentialDetail({ id }: { id: string }) {
   const vault = useVault();
+  const readOnly = useReadOnly();
   const { session } = useSession();
   const navigate = useNavigate();
   const secretKeys = useSecretKeys(vault);
@@ -139,11 +140,16 @@ export function CredentialDetail({ id }: { id: string }) {
   // @action credential.delete
   // @action credential.restore
   async function remove(deleted: boolean) {
-    await session.save((draft) => {
-      const target = draft.credentials[id];
-      if (!target) return;
-      appendVersion(target, { ...currentVersion(target), deleted });
-    });
+    try {
+      await session.save((draft) => {
+        const target = draft.credentials[id];
+        if (!target) return;
+        appendVersion(target, { ...currentVersion(target), deleted });
+      });
+    } catch {
+      toast.error(`Couldn’t ${deleted ? 'delete' : 'restore'} ${v.name}. Try again.`);
+      return;
+    }
     toast.success(deleted ? `${v.name} deleted` : `${v.name} restored`, {
       action: deleted ? { label: 'Undo', onClick: () => void remove(false) } : undefined,
     });
@@ -188,11 +194,15 @@ export function CredentialDetail({ id }: { id: string }) {
         <span className="max-md:hidden" />
         <div className="flex items-center gap-1">
           {v.deleted ? (
-            <Button icon={RefreshIcon} onClick={() => void remove(false)}>
+            <Button icon={RefreshIcon} disabled={readOnly} onClick={() => void remove(false)}>
               Restore
             </Button>
           ) : (
-            <Button icon={PencilEdit01Icon} onClick={() => setUi({ editor: { mode: 'edit', id } })}>
+            <Button
+              icon={PencilEdit01Icon}
+              disabled={readOnly}
+              onClick={() => setUi({ editor: { mode: 'edit', id } })}
+            >
               Edit
             </Button>
           )}
@@ -213,9 +223,15 @@ export function CredentialDetail({ id }: { id: string }) {
                 : null,
               null,
               v.deleted
-                ? { label: 'Restore', icon: RefreshIcon, onSelect: () => void remove(false) }
+                ? {
+                    label: 'Restore',
+                    icon: RefreshIcon,
+                    disabled: readOnly,
+                    onSelect: () => void remove(false),
+                  }
                 : {
                     label: 'Delete',
+                    disabled: readOnly,
                     icon: Delete02Icon,
                     danger: true,
                     onSelect: () => setConfirmDelete(true),
@@ -447,7 +463,7 @@ export function CredentialDetail({ id }: { id: string }) {
             : `${credential.versions.length} versions`}
         </button>
         {v.importedFrom && <span>Imported from {v.importedFrom}</span>}
-        {!v.deleted && (
+        {!v.deleted && !readOnly && (
           <span className="ml-auto hidden items-center gap-1 md:flex">
             <Kbd>E</Kbd> edit
           </span>
@@ -466,7 +482,7 @@ export function CredentialDetail({ id }: { id: string }) {
           void navigate({ to: '/', search: (prev) => prev });
         }}
       />
-      <EditShortcut id={id} enabled={!v.deleted} />
+      <EditShortcut id={id} enabled={!v.deleted && !readOnly} />
     </article>
   );
 }

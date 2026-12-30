@@ -260,6 +260,19 @@ export const ACTIONS: readonly Action[] = [
     oneSided:
       'Web only: the CLI unlocks with its own Secure Enclave slot (Touch ID, no command); typing a recovery key into an agent’s shell is what Keys avoids.',
   },
+  {
+    id: 'copy.open-older',
+    label: 'Open an older copy, read only, when the newest is damaged',
+    web: 'unlock screen',
+    oneSided:
+      'Web only: the CLI never opens an older copy, so a script can’t work from old values.',
+  },
+  {
+    id: 'copy.make-newest',
+    label: 'Make the older copy the newest',
+    web: 'read-only banner',
+    oneSided: 'Web only: it goes with opening an older copy, and asks what may be lost first.',
+  },
   { id: 'lock', label: 'Lock', web: 'Lock, auto-lock', cli: ['lock'] },
   {
     id: 'lock.status',
