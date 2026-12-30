@@ -17,7 +17,10 @@ async function failure(data: Uint8Array): Promise<unknown> {
   );
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('decrypt', () => {
   it('opens a whole file', async () => {
@@ -49,6 +52,19 @@ describe('decrypt', () => {
       // oxlint-disable-next-line no-await-in-loop
       expect(await failure(data)).toBeInstanceOf(DamagedFileError);
     }
+  });
+
+  it('keeps the reason in a browser, where Response hides a stream’s error', async () => {
+    vi.stubGlobal(
+      'Response',
+      class {
+        arrayBuffer() {
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+      },
+    );
+    expect(await ageOps.decrypt(identity, file)).toEqual(plain);
+    expect(await failure(file.slice(0, -1))).toBeInstanceOf(DamagedFileError);
   });
 
   it('calls a file for another key damaged', async () => {

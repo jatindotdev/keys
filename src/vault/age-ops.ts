@@ -97,6 +97,40 @@ async function hasRefusedShare(stanzas: Stanza[]): Promise<boolean> {
   return false;
 }
 
+/** The bytes as a stream. */
+function toStream(data: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(data);
+      controller.close();
+    },
+  });
+}
+
+/**
+ * Collects a stream. typage does it with `new Response(stream).arrayBuffer()`, and there
+ * browsers replace the stream's own error with "Failed to fetch".
+ */
+async function readAll(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.length;
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.length;
+  }
+  return all;
+}
+
 export const ageOps = {
   /** A fresh vault key: an ordinary age X25519 identity and its recipient. */
   async generateIdentity(): Promise<{ identity: string; recipient: string }> {
@@ -126,7 +160,7 @@ export const ageOps = {
     });
     d.addIdentity(identity);
     try {
-      return await d.decrypt(data);
+      return await readAll(await d.decrypt(toStream(data)));
     } catch (cause) {
       const isBad =
         saysBadFile(cause) || (isOperationError(cause) && (await hasRefusedShare(stanzas)));
