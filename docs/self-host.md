@@ -173,6 +173,8 @@ git push
 
 ## When something's wrong
 
+- **"Your newest copy is damaged":** open the older copy it offers, check it, then **Make it the newest**. What happens and why: [A damaged newest copy](security-model.md#a-damaged-newest-copy).
+- **"Your vault went back" or "Your newest copy changed":** expected after you restore a backup into the bucket. If you didn't, someone else can write to it: check who has your Cloudflare account and R2 credentials before you go on. The CLI's answer is `keys accept`.
 - **`{"error":"unauthorized"}` after signing in:** `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is missing or wrong. Check both in the Worker's **Variables and Secrets**, with no `https://` in the team domain.
 - **No Cloudflare sign-in page:** the Access application doesn't cover the hostname. Check its public hostname, with the path empty.
 - **The passkey isn't offered or fails:** the browser lacks PRF support, or the passkey was made on another hostname.

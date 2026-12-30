@@ -140,7 +140,7 @@ What it does:
 - **Files:** `attach` (adds or replaces), `detach`, `file-rename`.
 - **Delete:** `delete` moves to Recently deleted, `restore` brings it back.
 - **Tags:** `tag-new`, `tag-edit` (icon, colour), `tag-rename`, `tag-delete`.
-- **Other:** `gen` (every web generator option), `slots`, `backup` (the encrypted backup), `lock`, `status`, `config`, `login`, `logout`, `update`.
+- **Other:** `gen` (every web generator option), `slots`, `backup` (the encrypted backup), `accept` (go on after you restored an older copy), `lock`, `status`, `config`, `login`, `logout`, `update`.
 
 Secrets come only from stdin or files, never from arguments.
 
@@ -165,6 +165,10 @@ The vault is encrypted either way, but Access keeps everyone else from even load
 Encrypted files in R2, their sizes and when they change, and the requests your Worker serves. Also the website hosts Keys fetches icons for: when a credential has a website and no bundled logo, your Worker asks that site for its icon. Never a credential's name, a value or a file's contents. Access logs your email and IP when you sign in. R2's file names show how many unlock slots, files and vault versions exist.
 
 You trust the code your Worker serves. Anyone who can change your Worker, your GitHub repo or your Cloudflare account could read your vault the next time you unlock.
+
+### What if the newest copy of my vault is damaged?
+
+Every save keeps the ones before it. Keys says the newest can't be opened and offers the newest one that does, read only, until you make it the newest. [How it works](docs/security-model.md#a-damaged-newest-copy).
 
 ### What if I lose my passkey?
 

@@ -35,7 +35,7 @@ Your browser (or the Mac CLI) encrypts everything with [age](https://age-encrypt
 
 - The unlocked identity and the decrypted vault live in the page's memory (`Session` in `src/vault/session.ts`). The crypto worker gets the identity with each call and keeps nothing (`src/vault/crypto.ts`).
 - No copy of the vault is kept on the device, encrypted or not. Loading and unlocking need the server, and vault files are sent with `no-store`.
-- The browser's IndexedDB keeps only passkey hints (credential ids, no secrets; `PasskeyHints` in `src/vault/storage.ts`).
+- The browser's IndexedDB keeps only two things, neither secret (`src/vault/storage.ts`): passkey hints (credential ids), and the newest vault copy this browser has seen (its number and the SHA-256 of its encrypted bytes).
 - The web app locks after 15 minutes without input by default (`autoLockMinutes`, `src/core/model.ts`).
 
 ## Who can see what
@@ -66,7 +66,7 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 - Access logs each sign-in: your email, IP address and the time.
 - A service token (the CLI's) can read and create objects, as you can. It can't delete any.
 - Access is a gate, not encryption. Someone who gets past it sees only ciphertext, but can:
-  - add a junk next vault version, which breaks loading on devices without a newer copy and stops saving until it's removed in R2 by hand (they can no longer jump to the last version number, so it's one version at a time);
+  - add a junk next vault version. Keys then says the newest copy can't be opened and offers an older one, read only, until you make that one the newest (see [A damaged newest copy](#a-damaged-newest-copy)). Meanwhile nothing saves, and the CLI stops. They can't jump to the last version number, so it's one version at a time, but they can repeat it until you remove their access. After more than 20 in a row, Keys finds no older copy to offer until you remove some in R2 by hand;
   - delete unlock slots, if they signed in as a person, which locks those devices out (the recovery key still works). A service token can't;
   - upload files until storage costs money (no quota).
 
@@ -90,7 +90,9 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
   - reach your Worker with its Access service token until you revoke the token in Cloudflare Access.
 - **Removed passkeys.** Removing a passkey doesn't revoke it. It still opens any copy of its slot file, such as one in a downloaded backup.
 - **A leaked recovery key.** It can't be changed. Whoever has it and a copy of the files can open the vault for good.
-- **Rollback and fork by whoever controls storage.** Cloudflare or anyone with your R2 credentials can serve an old version under a new number, hide newer versions, or show two devices different histories. The vault doesn't carry its own version or the previous version's hash yet, so Keys can't tell. The same goes for swapping one attached file for another.
+- **Rollback and fork by whoever controls storage.** Cloudflare or anyone with your R2 credentials can serve an old version under a new number, hide newer versions, or show two devices different histories. The vault doesn't carry its own version or the previous version's hash yet, so Keys catches only part of this. The same goes for swapping one attached file for another.
+  - **What it catches:** each device remembers the newest copy it has seen. When the server offers a lower number, or other bytes under the same number, Keys says so and asks before it opens (`src/vault/seen.ts`). A backup you restored yourself looks the same, so you can go on.
+  - **What it doesn't:** an old copy under a new, higher number. A device's first visit, cleared browser data, or `keys login` after `keys logout`, since nothing is remembered then. A vault that's gone altogether, which looks like a first setup.
 - **Files you save in plain text.** An attached file downloaded from the web app, and the recovery key `.txt` from setup, land in your Downloads folder unencrypted. Move or delete them.
 
 ## Recovery
@@ -98,15 +100,31 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
 - **Lost a device:** unlock on another one, then remove its passkey or CLI slot in **Settings**.
 - **Lost every passkey:** unlock with the recovery key, then add a new passkey in **Settings**.
 - **Lost every passkey and the recovery key:** the vault can't be opened. Nobody can reset it, Cloudflare and the author included.
-- **Backups:** **Settings** › download an encrypted backup. It's a tar of the bucket's age files (`exportBackup` in `src/vault/session.ts`), so it opens with the recovery key and the `age` tool.
-- **Without Keys,** in a terminal:
+
+### A damaged newest copy
+
+Every save is a new copy of the vault, and older ones are kept. When the newest doesn't decrypt or doesn't hold a vault:
+
+- **Unlocking says so,** with its number and date, and offers the newest older copy that opens. Keys tries up to 20 copies below it (`MAX_LOOK_BACK` in `src/vault/session.ts`). It never opens one without asking.
+- **The older copy is read only.** You can read, copy and export. Nothing can be changed.
+- **Make it the newest** saves it as a new copy on top, after asking. Changes saved after it are lost. The damaged copy stays stored.
+- **While Keys is open,** what's on screen stays and turns read only. What you typed in an open editor stays too, and can be saved after **Make it the newest**.
+- **The CLI never opens an older copy.** It stops with exit code 4 and points to the web app.
+- No connection, a refused sign-in, a wrong recovery key, or a vault saved by a newer version of Keys isn't damage. Those keep their own messages.
+
+### Backups
+
+- **Settings** › **Export** downloads an encrypted backup, and so does `keys backup`. It's a tar of the bucket's age files (`exportBackup` in `src/vault/session.ts`), so it opens with the recovery key and the `age` tool.
+- **Without Keys,** in a terminal, after unpacking the tar:
 
   ```sh
   age -d -o id.txt keys/recovery.age     # asks for the recovery key, exactly as printed: capitals with dashes
-  age -d -i id.txt vault/<n>.age         # the highest n is the current vault
+  age -d -i id.txt vault/<n>.age         # the highest n is the current vault; try a lower one if it's damaged
   ```
 
   `id.txt` opens everything, so delete it when you're done.
+
+- **After you restore a backup into the bucket,** each device says the server went back to an older copy. Go on in the web app, and run `keys accept` on each Mac.
 
 ## The CLI
 
@@ -125,7 +143,9 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
   - `access.json` holds the Access service token in plain text. Anyone who can read it, including from a backup, can reach your Worker. They see only ciphertext, but can add junk versions and fill storage. Removing the Mac's slot doesn't revoke the token; revoke it in Cloudflare Access.
     - The CLI marks the file so Time Machine, and backup tools that honour the same attribute, skip it (`cli/backup-exclusion.ts`). Other tools may still copy it, and backups made before the mark keep their copy.
   - `enclave.key` is the Secure Enclave key's handle, useless on any other Mac.
+  - `seen.json` holds the server's address, the newest vault copy this Mac has seen and the SHA-256 of its encrypted bytes. No secrets (`cli/seen.ts`).
   - No copy of the vault is kept here. The CLI reads it from the server every time.
+- **When the server went back** to an older copy, or changed one, every command that reads the vault stops with exit code 4. `keys accept` takes what the server has now, after a yes in a terminal. It has no flag to skip the question, and agents are refused (`cli/accept.ts`).
 - **Values:** `show`, `ls`, `search` and `tags` never print a value or notes. Only `get` with an explicit field, `env` and `run` do (`cli/vault-ops.ts`).
 - **`env` and `run` skip risky names:** variables that change how programs load or run, such as `PATH`, `NODE_OPTIONS`, `DYLD_*`, `LD_*`, `BASH_ENV` and `GIT_SSH_COMMAND` (the whole list: `src/core/risky-env.ts`).
   - Each one skipped is a warning on stderr with the variable and the credential, never the value. `--allow-env NAME` includes one; repeat it for more.
@@ -142,7 +162,8 @@ Apart from those website hosts, it never sees a credential's name, value, notes 
   - unset those variables;
   - read a file it wrote with `--out`, or the clipboard after `--copy`;
   - run `keys run -- <command>` with a command that prints its environment;
-  - talk to the agent's socket directly.
+  - talk to the agent's socket directly;
+  - change or delete `seen.json`, so `keys` no longer notices that the server went back.
 - Keep agents away from a vault they shouldn't fully read.
 
 ## Safeguards
