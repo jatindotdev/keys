@@ -1,6 +1,11 @@
 import { createStore, delMany, get, set, update, type UseStore } from 'idb-keyval';
 
-import type { ApiError, ObjectInfo } from '../../shared/objects';
+import {
+  type ApiError,
+  type ObjectInfo,
+  RECOVERY_PATH,
+  type RecoverySwap,
+} from '../../shared/objects';
 
 /**
  * Talking to the Worker's object API (`worker/app.ts`), and the passkey hints a
@@ -43,8 +48,13 @@ export interface ObjectStorage {
    * new object, as the listing gives it, when the server says it.
    */
   put(key: string, bytes: Uint8Array): Promise<string | undefined>;
-  /** Deletes a passkey slot (the only deletable kind of object). */
+  /** Deletes an unlock slot or a waiting recovery wrap (the only deletable objects). */
   delete(key: string): Promise<void>;
+  /**
+   * Puts a waiting recovery wrap in place of `keys/recovery.age` and removes the waiting
+   * one. Throws `ApiRequestError` with `changed` or `not-found` when either isn't the one named.
+   */
+  replaceRecovery(swap: RecoverySwap): Promise<void>;
 }
 
 const API_BASE = '/api/objects';
@@ -59,6 +69,10 @@ const API_ERRORS: readonly ApiError[] = [
   'not-found',
   'bad-key',
   'no-previous',
+  'changed',
+  'bad-wrap',
+  'last-recovery',
+  'person-only',
   'too-large',
   'unauthorized',
 ];
@@ -147,6 +161,15 @@ export class ApiStorage implements ObjectStorage {
 
   async delete(key: string): Promise<void> {
     const response = await this.request(objectUrl(key), { method: 'DELETE' });
+    if (!response.ok) await this.fail(response);
+  }
+
+  async replaceRecovery(swap: RecoverySwap): Promise<void> {
+    const response = await this.request(RECOVERY_PATH, {
+      method: 'PUT',
+      body: JSON.stringify(swap),
+      headers: { 'content-type': 'application/json' },
+    });
     if (!response.ok) await this.fail(response);
   }
 }

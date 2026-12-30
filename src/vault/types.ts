@@ -58,6 +58,17 @@ export interface UnknownSlot {
   uploaded: string;
 }
 
+/** The recovery key as Settings shows it. */
+export interface RecoveryInfo {
+  /** When the recovery key in place was made. */
+  madeAt: string;
+  /**
+   * Set when a new recovery key was stored but never took the old one's place: when that
+   * was. Both keys open the vault until it's finished or undone.
+   */
+  unfinishedSince?: string;
+}
+
 export type SessionStatus =
   /** Reading what's stored on the server. */
   | { kind: 'loading' }
@@ -84,10 +95,12 @@ export interface SessionSnapshot {
   readOnly?: ReadOnly;
   /** Slot files with no record in the open vault, oldest first. Present only while unlocked. */
   unknownSlots?: UnknownSlot[];
+  /** Present only while unlocked, and when the server has a recovery wrap. */
+  recovery?: RecoveryInfo;
   sync: SyncState;
 }
 
-/** Setup's result: the recovery key, shown once, to print and type back. */
+/** A new recovery key, shown once, to print and type back. */
 export interface SetupResult {
   recoveryKey: string;
 }
@@ -162,6 +175,24 @@ export interface VaultSession {
   ): Promise<void>;
   /** Deletes a passkey or CLI slot, an unknown one too. Refuses to remove the last passkey. */
   removeSlot(slotId: string): Promise<void>;
+
+  /**
+   * Starts replacing the recovery key: asks for a passkey again, then makes a new key.
+   * Nothing is stored yet, so the old key goes on working and leaving changes nothing.
+   */
+  startRecoveryReplacement(): Promise<SetupResult>;
+  /** Goes on with an unfinished replacement (`RecoveryInfo.unfinishedSince`), after a passkey. */
+  resumeRecoveryReplacement(): Promise<void>;
+  /**
+   * Finishes with the new key as the person typed it: stores its wrap beside the old one,
+   * fetches it back and opens it, and only then puts it in the old one's place. May be called
+   * again after any error, with the same key.
+   */
+  finishRecoveryReplacement(typed: string): Promise<void>;
+  /** Forgets the new key of a started replacement. What's stored stays. */
+  cancelRecoveryReplacement(): void;
+  /** Removes an unfinished new recovery key, after a passkey. The old one goes on working. */
+  undoRecoveryReplacement(): Promise<void>;
 
   /** The whole bucket as one download: every object, still encrypted. */
   exportBackup(): Promise<Blob>;

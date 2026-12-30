@@ -1,4 +1,11 @@
-import { type ObjectInfo, vaultKey, vaultVersion } from '../../../shared/objects';
+import {
+  type ObjectInfo,
+  RECOVERY_KEY,
+  type RecoverySwap,
+  vaultKey,
+  vaultVersion,
+} from '../../../shared/objects';
+import { sha256Hex } from '../../../shared/sha256';
 import { ageOps } from '../age-ops';
 import { toBase64Url } from '../encoding';
 import {
@@ -20,6 +27,9 @@ export class MemoryStorage implements ObjectStorage {
   offline = false;
   /** Runs before a put lands, to let a test slip in another device's write. */
   beforePut: ((key: string) => Promise<void>) | undefined;
+  /** Runs before a recovery swap lands, or after it with its answer still on the way. */
+  beforeSwap: (() => Promise<void>) | undefined;
+  afterSwap: (() => void) | undefined;
   puts: string[] = [];
   gets: string[] = [];
   lists: string[] = [];
@@ -77,6 +87,25 @@ export class MemoryStorage implements ObjectStorage {
     this.check();
     this.objects.delete(key);
     return Promise.resolve();
+  }
+
+  async replaceRecovery({ from, sha256, replaces }: RecoverySwap): Promise<void> {
+    this.check();
+    await this.beforeSwap?.();
+    this.check();
+    const hash = async (key: string) => {
+      const object = this.objects.get(key);
+      return object && sha256Hex(object.bytes);
+    };
+    if ((await hash(RECOVERY_KEY)) !== sha256) {
+      const waiting = this.objects.get(from);
+      if ((await hash(RECOVERY_KEY)) !== replaces) throw new ApiRequestError(409, 'changed');
+      if (!waiting) throw new ApiRequestError(404, 'not-found');
+      if ((await hash(from)) !== sha256) throw new ApiRequestError(409, 'changed');
+      this.tamper(RECOVERY_KEY, waiting.bytes);
+    }
+    this.objects.delete(from);
+    this.afterSwap?.();
   }
 }
 

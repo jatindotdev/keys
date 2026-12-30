@@ -11,7 +11,7 @@ import { newId } from '@/core/model';
 import { LastPasskeyError } from '@/vault/session';
 import { isCliSlotFile } from '@/vault/slots';
 
-import { slotKey } from '../shared/objects';
+import { RECOVERY_KEY, slotKey, WAITING_RECOVERY_PREFIX } from '../shared/objects';
 import { type AppVersion, FORMAT_BEFORE_VERSION_ENDPOINT, VAULT_FORMAT } from '../shared/version';
 import { SLOT_CHECK_MS, SLOT_RETRY_MS } from './agent';
 import { APP_TOO_OLD } from './app-version';
@@ -1352,6 +1352,49 @@ describe('removing the CLI', () => {
     w.web.lock();
     const status = w.web.getSnapshot().status;
     expect(status).toEqual({ kind: 'locked', passkeys: 1, hasRecovery: true });
+  });
+});
+
+/** A web device with a vault, half way through replacing its recovery key. */
+async function halfDone() {
+  const w = await world();
+  current = w;
+  await w.web.start();
+  const { recoveryKey: oldKey } = await w.web.setup('MacBook');
+  const { recoveryKey: newKey } = await w.web.startRecoveryReplacement();
+  const login = (key: string) => {
+    w.pipe(TOKEN);
+    w.answer(key);
+    return run(w, 'login', '--url', URL_BASE, '--label', 'CLI on test');
+  };
+  return { w, oldKey, newKey, login };
+}
+
+describe('a replaced recovery key', () => {
+  it('logs in with the new key only, and the old one is refused', async () => {
+    const { w, oldKey, newKey, login } = await halfDone();
+    await w.web.finishRecoveryReplacement(newKey);
+    expect((await login(oldKey)).code).toBe(EXIT.locked);
+    const { code, err } = await login(newKey);
+    expect(code, err).toBe(EXIT.ok);
+    const slots = await run(w, 'slots');
+    expect(slots.out).toContain('recovery key');
+    expect(slots.out).not.toMatch(/unknown/i);
+  });
+
+  it('logs in with either key while the replacement is unfinished', async () => {
+    const { w, oldKey, newKey, login } = await halfDone();
+    const old = w.store.get(RECOVERY_KEY)!;
+    await w.web.finishRecoveryReplacement(newKey);
+    w.store.set(`${WAITING_RECOVERY_PREFIX}${newId()}.age`, w.store.get(RECOVERY_KEY)!);
+    w.store.set(RECOVERY_KEY, old);
+    for (const key of [oldKey, newKey]) {
+      const { code, err } = await login(key);
+      expect(code, err).toBe(EXIT.ok);
+      w.interactiveTerminal(true);
+      w.answer('yes');
+      expect((await run(w, 'logout')).code).toBe(EXIT.ok);
+    }
   });
 });
 
