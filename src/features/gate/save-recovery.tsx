@@ -35,12 +35,15 @@ export function SaveRecovery({
   recoveryKey,
   onNext,
   onCancel,
+  steady,
 }: {
   title: string;
   lead: string;
   recoveryKey: string;
   onNext: () => void;
   onCancel?: () => void;
+  /** See `GateLayout`. */
+  steady?: boolean;
 }) {
   const [saved, setSaved] = useState(false);
   const checkboxId = useId();
@@ -56,7 +59,7 @@ export function SaveRecovery({
   }
 
   return (
-    <GateLayout>
+    <GateLayout steady={steady}>
       <div className="flex flex-col gap-2">
         <StepTitle>{title}</StepTitle>
         <p className="leading-reading text-secondary">{lead}</p>

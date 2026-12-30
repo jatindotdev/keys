@@ -1,6 +1,7 @@
 import { FingerPrintIcon } from '@hugeicons/core-free-icons';
 import { useEffect, useRef, useState } from 'react';
 
+import { cn } from '@/lib/cn';
 import { Button } from '@/ui/button';
 import { useSession } from '@/vault/react';
 import { RecoveryChangedError } from '@/vault/session';
@@ -58,7 +59,8 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
       return (
         <SaveRecovery
           title="Save your new recovery key"
-          lead="Keys shows it only now. It doesn’t work until you type it back on the next page."
+          lead="It opens your vault if every passkey is lost. Keys shows it only now. The old key works until you type this one back."
+          steady
           recoveryKey={step.recoveryKey}
           onNext={() => setStep({ kind: 'type', recoveryKey: step.recoveryKey })}
           onCancel={close}
@@ -77,7 +79,7 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
     }
     case 'done':
       return (
-        <GateLayout>
+        <GateLayout steady>
           <div className="flex flex-col gap-2">
             <StepTitle>Your new recovery key works</StepTitle>
             <p className="leading-reading text-secondary">
@@ -103,7 +105,7 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
       );
     default:
       return (
-        <GateLayout>
+        <GateLayout steady>
           <div className="flex flex-col gap-2">
             <StepTitle>Nothing was replaced here</StepTitle>
             <p className="leading-reading text-secondary">{step.reason}</p>
@@ -149,7 +151,7 @@ function ConfirmStep({
   }
 
   return (
-    <GateLayout>
+    <GateLayout steady>
       <div className="flex flex-col gap-2">
         <StepTitle>
           {change === 'finish' ? 'Finish replacing your key' : 'Replace your recovery key'}
@@ -236,7 +238,7 @@ function TypeStep({
   else if (hint) status = hint;
 
   return (
-    <GateLayout>
+    <GateLayout steady>
       <div className="flex flex-col gap-2">
         <h1 className="text-window font-semibold leading-heading text-primary">
           Type your new recovery key
@@ -262,12 +264,15 @@ function TypeStep({
         </div>
         <p
           role="status"
-          className={`min-h-[2lh] leading-reading ${status.bad ? 'text-danger' : 'text-secondary'}`}
+          className={cn(
+            'min-h-[2lh] leading-reading',
+            status.bad ? 'text-danger' : 'text-secondary',
+          )}
         >
           {status.text}
         </p>
       </div>
-      <div className="flex items-center gap-3 max-md:flex-wrap">
+      <div className="flex flex-wrap items-center gap-3">
         <Button
           variant="primary"
           size="hero"
@@ -276,14 +281,16 @@ function TypeStep({
         >
           Replace the old key
         </Button>
-        {onBack && (
-          <Button variant="ghost" disabled={busy} onClick={onBack}>
-            Show the key again
+        <div className={cn('flex items-center gap-3', onBack && 'basis-full')}>
+          {onBack && (
+            <Button variant="ghost" disabled={busy} onClick={onBack}>
+              Show the key again
+            </Button>
+          )}
+          <Button variant="ghost" disabled={busy} onClick={onCancel}>
+            Cancel
           </Button>
-        )}
-        <Button variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
-        </Button>
+        </div>
       </div>
     </GateLayout>
   );
