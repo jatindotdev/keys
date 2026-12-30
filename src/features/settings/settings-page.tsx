@@ -23,7 +23,7 @@ import { Segmented } from '@/ui/segmented';
 import { Select } from '@/ui/select';
 import { PasskeyCancelledError } from '@/vault/passkeys';
 import { useSession } from '@/vault/react';
-import type { RecoveryInfo } from '@/vault/types';
+import type { NoRecovery, RecoveryInfo } from '@/vault/types';
 
 import { formatDate } from '../credential/format';
 import { guessDeviceName } from '../gate/device-name';
@@ -144,12 +144,15 @@ function Row({
   children,
   className,
   inline,
+  steady,
 }: {
   label: ReactNode;
   caption?: ReactNode;
   children?: ReactNode;
   className?: string;
   inline?: boolean;
+  /** For a caption that changes in place: always as tall as its longest one, so no row moves. */
+  steady?: boolean;
 }) {
   return (
     <div
@@ -161,7 +164,16 @@ function Row({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-body text-primary [overflow-wrap:anywhere]">{label}</span>
-        {caption && <span className="text-caption leading-reading text-secondary">{caption}</span>}
+        {caption && (
+          <span
+            className={cn(
+              'text-caption leading-reading text-secondary',
+              steady && 'min-h-[2lh] max-md:min-h-[3lh]',
+            )}
+          >
+            {caption}
+          </span>
+        )}
       </div>
       {children && (
         <div className="flex shrink-0 items-center gap-2 max-md:self-start">{children}</div>
@@ -345,7 +357,7 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
           Add
         </Button>
       </Row>
-      {snapshot.recovery && <RecoveryRow recovery={snapshot.recovery} />}
+      <RecoveryRow recovery={snapshot.recovery} noRecovery={snapshot.noRecovery} />
 
       <AddPasskeySheet open={adding} onOpenChange={setAdding} />
       <Confirm
@@ -361,7 +373,9 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
             ? 'It won’t unlock Keys anymore. If it’s one of yours, you can add it again.'
             : removing.subject?.cli
               ? 'The keys command on that Mac won’t unlock anymore. Run keys login there to add it back.'
-              : 'It won’t unlock Keys anymore. Your other passkeys and the recovery key still will.'
+              : snapshot.recovery
+                ? 'It won’t unlock Keys anymore. Your other passkeys and the recovery key still will.'
+                : 'It won’t unlock Keys anymore. Your other passkeys still will.'
         }
         confirmLabel="Remove"
         danger
@@ -373,12 +387,42 @@ function UnlockingGroup({ vault }: { vault: VaultDoc }) {
   );
 }
 
-/** The recovery key's date, and replacing it. Half done, it offers to finish or undo instead. */
+/** What the recovery key's row says. */
+function recoveryCaption(recovery?: RecoveryInfo, noRecovery?: NoRecovery): string {
+  if (!recovery) {
+    if (noRecovery?.kind !== 'none') {
+      return noRecovery?.isShown
+        ? 'Keys couldn’t check if your recovery key works. Keep it until Keys can.'
+        : 'Keys couldn’t check for a recovery key.';
+    }
+    return noRecovery.waitingSince
+      ? `Its file is missing. The new key from ${formatDate(noRecovery.waitingSince)} opens the vault until you create another.`
+      : 'There is none yet. If you lose every passkey, nothing else opens the vault or your backups.';
+  }
+  const { madeAt, unfinishedSince, isUnchecked, isUnrecorded } = recovery;
+  if (isUnchecked) {
+    return 'Keys couldn’t check which recovery key works. Keep both until it can.';
+  }
+  if (unfinishedSince) {
+    return `You started replacing it on ${formatDate(unfinishedSince)}. The old and the new key both open the vault until you finish.`;
+  }
+  if (isUnrecorded) {
+    return `Made on ${formatDate(madeAt)}. Keys can’t tell if it was ever shown. If you don’t have it, replace it.`;
+  }
+  return `Shown once, on ${formatDate(madeAt)}. It opens the vault and your backups if every passkey is lost. Keep it printed somewhere safe.`;
+}
+
+/**
+ * The recovery key's date, and replacing it. Half done, it offers to finish or undo instead, and
+ * with none on the server, to create one.
+ */
 // @action recovery.when
 function RecoveryRow({
-  recovery: { madeAt, unfinishedSince, isUnchecked },
+  recovery,
+  noRecovery,
 }: {
-  recovery: RecoveryInfo;
+  recovery?: RecoveryInfo;
+  noRecovery?: NoRecovery;
 }) {
   const { session } = useSession();
   const { history } = useRouter();
@@ -426,6 +470,10 @@ function RecoveryRow({
     try {
       const outcome = await session.checkRecovery();
       if (outcome) open(endingOfChecking(outcome));
+      else await session.refresh();
+      if (session.getSnapshot().noRecovery?.kind === 'unchecked' && !outcome) {
+        toast.error('Couldn’t check. Try again.');
+      }
     } catch (error) {
       toast.error(errorMessage(error, 'Couldn’t check. Try again.'));
     } finally {
@@ -433,21 +481,20 @@ function RecoveryRow({
     }
   }
 
-  let caption = `Shown once, on ${formatDate(madeAt)}. It opens the vault and your backups if every passkey is lost. Keep it printed somewhere safe.`;
-  if (isUnchecked) {
-    caption = 'Keys couldn’t check which recovery key works. Keep both until it can.';
-  } else if (unfinishedSince) {
-    caption = `You started replacing it on ${formatDate(unfinishedSince)}. The old and the new key both open the vault until you finish.`;
-  }
+  const isUnchecked = recovery ? recovery.isUnchecked : noRecovery?.kind !== 'none';
 
   return (
     <>
-      <Row label="Recovery key" caption={caption}>
+      <Row steady label="Recovery key" caption={recoveryCaption(recovery, noRecovery)}>
         {isUnchecked ? (
           <Button ref={opener} disabled={busy} onClick={() => void check()}>
             Check again
           </Button>
-        ) : unfinishedSince ? (
+        ) : !recovery ? (
+          <Button ref={opener} disabled={readOnly} onClick={() => open('create')}>
+            Create
+          </Button>
+        ) : recovery.unfinishedSince ? (
           <>
             <Button disabled={readOnly || busy} onClick={() => setUndoing(true)}>
               Undo
@@ -572,7 +619,7 @@ function today(): string {
 
 function DataGroup({ vault }: { vault: VaultDoc }) {
   const { session, snapshot } = useSession();
-  const { recovery } = snapshot;
+  const { recovery, noRecovery } = snapshot;
   const hasTwoKeys = recovery?.unfinishedSince !== undefined && !recovery.isUnchecked;
   const [exporting, setExporting] = useState(false);
   const credentials = Object.values(vault.credentials);
@@ -603,7 +650,11 @@ function DataGroup({ vault }: { vault: VaultDoc }) {
     <Group title="Data">
       <Row
         label="Export encrypted backup"
-        caption={`Every object, still encrypted. The age tool and ${hasTwoKeys ? 'either recovery key' : 'your recovery key'} open it.`}
+        caption={
+          noRecovery?.kind === 'none'
+            ? 'Every object, still encrypted. The age tool needs a recovery key to open it.'
+            : `Every object, still encrypted. The age tool and ${hasTwoKeys ? 'either recovery key' : 'your recovery key'} open it.`
+        }
       >
         <Button icon={Download01Icon} disabled={exporting} onClick={() => void exportBackup()}>
           {exporting ? 'Exporting…' : 'Export'}

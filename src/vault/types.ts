@@ -72,7 +72,19 @@ export interface RecoveryInfo {
    * the date nor `unfinishedSince` may be true. `checkRecovery` finds out.
    */
   isUnchecked?: true;
+  /** Set when the vault has no record of this key, so it may never have been shown. */
+  isUnrecorded?: true;
 }
+
+/** Why Settings has no recovery key to show. */
+export type NoRecovery =
+  /**
+   * The server listed its files and there is none. `waitingSince` is set when a new key's file
+   * is there that was to replace it: when it was stored. That key opens the vault meanwhile.
+   */
+  | { kind: 'none'; waitingSince?: string }
+  /** The server couldn't be read. `isShown` when a first key was shown, which may be in place. */
+  | { kind: 'unchecked'; isShown: boolean };
 
 /**
  * Which recovery key works, read from the server after everything else was done. What the UI
@@ -89,7 +101,15 @@ export type RecoveryOutcome =
   /** Neither. What was typed doesn't open the file in place. */
   | { works: 'another'; isNewKeyWaiting: boolean }
   /** The server couldn't be read, so either may work. */
-  | { works: 'unknown' };
+  | { works: 'unknown' }
+  | FirstRecoveryOutcome;
+
+/** The same for a first recovery key, made while there was none. */
+export interface FirstRecoveryOutcome {
+  isFirst: true;
+  /** `another`: a key made elsewhere is in place. `none`: there still is no recovery key. */
+  works: 'new' | 'none' | 'another' | 'unknown';
+}
 
 export type SessionStatus =
   /** Reading what's stored on the server. */
@@ -119,6 +139,8 @@ export interface SessionSnapshot {
   unknownSlots?: UnknownSlot[];
   /** Present only while unlocked, and when the server has a recovery wrap. */
   recovery?: RecoveryInfo;
+  /** Present only while unlocked, and when `recovery` isn't. */
+  noRecovery?: NoRecovery;
   sync: SyncState;
 }
 
@@ -134,6 +156,7 @@ export interface VaultSession {
   /**
    * Creates the vault: a vault key, a first passkey and the recovery key. Two
    * passkey prompts: create the passkey, then use it once to wrap the vault key.
+   * Throws `NoRecoveryKeyError` when the vault is made and open but its recovery key isn't.
    */
   setup(passkeyLabel: string): Promise<SetupResult>;
   /**
@@ -204,6 +227,11 @@ export interface VaultSession {
    */
   startRecoveryReplacement(): Promise<SetupResult>;
   /**
+   * Starts making a recovery key for a vault that has none (`NoRecovery`), the same way.
+   * `finishRecoveryReplacement` and `cancelRecoveryReplacement` go on with it.
+   */
+  startFirstRecovery(): Promise<SetupResult>;
+  /**
    * Goes on with an unfinished replacement (`RecoveryInfo.unfinishedSince`), after a passkey.
    * Returns how it ended when another device finished or undid it meanwhile.
    */
@@ -213,7 +241,8 @@ export interface VaultSession {
    * fetches it back and opens it, and only then puts it in the old one's place. May be called
    * again with the same key after any error, and unless it is over: the new key works, was
    * removed elsewhere, or another took its place. Throws `NotNewRecoveryKeyError` when what
-   * was typed isn't the new key.
+   * was typed isn't the new key. A first recovery key goes straight in place, only while
+   * there is none.
    */
   finishRecoveryReplacement(typed: string): Promise<RecoveryOutcome>;
   /** Forgets the new key of a started replacement. What's stored stays. */

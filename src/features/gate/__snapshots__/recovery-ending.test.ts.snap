@@ -120,5 +120,72 @@ exports[`what is said when a replacement ends > says these words 1`] = `
       "title": "Keys couldn’t check",
     },
   },
+  {
+    "checking": {
+      "text": "It’s in place, so keep it. It opens your vault if every passkey is lost.",
+      "title": "Your recovery key works",
+    },
+    "outcome": {
+      "isFirst": true,
+      "works": "new",
+    },
+    "typing": "done",
+    "undo": {
+      "text": "It’s in place, so keep it. It opens your vault if every passkey is lost.",
+      "title": "Your recovery key works",
+    },
+  },
+  {
+    "checking": {
+      "text": "The key you were shown isn’t in place. Create one in Settings.",
+      "title": "You have no recovery key yet",
+    },
+    "outcome": {
+      "isFirst": true,
+      "works": "none",
+    },
+    "typing": {
+      "line": "Your key isn’t in place yet. Keep it and try again.",
+    },
+    "undo": {
+      "text": "The key you were shown isn’t in place. Create one in Settings.",
+      "title": "You have no recovery key yet",
+    },
+  },
+  {
+    "checking": {
+      "text": "If another device showed it, use that one. If not, replace it in Settings. The one shown here doesn’t open Keys, so throw it away.",
+      "title": "Another recovery key is in place",
+    },
+    "outcome": {
+      "isFirst": true,
+      "works": "another",
+    },
+    "typing": {
+      "text": "If another device showed it, use that one. If not, replace it in Settings. The one you typed doesn’t open Keys, so throw it away.",
+      "title": "Another recovery key is in place",
+    },
+    "undo": {
+      "text": "If another device showed it, use that one. If not, replace it in Settings. The one shown here doesn’t open Keys, so throw it away.",
+      "title": "Another recovery key is in place",
+    },
+  },
+  {
+    "checking": {
+      "text": "Your recovery key may be in place or not. Keep it, then check again in Settings.",
+      "title": "Keys couldn’t check",
+    },
+    "outcome": {
+      "isFirst": true,
+      "works": "unknown",
+    },
+    "typing": {
+      "line": "Keys couldn’t check if your key works. Keep it and try again.",
+    },
+    "undo": {
+      "text": "Your recovery key may be in place or not. Keep it, then check again in Settings.",
+      "title": "Keys couldn’t check",
+    },
+  },
 ]
 `;

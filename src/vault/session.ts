@@ -38,6 +38,7 @@ import type {
   CopyInfo,
   OpenQuestion,
   ReadOnly,
+  FirstRecoveryOutcome,
   RecoveryInfo,
   RecoveryOutcome,
   SessionSnapshot,
@@ -62,8 +63,13 @@ const MS_PER_MINUTE = 60_000;
  * first and lists it a moment later, which another device can see in between.
  */
 export const UNKNOWN_SLOT_AGE_MS = 5 * MS_PER_MINUTE;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_SERVER_ERROR = 500;
 const RECOVERY_SLOT_ID = 'recovery';
 const RECOVERY_SLOT_LABEL = 'Recovery key';
+/** Tries of each write in setup, and the wait before the second one. It doubles each time. */
+const SETUP_TRIES = 4;
+export const SETUP_RETRY_MS = 500;
 const NO_RECOVERY_FILE = 'The recovery key’s file is missing on the server.';
 /**
  * How long a swap of the recovery wrap may still take once the new wrap it had found is
@@ -101,11 +107,19 @@ export class NotNewRecoveryKeyError extends Error {
   }
 }
 
-/** Replacing the recovery key asks for a passkey, and the vault has none. */
+/** Setup made the vault and opened it, but couldn't make sure of its recovery key. */
+export class NoRecoveryKeyError extends Error {
+  override name = 'NoRecoveryKeyError';
+  constructor() {
+    super('Your vault is open, but it has no recovery key you can use yet.');
+  }
+}
+
+/** Changing the recovery key asks for a passkey, and the vault has none. */
 export class NoPasskeyError extends Error {
   override name = 'NoPasskeyError';
   constructor() {
-    super('Add a passkey first, then replace the recovery key.');
+    super('Add a passkey first, then try again.');
   }
 }
 
@@ -277,6 +291,8 @@ export interface SessionOptions {
   recoveryLogN?: number;
   /** `SWAP_SETTLE_MS`. Tests lower it. */
   swapSettleMs?: number;
+  /** `SETUP_RETRY_MS`. Tests lower it. */
+  setupRetryMs?: number;
   /**
    * Whether the session locks itself after `autoLockMinutes` without input
    * (default true). The CLI agent passes false in day and manual mode, and decides itself when to lock.
@@ -407,8 +423,8 @@ interface SlotFile {
 
 /** The recovery wraps a replacement is about. No secrets, so it may outlive a lock. */
 interface RecoveryWraps {
-  /** The wrap in place when it started: only that one is replaced. */
-  old: Uint8Array;
+  /** The wrap in place when it started: only that one is replaced. Unset for a first key. */
+  old?: Uint8Array;
   /** The new wraps: one, unless several were left waiting. */
   fresh: Uint8Array[];
   /** Whether the server surely had a new one, so one that's gone was undone or put in place. */
@@ -424,6 +440,8 @@ interface RecoveryReplacement {
   wraps: RecoveryWraps;
   /** The wrap made for `newKey`. Kept so trying again uses the same one. */
   made?: RecoveryWrap;
+  /** For a first key: the wraps that were waiting then, which it makes useless. */
+  waiting?: string[];
 }
 
 interface RecoveryWrap {
@@ -484,6 +502,33 @@ function isOneOf(wraps: Uint8Array[], bytes: Uint8Array): boolean {
   return wraps.some((wrap) => isSameBytes(wrap, bytes));
 }
 
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** Whether the server answered and said no, so asking again changes nothing. */
+function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.status >= HTTP_BAD_REQUEST &&
+    error.status < HTTP_SERVER_ERROR
+  );
+}
+
+/** Whether the server answered that there is no such object. */
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.code === 'not-found';
+}
+
+/** Records the recovery key in place, whether or not the vault had a record of one. */
+function recordRecovery(vault: VaultDoc, createdAt: string) {
+  vault.slots = [
+    ...vault.slots.filter((slot) => slot.slotId !== RECOVERY_SLOT_ID),
+    { slotId: RECOVERY_SLOT_ID, type: 'recovery', label: RECOVERY_SLOT_LABEL, createdAt },
+  ];
+}
+
 function setRecoveryDate(vault: VaultDoc, createdAt: string) {
   vault.slots = vault.slots.map((slot) =>
     slot.slotId === RECOVERY_SLOT_ID ? { ...slot, createdAt } : slot,
@@ -509,6 +554,7 @@ export class Session implements VaultSession {
   private readonly listeners = new Set<() => void>();
   private readonly recoveryLogN: number;
   private readonly swapSettleMs: number;
+  private readonly setupRetryMs: number;
 
   private readonly seen: SeenMemory;
 
@@ -541,8 +587,17 @@ export class Session implements VaultSession {
   private replacement: RecoveryReplacement | undefined;
   /** A replacement that ended before anything could be said about it: `checkRecovery` does. */
   private left: RecoveryWraps | undefined;
-  /** Whether the last try to find out which recovery key works failed. */
-  private isRecoveryUnchecked = false;
+  /**
+   * Whether the last try to find out which recovery key works failed: one replacing another, or
+   * a first one.
+   */
+  private unchecked: 'replacement' | 'first' | undefined;
+  /** Whether the last look at the server found no `keys/recovery.age`. Not when it failed. */
+  private isRecoveryMissing = false;
+  /** The date of the recovery key setup recorded and couldn't make, until the record is gone. */
+  private unmadeRecovery: string | undefined;
+  /** Passkey files of setups that failed. The vault each belongs to may have been stored. */
+  private readonly strandedSlots = new Set<string>();
   /** Bumped by leaving the replacement, which may be while its passkey is being confirmed. */
   private recoveryAttempt = 0;
   /** Whether `slotFiles` was listed with the newest vault. A save reads only the vault. */
@@ -564,6 +619,7 @@ export class Session implements VaultSession {
   constructor(private readonly options: SessionOptions) {
     this.recoveryLogN = options.recoveryLogN ?? RECOVERY_SCRYPT_LOG_N;
     this.swapSettleMs = options.swapSettleMs ?? SWAP_SETTLE_MS;
+    this.setupRetryMs = options.setupRetryMs ?? SETUP_RETRY_MS;
     this.seen = new SeenMemory(options.seen);
   }
 
@@ -664,6 +720,21 @@ export class Session implements VaultSession {
       .toSorted(([, a], [, b]) => b.uploaded.localeCompare(a.uploaded));
   }
 
+  /** What Settings shows of the recovery key. */
+  private recoveryState(vault: VaultDoc): Pick<SessionSnapshot, 'recovery' | 'noRecovery'> {
+    if (this.unchecked === 'first') {
+      return { recovery: undefined, noRecovery: { kind: 'unchecked', isShown: true } };
+    }
+    const recovery = this.recoveryInfo(vault);
+    if (recovery) return { recovery, noRecovery: undefined };
+    if (!this.isRecoveryMissing) {
+      return { recovery, noRecovery: { kind: 'unchecked', isShown: false } };
+    }
+    const [waiting] = this.unfinishedRecovery();
+    const since = waiting && { waitingSince: waiting[1].uploaded };
+    return { recovery, noRecovery: { kind: 'none', ...since } };
+  }
+
   /**
    * The date is the later of the vault's record and the file's own time: an older copy made
    * the newest, or a replacement whose save failed, has the record of an earlier key.
@@ -671,19 +742,22 @@ export class Session implements VaultSession {
   private recoveryInfo(vault: VaultDoc): RecoveryInfo | undefined {
     const current = this.slotFiles[RECOVERY_KEY];
     if (!current) return undefined;
-    const record = vault.slots.find((s) => s.slotId === RECOVERY_SLOT_ID);
+    const record = vault.slots.find(
+      (s) => s.slotId === RECOVERY_SLOT_ID && s.createdAt !== this.unmadeRecovery,
+    );
     const isRecordLater = record && Date.parse(record.createdAt) >= Date.parse(current.uploaded);
     const [unfinished] = this.unfinishedRecovery();
     return {
       madeAt: isRecordLater ? record.createdAt : current.uploaded,
       ...(unfinished ? { unfinishedSince: unfinished[1].uploaded } : {}),
-      ...(this.isRecoveryUnchecked ? { isUnchecked: true } : {}),
+      ...(this.unchecked ? { isUnchecked: true } : {}),
+      ...(record ? {} : { isUnrecorded: true }),
     };
   }
 
   private updateRecovery() {
     const { vault } = this.snapshot;
-    if (vault) this.update({ recovery: this.recoveryInfo(vault) });
+    if (vault) this.update(this.recoveryState(vault));
   }
 
   private now(): string {
@@ -704,8 +778,22 @@ export class Session implements VaultSession {
       this.fetchNew(KEYS_PREFIX, this.slotFiles),
       this.fetchNew(WAITING_RECOVERY_PREFIX, this.waitingRecovery),
     ]);
-    this.slotFiles = slotFiles;
     this.waitingRecovery = waitingRecovery;
+    await this.keepSlots(slotFiles);
+  }
+
+  /**
+   * Keeps the files a listing of `keys/` gave. When the recovery key's isn't among them, it
+   * counts as missing only once the server says so when asked for that file too.
+   */
+  private async keepSlots(slotFiles: Record<string, SlotFile>): Promise<void> {
+    this.slotFiles = slotFiles;
+    this.isRecoveryMissing = false;
+    if (RECOVERY_KEY in slotFiles) return;
+    this.isRecoveryMissing = await this.options.storage.get(RECOVERY_KEY).then(
+      () => false,
+      (error: unknown) => isNotFound(error),
+    );
   }
 
   /**
@@ -715,7 +803,7 @@ export class Session implements VaultSession {
   private async pullRecovery(): Promise<void> {
     this.waitingRecovery = await this.fetchNew(WAITING_RECOVERY_PREFIX, this.waitingRecovery);
     const { [RECOVERY_KEY]: _current, ...known } = this.slotFiles;
-    this.slotFiles = await this.fetchNew(KEYS_PREFIX, known);
+    await this.keepSlots(await this.fetchNew(KEYS_PREFIX, known));
   }
 
   /**
@@ -736,8 +824,7 @@ export class Session implements VaultSession {
       try {
         return [[key, { bytes: await storage.get(key), uploaded }]];
       } catch (error) {
-        const isGone = error instanceof ApiRequestError && error.code === 'not-found';
-        if (isGone && isDeletableKey(key)) return [];
+        if (isNotFound(error) && isDeletableKey(key)) return [];
         throw error;
       }
     };
@@ -850,8 +937,7 @@ export class Session implements VaultSession {
         return { opened, tried: tried + 1, untried: untried - 1 };
       } catch (error) {
         // One deleted on the server since the listing can't be opened either.
-        const isGone = error instanceof ApiRequestError && error.code === 'not-found';
-        if (!isGone && !(error instanceof UnreadableCopyError)) throw error;
+        if (!isNotFound(error) && !(error instanceof UnreadableCopyError)) throw error;
         this.damagedCopies.add(copyId(copy));
       }
     }
@@ -943,28 +1029,97 @@ export class Session implements VaultSession {
     // Order matters: a failure part way leaves either a stray passkey slot (setup
     // can simply run again) or a vault a passkey opens. Writing the recovery slot
     // last means it's never stranded without a vault, since it can't be deleted.
-    const slotUploaded = await storage.put(slotKey(ref.slotId), wrapped);
+    const passkeySlot = slotKey(ref.slotId);
+    this.strandedSlots.add(passkeySlot);
+    const slotUploaded = await this.putInSetup(passkeySlot, wrapped);
     let uploaded: string | undefined;
     try {
-      uploaded = await storage.put(vaultKey(FIRST_VAULT_VERSION), vaultBytes);
+      uploaded = await this.putInSetup(vaultKey(FIRST_VAULT_VERSION), vaultBytes);
     } catch (error) {
-      await storage.delete(slotKey(ref.slotId)).catch(() => undefined);
-      if (error instanceof ConflictError)
-        throw new Error('A vault was just set up on another device.', { cause: error });
-      throw error;
+      // Another vault has the name, so this one can't be stored anymore. After any other failure
+      // it may be, or may still land, and then this passkey is the only way in.
+      if (!(error instanceof ConflictError)) throw error;
+      this.strandedSlots.delete(passkeySlot);
+      await storage.delete(passkeySlot).catch(() => undefined);
+      throw new Error('A vault was just set up. Reload Keys to open it.', { cause: error });
     }
-    const recoveryUploaded = await storage.put(RECOVERY_KEY, recoveryWrap);
+    this.strandedSlots.delete(passkeySlot);
+    await this.removeStrandedSlots();
 
-    this.slotFiles = {
-      [slotKey(ref.slotId)]: { bytes: wrapped, uploaded: slotUploaded ?? createdAt },
-      [RECOVERY_KEY]: { bytes: recoveryWrap, uploaded: recoveryUploaded ?? createdAt },
-    };
+    this.slotFiles = { [passkeySlot]: { bytes: wrapped, uploaded: slotUploaded ?? createdAt } };
+    // It was, when setup began. From here only a new look may say so.
+    this.isRecoveryMissing = false;
+    const isRecoveryStored = await this.putInSetup(RECOVERY_KEY, recoveryWrap).then(
+      (at) => {
+        this.slotFiles[RECOVERY_KEY] = { bytes: recoveryWrap, uploaded: at ?? createdAt };
+        return true;
+      },
+      () => false,
+    );
     const sha256 = await sha256Hex(vaultBytes);
     this.latest = { version: FIRST_VAULT_VERSION, bytes: vaultBytes, sha256, uploaded };
     await this.seen.reset(this.latest);
     await hints?.putHint({ rpId, ...ref });
+    if (!isRecoveryStored) this.unmadeRecovery = createdAt;
     this.becomeUnlocked({ identity, recipient }, { version: FIRST_VAULT_VERSION, sha256, vault });
-    return { recoveryKey };
+    if (isRecoveryStored) return { recoveryKey };
+    // Shows what the server has, and takes the record of a key nobody was shown out of the vault.
+    await this.refresh();
+    throw new NoRecoveryKeyError();
+  }
+
+  /**
+   * Creates one of setup's objects, trying a few times. An earlier try may have stored it and
+   * lost the answer, so a name that's taken is looked at: the same bytes are this one. Throws
+   * `ConflictError` when others are there. After any other error it may still be stored.
+   */
+  private async putInSetup(key: string, bytes: Uint8Array): Promise<string | undefined> {
+    const { storage } = this.options;
+    const isStored = async () => {
+      if (isSameBytes(await storage.get(key), bytes)) return true;
+      throw new ConflictError(key);
+    };
+    for (let tries = 1; ; tries++) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        return await storage.put(key, bytes);
+      } catch (error) {
+        const isLast = tries === SETUP_TRIES || isRefusal(error);
+        if (error instanceof ConflictError || isLast) {
+          // oxlint-disable-next-line no-await-in-loop
+          const found = await isStored().catch((cause: unknown) => {
+            if (cause instanceof ConflictError) throw cause;
+            return false;
+          });
+          if (found) return undefined;
+        }
+        if (isLast) throw error instanceof ConflictError ? new OfflineError() : error;
+      }
+      // oxlint-disable-next-line no-await-in-loop
+      await pause(this.setupRetryMs * 2 ** (tries - 1));
+    }
+  }
+
+  /** Once this setup's vault is stored, no earlier one can be, and its passkey opens nothing. */
+  private async removeStrandedSlots(): Promise<void> {
+    for (const key of this.strandedSlots) {
+      // oxlint-disable-next-line no-await-in-loop -- none, unless a setup failed before
+      await this.options.storage.delete(key).catch(() => undefined);
+    }
+    this.strandedSlots.clear();
+  }
+
+  /** Takes the record of the recovery key setup couldn't make out of the vault. */
+  private async dropUnmadeRecovery(): Promise<void> {
+    const { unmadeRecovery } = this;
+    if (unmadeRecovery === undefined || this.identity === undefined) return;
+    if (this.snapshot.readOnly) return;
+    const isUnmade = (s: VaultDoc['slots'][number]) =>
+      s.slotId === RECOVERY_SLOT_ID && s.createdAt === unmadeRecovery;
+    await this.saveNow((draft) => {
+      draft.slots = draft.slots.filter((slot) => !isUnmade(slot));
+    });
+    this.unmadeRecovery = undefined;
   }
 
   async unlockWithPasskey(): Promise<void> {
@@ -1191,7 +1346,7 @@ export class Session implements VaultSession {
       version,
       readOnly,
       unknownSlots: this.unknownSlots(vault),
-      recovery: this.recoveryInfo(vault),
+      ...this.recoveryState(vault),
       sync: { kind: 'idle', savedAt: vault.savedAt },
     });
   }
@@ -1252,6 +1407,7 @@ export class Session implements VaultSession {
       readOnly: undefined,
       unknownSlots: undefined,
       recovery: undefined,
+      noRecovery: undefined,
     });
   }
 
@@ -1413,6 +1569,7 @@ export class Session implements VaultSession {
       const { newest } = pulled;
       if (this.identity !== undefined && newest) {
         await this.refreshOpen(this.identity, pulled);
+        await this.dropUnmadeRecovery();
       } else if (this.snapshot.status.kind !== 'unlocked') {
         this.update({
           status: newest ? this.lockedStatus() : { kind: 'empty' },
@@ -1629,6 +1786,21 @@ export class Session implements VaultSession {
     return { recoveryKey: newKey };
   }
 
+  async startFirstRecovery(): Promise<SetupResult> {
+    await this.confirmRecoveryChange();
+    if (this.slotFiles[RECOVERY_KEY]) {
+      throw new Error('There is a recovery key now. Go back to Settings to see it.');
+    }
+    if (!this.isRecoveryMissing) throw new Error('Keys couldn’t check. Try again.');
+    const newKey = generateRecoveryKey();
+    this.replacement = {
+      newKey,
+      wraps: { fresh: [], isStored: false },
+      waiting: Object.keys(this.waitingRecovery),
+    };
+    return { recoveryKey: newKey };
+  }
+
   async resumeRecoveryReplacement(): Promise<RecoveryOutcome | undefined> {
     const shown = this.recoveryWraps();
     await this.confirmRecoveryChange();
@@ -1641,7 +1813,7 @@ export class Session implements VaultSession {
   }
 
   cancelRecoveryReplacement(): void {
-    if (this.isRecoveryUnchecked && this.replacement) this.left = this.replacement.wraps;
+    if (this.unchecked && this.replacement) this.left = this.replacement.wraps;
     this.recoveryAttempt++;
     this.replacement = undefined;
   }
@@ -1656,15 +1828,19 @@ export class Session implements VaultSession {
     }
     const { identity } = this.requireWritable();
     const outcome = await this.changeRecovery(() =>
-      this.replaceRecovery(replacement, { key, identity }),
+      replacement.wraps.old
+        ? this.replaceRecovery(replacement, { key, identity })
+        : this.createRecovery(replacement, { key, identity }),
     );
     if (outcome.works === 'new') {
       // The new key is in place whatever becomes of its date, which `recoveryInfo` makes up for.
       const madeAt = this.now();
-      await this.save((draft) => setRecoveryDate(draft, madeAt)).catch(() => undefined);
+      await this.save((draft) => recordRecovery(draft, madeAt)).catch(() => undefined);
     }
     const canTryAgain =
-      outcome.works === 'unknown' || (outcome.works === 'old' && outcome.newKey !== 'removed');
+      outcome.works === 'unknown' ||
+      outcome.works === 'none' ||
+      (outcome.works === 'old' && outcome.newKey !== 'removed');
     if (!canTryAgain && this.replacement === replacement) this.replacement = undefined;
     return outcome;
   }
@@ -1724,11 +1900,29 @@ export class Session implements VaultSession {
     wraps: RecoveryWraps,
     typed?: TypedRecoveryKey,
   ): Promise<RecoveryOutcome> {
-    const outcome = await this.readWhichWorks(wraps, typed).catch((): RecoveryOutcome => ({
+    const isFirst = wraps.old === undefined;
+    const read = isFirst ? this.readFirst(wraps, typed) : this.readWhichWorks(wraps, typed);
+    const outcome = await read.catch((): RecoveryOutcome => ({
+      ...(isFirst && { isFirst }),
       works: 'unknown',
     }));
-    this.isRecoveryUnchecked = outcome.works === 'unknown';
+    this.unchecked = outcome.works === 'unknown' ? (isFirst ? 'first' : 'replacement') : undefined;
     return outcome;
+  }
+
+  /** `readWhichWorks` for a first key. */
+  private async readFirst(
+    { fresh }: RecoveryWraps,
+    typed: TypedRecoveryKey | undefined,
+  ): Promise<FirstRecoveryOutcome> {
+    await this.pullRecovery();
+    const live = this.slotFiles[RECOVERY_KEY]?.bytes;
+    if (!live) {
+      if (!this.isRecoveryMissing) throw new Error(NO_RECOVERY_FILE);
+      return { isFirst: true, works: 'none' };
+    }
+    const isNew = typed ? await this.opens(typed, live) : isOneOf(fresh, live);
+    return { isFirst: true, works: isNew ? 'new' : 'another' };
   }
 
   private async readWhichWorks(
@@ -1739,9 +1933,7 @@ export class Session implements VaultSession {
     if (this.isFreshWaiting(wraps)) wraps.isStored = true;
     else if (wraps.isStored && isSameBytes(live, wraps.old)) {
       // Undone, unless a swap that had already found the new wrap is on its last write.
-      await new Promise((resolve) => {
-        setTimeout(resolve, this.swapSettleMs);
-      });
+      await pause(this.swapSettleMs);
       live = await this.readRecovery();
     }
     const isWaiting = this.isFreshWaiting(wraps);
@@ -1778,6 +1970,38 @@ export class Session implements VaultSession {
     return this.unfinishedRecovery().some(([, { bytes }]) => isOneOf(fresh, bytes));
   }
 
+  /**
+   * Puts a first recovery key in place, in one write the server takes only while there is none.
+   * Its wrap is opened with what was typed before it is sent, and again as the server has it.
+   */
+  private async createRecovery(
+    replacement: RecoveryReplacement,
+    typed: TypedRecoveryKey,
+  ): Promise<RecoveryOutcome> {
+    const { wraps, waiting = [] } = replacement;
+    // What a failure left is in the outcome.
+    await this.putFirst(replacement, typed).catch(() => undefined);
+    const outcome = await this.whichWorks(wraps, typed);
+    if (outcome.works === 'new') {
+      // One left over would go on opening the vault beside this one.
+      await this.removeWaiting((key) => waiting.includes(key)).catch(() => undefined);
+    }
+    return outcome;
+  }
+
+  private async putFirst(replacement: RecoveryReplacement, typed: TypedRecoveryKey) {
+    const { crypto, storage } = this.options;
+    const { wraps } = replacement;
+    if (!replacement.made) {
+      const bytes = await crypto.wrapWithPassphrase(typed.key, typed.identity, this.recoveryLogN);
+      if (!(await this.opens(typed, bytes))) throw new Error('The new wrap doesn’t open.');
+      replacement.made = { key: RECOVERY_KEY, bytes };
+      wraps.fresh.push(bytes);
+    }
+    if (this.requireWritable().identity !== typed.identity) throw new LockedError();
+    await storage.put(replacement.made.key, replacement.made.bytes);
+  }
+
   private async replaceRecovery(
     replacement: RecoveryReplacement,
     { key, identity }: TypedRecoveryKey,
@@ -1792,7 +2016,8 @@ export class Session implements VaultSession {
     await this.putInPlace(replacement, typed).catch(() => undefined);
     const outcome = await this.whichWorks(wraps, typed);
     const { made } = replacement;
-    if (outcome.works !== 'another' || !outcome.isNewKeyWaiting || !made) return outcome;
+    const isMadeWaiting = 'isNewKeyWaiting' in outcome && outcome.isNewKeyWaiting;
+    if (!isMadeWaiting || !made) return outcome;
     // Another key won, so this one mustn't stay a way in that nobody expects.
     await this.removeWaiting((name) => name === made.key).catch(() => undefined);
     return this.whichWorks(wraps, typed);
@@ -1852,7 +2077,7 @@ export class Session implements VaultSession {
     // Any other one waiting would go on opening the vault after this one is in place.
     await this.removeWaiting((key) => key !== wrap.key);
     if (this.requireWritable().identity !== typed.identity) throw new LockedError();
-    const [sha256, replaces] = await Promise.all([sha256Hex(wrap.bytes), sha256Hex(wraps.old)]);
+    const [sha256, replaces] = await Promise.all([sha256Hex(wrap.bytes), sha256Hex(live)]);
     return storage.replaceRecovery({ from: wrap.key, sha256, replaces });
   }
 

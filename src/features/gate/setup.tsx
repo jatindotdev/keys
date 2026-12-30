@@ -1,13 +1,16 @@
 import { FingerPrintIcon, Tick02Icon } from '@hugeicons/core-free-icons';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { Button } from '@/ui/button';
 import { FormField, TextInput } from '@/ui/field';
 import { useSession } from '@/vault/react';
 import { typedCharacters } from '@/vault/recovery';
+import { NoRecoveryKeyError } from '@/vault/session';
 
 import { guessDeviceName } from './device-name';
-import { GateLayout } from './gate-layout';
+import { GateLayout, StepTitle } from './gate-layout';
+import { SETUP_WITHOUT_RECOVERY } from './recovery-ending';
 import { groupsOf, SaveRecovery } from './save-recovery';
 import { holdSetup } from './setup-hold';
 
@@ -18,7 +21,9 @@ type Step =
   | { kind: 'welcome' }
   | { kind: 'working' }
   | { kind: 'save'; recoveryKey: string }
-  | { kind: 'check'; recoveryKey: string; positions: number[] };
+  | { kind: 'check'; recoveryKey: string; positions: number[] }
+  /** The vault is made and open, without a recovery key anyone was shown. */
+  | { kind: 'without-recovery' };
 
 function pickPositions(count: number): number[] {
   const picked = new Set<number>();
@@ -36,6 +41,7 @@ function pickPositions(count: number): number[] {
  */
 export function Setup() {
   const { session } = useSession();
+  const navigate = useNavigate();
   const [step, setStep] = useState<Step>({ kind: 'welcome' });
   const [deviceName, setDeviceName] = useState(guessDeviceName);
   const [error, setError] = useState<string>();
@@ -49,6 +55,10 @@ export function Setup() {
       const { recoveryKey } = await session.setup(deviceName.trim() || guessDeviceName());
       setStep({ kind: 'save', recoveryKey });
     } catch (cause) {
+      if (cause instanceof NoRecoveryKeyError) {
+        setStep({ kind: 'without-recovery' });
+        return;
+      }
       holdSetup(false);
       setStep({ kind: 'welcome' });
       setError(cause instanceof Error ? cause.message : 'The passkey didn’t work. Try again.');
@@ -108,6 +118,27 @@ export function Setup() {
             })
           }
         />
+      );
+    case 'without-recovery':
+      return (
+        <GateLayout>
+          <div className="flex flex-col gap-2">
+            <StepTitle>{SETUP_WITHOUT_RECOVERY.title}</StepTitle>
+            <p className="leading-reading text-secondary">{SETUP_WITHOUT_RECOVERY.text}</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button
+              variant="primary"
+              size="hero"
+              onClick={() => void navigate({ to: '/settings' }).then(() => holdSetup(false))}
+            >
+              Open Settings
+            </Button>
+            <Button variant="ghost" onClick={() => holdSetup(false)}>
+              Later
+            </Button>
+          </div>
+        </GateLayout>
       );
     default:
       return (

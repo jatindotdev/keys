@@ -250,6 +250,12 @@ export const ACTIONS: readonly Action[] = [
       'Web only: it asks for a passkey, and the CLI’s service token must never change a way in.',
   },
   {
+    id: 'recovery.create',
+    label: 'Recovery key: create one when there is none',
+    web: 'Settings',
+    oneSided: 'Web only: the same as replacing it.',
+  },
+  {
     id: 'recovery.undo',
     label: 'Recovery key: undo an unfinished replacement',
     web: 'Settings',

@@ -4,12 +4,14 @@ import { useSyncExternalStore } from 'react';
 import type { EndingPage } from './recovery-ending';
 
 /**
- * Whether Settings has replacing the recovery key open. It takes the whole page, like setup,
+ * Whether Settings has replacing or creating the recovery key open. It takes the whole page, like setup,
  * so printing the key prints nothing else; the gate shows it in place of the vault.
  */
 export type RecoveryChange =
   /** Make a new key. */
   | 'replace'
+  /** Make the first key, for a vault that has none. */
+  | 'create'
   /** Go on with a new key that was stored but never took the old one's place. */
   | 'finish'
   /** Say how one ended: after a lock, a check or an undo. */

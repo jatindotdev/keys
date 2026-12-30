@@ -18,6 +18,35 @@ import './lock.css';
 const OLD_KEY_FILE_URL =
   'https://github.com/jatindotdev/keys/blob/main/docs/security-model.md#the-replaced-recovery-key';
 
+/** What the steps say, by what they are for. */
+const WORDS = {
+  replace: {
+    confirm: 'Replace your recovery key',
+    confirmLead:
+      'Keys makes a new key and shows it once. The old one works until you type the new one back.',
+    save: 'Save your new recovery key',
+    saveLead:
+      'It opens your vault if every passkey is lost. Keys shows it only now. The old key works until you type this one back.',
+    type: 'Type your new recovery key',
+    typeLead: 'Type it from the copy you saved. Then the old key stops working.',
+    label: 'New recovery key',
+    finish: 'Replace the old key',
+  },
+  create: {
+    confirm: 'Create a recovery key',
+    confirmLead:
+      'It opens your vault if every passkey is lost. Keys shows it once, then you type it back.',
+    save: 'Save your recovery key',
+    saveLead:
+      'It opens your vault if every passkey is lost. Keys shows it only now. It works once you type it back.',
+    type: 'Type your recovery key',
+    typeLead: 'Type it from the copy you saved. Then it works.',
+    label: 'Recovery key',
+    finish: 'Create recovery key',
+  },
+} as const;
+type Words = (typeof WORDS)[keyof typeof WORDS];
+
 type Step =
   | { kind: 'confirm' }
   | { kind: 'save'; recoveryKey: string }
@@ -44,9 +73,11 @@ function useLeaveWarning(active: boolean) {
 
 /**
  * Replacing the recovery key, from Settings: a passkey, the new key shown once, the whole key
- * typed back, done. `finish` goes on with one stored earlier, so it shows no key.
+ * typed back, done. `finish` goes on with one stored earlier, so it shows no key. `create` makes
+ * the first one, for a vault that has none.
  */
 // @action recovery.replace
+// @action recovery.create
 export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
   const { session } = useSession();
   const { history } = useRouter();
@@ -63,6 +94,8 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
 
   if (typeof change === 'object') return <OverStep page={change} onClose={close} />;
 
+  const words = WORDS[change === 'create' ? 'create' : 'replace'];
+
   switch (step.kind) {
     case 'confirm':
       return (
@@ -77,8 +110,8 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
     case 'save':
       return (
         <SaveRecovery
-          title="Save your new recovery key"
-          lead="It opens your vault if every passkey is lost. Keys shows it only now. The old key works until you type this one back."
+          title={words.save}
+          lead={words.saveLead}
           steady
           recoveryKey={step.recoveryKey}
           onNext={() => setStep({ kind: 'type', recoveryKey: step.recoveryKey })}
@@ -89,6 +122,7 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
       const { recoveryKey } = step;
       return (
         <TypeStep
+          words={words}
           onDone={() => setStep({ kind: 'done' })}
           onOver={(page) => setStep({ kind: 'over', page })}
           busy={busy}
@@ -102,6 +136,7 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
       );
     }
     case 'done':
+      if (change === 'create') return <CreatedStep onClose={close} />;
       return (
         <GateLayout steady>
           <div className="flex flex-col gap-2">
@@ -132,6 +167,23 @@ export function ReplaceRecovery({ change }: { change: RecoveryChange }) {
   }
 }
 
+function CreatedStep({ onClose }: { onClose: () => void }) {
+  return (
+    <GateLayout steady>
+      <div className="flex flex-col gap-2">
+        <StepTitle>Your recovery key works</StepTitle>
+        <p className="leading-reading text-secondary">
+          It opens your vault if every passkey is lost, and the backups you make from now on. Keep
+          it offline.
+        </p>
+      </div>
+      <Button variant="primary" size="hero" className="self-start" onClick={onClose}>
+        Done
+      </Button>
+    </GateLayout>
+  );
+}
+
 /** How it ended, when it isn't the new key just typed back. */
 function OverStep({ page: { title, text }, onClose }: { page: EndingPage; onClose: () => void }) {
   return (
@@ -154,7 +206,7 @@ function ConfirmStep({
   onOver,
   onCancel,
 }: {
-  change: 'replace' | 'finish';
+  change: 'replace' | 'create' | 'finish';
   onKey: (recoveryKey: string) => void;
   onResumed: () => void;
   /** Another device finished or undid it first. */
@@ -175,7 +227,9 @@ function ConfirmStep({
         if (outcome) onOver(endingOfChecking(outcome));
         else onResumed();
       } else {
-        onKey((await session.startRecoveryReplacement()).recoveryKey);
+        const start =
+          change === 'create' ? session.startFirstRecovery() : session.startRecoveryReplacement();
+        onKey((await start).recoveryKey);
       }
     } catch (cause) {
       setBusy(false);
@@ -187,17 +241,18 @@ function ConfirmStep({
     <GateLayout steady>
       <div className="flex flex-col gap-2">
         <StepTitle>
-          {change === 'finish' ? 'Finish replacing your key' : 'Replace your recovery key'}
+          {change === 'finish' ? 'Finish replacing your key' : WORDS[change].confirm}
         </StepTitle>
         <p className="leading-reading text-secondary">
           {change === 'finish'
             ? 'You’ll type the new key you saved. Then the old one stops working.'
-            : 'Keys makes a new key and shows it once. The old one works until you type the new one back.'}
+            : WORDS[change].confirmLead}
         </p>
       </div>
       <p className="rounded-card border border-hairline bg-card p-4 leading-reading text-secondary">
-        Someone with the old key and their own copy of your vault files can still open those files.
-        Your earlier backups still need the old key too.
+        {change === 'create'
+          ? 'Keep it offline, printed or saved somewhere safe. It won’t open backups you made before now.'
+          : 'Someone with the old key and their own copy of your vault files can still open those files. Your earlier backups still need the old key too.'}
       </p>
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
@@ -226,6 +281,7 @@ function ConfirmStep({
 }
 
 function TypeStep({
+  words,
   onDone,
   onOver,
   busy,
@@ -233,6 +289,7 @@ function TypeStep({
   onBack,
   onCancel,
 }: {
+  words: Words;
   onDone: () => void;
   onOver: (page: EndingPage) => void;
   /** While Keys checks and replaces, nothing leaves this step. */
@@ -280,12 +337,8 @@ function TypeStep({
   return (
     <GateLayout steady>
       <div className="flex flex-col gap-2">
-        <h1 className="text-window font-semibold leading-heading text-primary">
-          Type your new recovery key
-        </h1>
-        <p className="leading-reading text-secondary">
-          Type it from the copy you saved. Then the old key stops working.
-        </p>
+        <h1 className="text-window font-semibold leading-heading text-primary">{words.type}</h1>
+        <p className="leading-reading text-secondary">{words.typeLead}</p>
       </div>
       <div className="flex flex-col gap-3">
         <div className="@container">
@@ -298,7 +351,7 @@ function TypeStep({
             onSubmit={() => void finish()}
             busy={busy}
             inputRef={input}
-            label="New recovery key"
+            label={words.label}
             hasArrow={false}
           />
         </div>
@@ -319,7 +372,7 @@ function TypeStep({
           disabled={!ready || busy}
           onClick={() => void finish()}
         >
-          Replace the old key
+          {words.finish}
         </Button>
         <div className={cn('flex items-center gap-3', onBack && 'basis-full')}>
           {onBack && (

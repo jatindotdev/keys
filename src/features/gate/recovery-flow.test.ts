@@ -2,15 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
 
 import { ageOps } from '@/vault/age-ops';
-import { NotNewRecoveryKeyError, Session } from '@/vault/session';
+import { NoRecoveryKeyError, NotNewRecoveryKeyError, Session } from '@/vault/session';
 import { ApiStorage, PasskeyHints } from '@/vault/storage';
 import { FakeHost, FakePasskeys, TEST_SCRYPT_LOG_N } from '@/vault/test/fakes';
-import type { RecoveryOutcome } from '@/vault/types';
+import type { FirstRecoveryOutcome, RecoveryOutcome } from '@/vault/types';
 
 import {
   RECOVERY_KEY,
   RECOVERY_PATH,
   RETIRED_PREFIX,
+  vaultKey,
   WAITING_RECOVERY_PREFIX,
 } from '../../../shared/objects';
 import {
@@ -22,7 +23,7 @@ import {
 } from './recovery-ending';
 
 /**
- * Replacing, finishing and undoing, from the session through the real Worker to a bucket, with
+ * Setting up, making a first recovery key, replacing, finishing and undoing, from the session through the real Worker to a bucket, with
  * every request in turn failed, lost, late or sent twice, and with a second device in between.
  * Each time, what the screen would say is compared with the files that are really there.
  *
@@ -35,6 +36,7 @@ const MATRIX_TIMEOUT_MS = 60_000;
 /** A late request lands after its sender gave up on it, and before a swap counts as settled. */
 const LATE_MS = 15;
 const SETTLE_MS = 400;
+const SETUP_RETRY_MS = 4;
 /** More requests than any one action makes, so every one of them has its turn. */
 const MAX_REQUESTS = 30;
 /** The requests of one look at which key works: two listings and the file in place. */
@@ -183,7 +185,7 @@ async function atEveryRequest(
 
 type Send = () => Promise<Response>;
 /** What the network does with one request. */
-type Network = (send: Send, path: string) => Promise<Response>;
+type Network = (send: Send, path: string, method: string) => Promise<Response>;
 
 const pause = (ms: number) =>
   new Promise<void>((resolve) => {
@@ -210,6 +212,7 @@ class Device {
       host: new FakeHost(),
       recoveryLogN: TEST_SCRYPT_LOG_N,
       swapSettleMs: SETTLE_MS,
+      setupRetryMs: SETUP_RETRY_MS,
     });
   }
 
@@ -224,7 +227,7 @@ class Device {
         passThroughOnException: () => undefined,
         props: {},
       });
-    return this.network(send, path);
+    return this.network(send, path, init.method ?? 'GET');
   }
 }
 
@@ -303,12 +306,25 @@ interface World {
   fresh: string;
 }
 
+/** `untrue` for a first recovery key. */
+async function untrueFirst(
+  said: string,
+  { works }: FirstRecoveryOutcome,
+  { bucket, fresh }: Pick<World, 'bucket' | 'fresh'>,
+): Promise<Wrongs> {
+  if (works === 'unknown') return /keep it/i.test(said) ? [] : [said];
+  const isThere = (await bucket.head(RECOVERY_KEY)) !== null;
+  const found = (await isLive(bucket, fresh)) ? 'new' : isThere ? 'another' : 'none';
+  return works === found ? [] : [`${said} (${found})`];
+}
+
 /** What is said and isn't true of the files there now. */
 async function untrue(
   said: string,
   outcome: RecoveryOutcome,
   { bucket, old, fresh }: World,
 ): Promise<Wrongs> {
+  if ('isFirst' in outcome) return untrueFirst(said, outcome, { bucket, fresh });
   if (outcome.works === 'unknown') return /keep both/i.test(said) ? [] : [said];
   const isNewWaiting =
     outcome.works === 'old'
@@ -328,6 +344,10 @@ async function unsafe(
   outcome: RecoveryOutcome,
   { bucket, old, fresh }: World,
 ): Promise<Wrongs> {
+  if ('isFirst' in outcome) {
+    const isGivenUp = /throw it away/.test(said);
+    return isGivenUp && (await isLive(bucket, fresh)) ? [`${said} (not safe)`] : [];
+  }
   if (outcome.works === 'another') return [];
   const isNewGivenUp = /throw it away|the new one doesn’t/.test(said);
   const isOldGivenUp = outcome.works === 'new';
@@ -373,6 +393,17 @@ async function halfDone(bucket = newBucket()): Promise<World> {
   return world;
 }
 
+/** A vault with no recovery key, and the first one shown and saved, not typed yet. */
+async function firstShown(bucket = newBucket()): Promise<World> {
+  const device = new Device(bucket);
+  await device.session.start();
+  const { recoveryKey: old } = await device.session.setup('Mac');
+  await bucket.delete(RECOVERY_KEY);
+  await device.session.refresh();
+  const { recoveryKey: fresh } = await device.session.startFirstRecovery();
+  return { bucket, device, old, fresh };
+}
+
 async function resumed(bucket = newBucket()): Promise<World> {
   const world = await halfDone(bucket);
   await world.device.session.resumeRecoveryReplacement();
@@ -413,7 +444,11 @@ async function wrongKeysTaken({ device, old }: World, last: RecoveryOutcome): Pr
   return taken;
 }
 
-const TYPING = { 'a new key': shown, 'a new key left waiting': resumed };
+const TYPING = {
+  'a new key': shown,
+  'a new key left waiting': resumed,
+  'a first key': firstShown,
+};
 
 describe.concurrent.each(Object.entries(TYPING))('typing %s', (_name, begin) => {
   /** Types the new key with one fault, then goes on as `next` does. */
@@ -481,7 +516,11 @@ describe.concurrent.each(Object.entries(TYPING))('typing %s', (_name, begin) => 
         if (!outcome) return { hit, wrongs: ['nothing said'] };
         const found = await check(world, wordsOf(endingOfChecking(outcome)), outcome);
         const isWaiting = outcome.works === 'old' && outcome.newKey === 'waiting';
-        const isShownWaiting = session.getSnapshot().recovery?.unfinishedSince !== undefined;
+        const { recovery, noRecovery } = session.getSnapshot();
+        const isShownWaiting = recovery?.unfinishedSince !== undefined;
+        if ((noRecovery?.kind === 'none') !== (outcome.works === 'none')) {
+          found.push('Settings offers Create for something else');
+        }
         if (isShownWaiting !== isWaiting) found.push('Settings shows something else');
         if (await session.checkRecovery()) found.push('said twice');
         return { hit, wrongs: found };
@@ -704,5 +743,223 @@ describe.concurrent('two devices', () => {
     });
     const done = { wrongs: [], isLive: true, retired: 1 };
     expect(await Promise.all(lates)).toEqual(lates.map(() => done));
+  });
+});
+
+/** What can go on being wrong, so trying again doesn't help. */
+const LASTING_FAULTS = {
+  'offline from then on': () => lost(),
+  'answers lost from then on': async (send) => {
+    await send();
+    return lost();
+  },
+  'only writes failing from then on': (send, _path, method) => (method === 'PUT' ? lost() : send()),
+  'refused by the server from then on': () => Promise.resolve(new Response('', { status: 500 })),
+  'met by a sign-in page from then on': () =>
+    Promise.resolve(
+      new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
+    ),
+} satisfies Record<string, (send: Send, path: string, method: string) => Promise<Response>>;
+type LastingFault = keyof typeof LASTING_FAULTS;
+const LASTING_NAMES = Object.keys(LASTING_FAULTS).filter(
+  (name): name is LastingFault => name in LASTING_FAULTS,
+);
+
+/** What holds however setup ended, once the network is back. */
+async function checkSetup(
+  { bucket, device }: { bucket: Bucket; device: Device },
+  ended: string | Error,
+): Promise<Wrongs> {
+  const { session, passkeys } = device;
+  await Promise.all(device.late.splice(0));
+  const wrongs: Wrongs = [];
+  if (typeof ended === 'string') {
+    if (!(await isLive(bucket, ended))) wrongs.push('the key shown doesn’t open the vault');
+    return wrongs;
+  }
+  const isVaultThere = (await bucket.head(vaultKey(1))) !== null;
+  if (!(ended instanceof NoRecoveryKeyError)) {
+    if (session.getSnapshot().status.kind === 'unlocked') wrongs.push('open, with no word of it');
+    const next = new Device(bucket, passkeys);
+    await next.session.start();
+    if (isVaultThere) {
+      // The one passkey made is the way in.
+      await next.session.unlockWithPasskey().catch(() => wrongs.push('a vault nobody can open'));
+    } else {
+      const key = await next.session.setup('Again').then(({ recoveryKey }) => recoveryKey);
+      if (!(await isLive(bucket, key))) wrongs.push('setup can’t run again');
+    }
+    return wrongs;
+  }
+  if (session.getSnapshot().status.kind !== 'unlocked') wrongs.push('not open');
+  await session.refresh();
+  const { recovery, noRecovery, vault, sync } = session.getSnapshot();
+  if (sync.kind === 'error') wrongs.push(sync.message);
+  if (vault?.slots.some(({ type }) => type === 'recovery')) wrongs.push('a false record');
+  if ((await bucket.head(RECOVERY_KEY)) === null) {
+    if (noRecovery?.kind !== 'none') wrongs.push('Settings doesn’t offer Create');
+    const { recoveryKey } = await session.startFirstRecovery();
+    const outcome = await session.finishRecoveryReplacement(recoveryKey);
+    if (outcome.works !== 'new' || !(await isLive(bucket, recoveryKey))) {
+      wrongs.push('Create fails');
+    }
+  } else {
+    if (!recovery?.isUnrecorded) wrongs.push('Settings says the key was shown');
+    const { recoveryKey } = await session.startRecoveryReplacement();
+    const outcome = await session.finishRecoveryReplacement(recoveryKey);
+    if (outcome.works !== 'new') wrongs.push('Replace fails');
+  }
+  const after = session.getSnapshot();
+  if (after.recovery?.isUnrecorded !== undefined || after.noRecovery) {
+    wrongs.push('Settings doesn’t show the new key');
+  }
+  return wrongs;
+}
+
+const newWorld = async () => {
+  const bucket = newBucket();
+  const device = new Device(bucket);
+  await device.session.start();
+  return { bucket, device };
+};
+const setUp = ({ session }: Device) =>
+  session.setup('Mac').then(
+    ({ recoveryKey }) => recoveryKey,
+    (error: unknown) => (error instanceof Error ? error : new Error('Not an error')),
+  );
+
+describe.concurrent('setting up', () => {
+  it.each(FAULT_NAMES)(
+    'leaves a vault that opens, and says what is true, with any request %s',
+    async (fault) => {
+      const wrongs = await atEveryRequest(async (at) => {
+        const world = await newWorld();
+        const { device } = world;
+        const { result, hit } = await withRequest(
+          device,
+          at,
+          (send, path) => FAULTS[fault](send, path, device),
+          () => setUp(device),
+        );
+        return { hit, wrongs: await checkSetup(world, result) };
+      });
+      expect(wrongs).toEqual([]);
+    },
+    MATRIX_TIMEOUT_MS,
+  );
+
+  it.each(LASTING_NAMES)(
+    'leaves a vault that opens, and says what is true, %s',
+    async (fault) => {
+      const wrongs = await atEveryRequest(async (at) => {
+        const world = await newWorld();
+        const { device } = world;
+        let count = 0;
+        device.network = (send, path, method) =>
+          count++ < at ? send() : LASTING_FAULTS[fault](send, path, method);
+        const ended = await setUp(device);
+        device.network = (send) => send();
+        return { hit: count > at, wrongs: await checkSetup(world, ended) };
+      });
+      expect(wrongs).toEqual([]);
+    },
+    MATRIX_TIMEOUT_MS,
+  );
+
+  it('tries again by itself, and shows the key', async () => {
+    const { bucket, device } = await newWorld();
+    const failed = new Set<string>();
+    device.network = (send, path, method) => {
+      if (method !== 'PUT' || failed.has(path)) return send();
+      failed.add(path);
+      return lost();
+    };
+    const ended = await setUp(device);
+    expect(failed.size).toBe(3);
+    expect(typeof ended === 'string' && (await isLive(bucket, ended))).toBe(true);
+  });
+
+  it('a second try clears the passkey file of the first', async () => {
+    const { bucket, device } = await newWorld();
+    device.network = (send, path) => (path.endsWith(vaultKey(1)) ? lost() : send());
+    expect(await setUp(device)).toBeInstanceOf(Error);
+    expect(await names(bucket, 'keys/')).toHaveLength(1);
+    device.network = (send) => send();
+    expect(typeof (await setUp(device))).toBe('string');
+    expect(await names(bucket, 'keys/')).toHaveLength(2);
+  });
+
+  it('two devices at once: one vault, which the winner opens', async () => {
+    const bucket = r2Bucket();
+    const devices = [new Device(bucket), new Device(bucket)];
+    await Promise.all(devices.map(({ session }) => session.start()));
+    const ended = await Promise.all(devices.map(setUp));
+    const keys = ended.filter((end) => typeof end === 'string');
+    expect(keys).toHaveLength(1);
+    expect(await isLive(bucket, keys[0] ?? '')).toBe(true);
+    expect(await names(bucket, 'keys/')).toHaveLength(2);
+    expect(ended.find((end) => end instanceof Error)).toMatchObject({
+      message: 'A vault was just set up. Reload Keys to open it.',
+    });
+  });
+});
+
+describe.concurrent('two devices making a first recovery key', () => {
+  it.each(WHEN)(
+    'the other makes its own %s any request',
+    async (when) => {
+      const wrongs = await atEveryRequest(async (at) => {
+        const world = await firstShown();
+        const { bucket, device, fresh } = world;
+        const other = await secondDevice(world);
+        const { recoveryKey: theirs } = await other.session.startFirstRecovery();
+        let otherSaid: RecoveryOutcome | undefined;
+        const step = async () => {
+          otherSaid = await other.session.finishRecoveryReplacement(theirs);
+        };
+        const { result, hit } = await withRequest(
+          device,
+          at,
+          async (send) => {
+            if (when === 'before') await step();
+            const response = await send();
+            if (when === 'after') await step();
+            return response;
+          },
+          () => device.session.finishRecoveryReplacement(fresh),
+        );
+        const found = await check(world, typingWords(result), result);
+        if (otherSaid) {
+          const theirWorld = { ...world, fresh: theirs };
+          found.push(...(await untrue(typingWords(otherSaid), otherSaid, theirWorld)));
+          if ([result.works, otherSaid.works].filter((works) => works === 'new').length !== 1) {
+            found.push('not one winner');
+          }
+        }
+        if ((await names(bucket, WAITING_RECOVERY_PREFIX)).length > 0) found.push('one waiting');
+        return { hit, wrongs: found };
+      });
+      expect(wrongs).toEqual([]);
+    },
+    MATRIX_TIMEOUT_MS,
+  );
+
+  it('at once on R2: one wins, and both say so', async () => {
+    const rounds = Array.from({ length: 10 }, async () => {
+      const world = await firstShown(r2Bucket());
+      const other = await secondDevice(world);
+      const { recoveryKey: theirs } = await other.session.startFirstRecovery();
+      const [mine, others] = await Promise.all([
+        world.device.session.finishRecoveryReplacement(world.fresh),
+        other.session.finishRecoveryReplacement(theirs),
+      ]);
+      expect([mine.works, others.works].toSorted((a, b) => a.localeCompare(b))).toEqual([
+        'another',
+        'new',
+      ]);
+      const winner = mine.works === 'new' ? world.fresh : theirs;
+      expect(await isLive(world.bucket, winner)).toBe(true);
+    });
+    await Promise.all(rounds);
   });
 });
