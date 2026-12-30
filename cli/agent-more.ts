@@ -97,8 +97,10 @@ export async function handleMore(request: MoreRequest, deps: MoreDeps): Promise<
       const clearAfterSeconds = await deps.copy(code);
       return { op: 'totp', name, secondsLeft, clearAfterSeconds };
     }
-    case 'slots':
-      return { op: 'slots', slots: listSlots(vault(), session.getSnapshot().unknownSlots) };
+    case 'slots': {
+      const { unknownSlots, recovery } = session.getSnapshot();
+      return { op: 'slots', slots: listSlots(vault(), unknownSlots, recovery?.madeAt) };
+    }
     case 'env-scope':
       return {
         op: 'env-scope',
