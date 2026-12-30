@@ -1,4 +1,4 @@
-import type { AgeOps } from './age-ops';
+import { type AgeOps, DamagedFileError } from './age-ops';
 
 /**
  * The slow crypto, off the main thread. scrypt at the recovery work factor takes
@@ -19,7 +19,21 @@ export type CryptoRequest = {
 
 export type CryptoResponse =
   | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; error: { name: string; message: string } };
+  | { id: number; ok: false; error: CryptoFailure };
+
+/** An error on its way out of the worker. `damaged`: it was a `DamagedFileError`. */
+export interface CryptoFailure {
+  name: string;
+  message: string;
+  damaged: boolean;
+}
+
+function toError({ name, message, damaged }: CryptoFailure): Error {
+  if (damaged) return new DamagedFileError();
+  const error = new Error(message);
+  error.name = name;
+  return error;
+}
 
 /** The worker died before it answered: says nothing about the bytes it was given. */
 export class CryptoStoppedError extends Error {
@@ -51,18 +65,19 @@ export class WorkerCrypto implements VaultCrypto {
       if (response.ok) {
         waiting.resolve(response.result);
       } else {
-        const error = new Error(response.error.message);
-        error.name = response.error.name;
-        waiting.reject(error);
+        waiting.reject(toError(response.error));
       }
     });
-    worker.addEventListener('error', () => {
+    const stop = () => {
       for (const waiting of this.pending.values()) {
         waiting.reject(new CryptoStoppedError());
       }
       this.pending.clear();
       this.worker = undefined;
-    });
+    };
+    worker.addEventListener('error', stop);
+    // An answer the page couldn't read: nobody can tell whose it was.
+    worker.addEventListener('messageerror', stop);
     this.worker = worker;
     return worker;
   }
@@ -74,9 +89,9 @@ export class WorkerCrypto implements VaultCrypto {
     const worker = this.start();
     const id = this.nextId++;
     const reply = new Promise<unknown>((resolve, reject) => {
+      worker.postMessage({ id, op, args }, []);
       this.pending.set(id, { resolve, reject });
     });
-    worker.postMessage({ id, op, args }, []);
     // The worker runs the same `ageOps[op]`, so the reply has that op's result type.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return reply as Promise<Awaited<ReturnType<AgeOps[K]>>>;

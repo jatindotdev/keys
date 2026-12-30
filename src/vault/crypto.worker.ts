@@ -1,4 +1,4 @@
-import { ageOps } from './age-ops';
+import { ageOps, DamagedFileError } from './age-ops';
 import type { CryptoRequest, CryptoResponse } from './crypto';
 
 /**
@@ -42,7 +42,8 @@ async function handle(request: CryptoRequest): Promise<void> {
   } catch (error) {
     const { name, message } =
       error instanceof Error ? error : { name: 'Error', message: 'Crypto failed.' };
-    self.postMessage({ id: request.id, ok: false, error: { name, message } }, []);
+    const damaged = error instanceof DamagedFileError;
+    self.postMessage({ id: request.id, ok: false, error: { name, message, damaged } }, []);
   }
 }
 
