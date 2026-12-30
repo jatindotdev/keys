@@ -377,18 +377,21 @@ export function listTags(vault: VaultDoc): TagInfo[] {
 
 /**
  * The env vars for every live credential with `tag` (and `env`, when given): the
- * same mapping and warnings as the web's `.env` export.
+ * same mapping and warnings as the web's `.env` export, without risky names
+ * (`src/core/risky-env.ts`) other than those in `allow`.
  */
 export function envEntries(
   vault: VaultDoc,
   tag: string,
   env?: string,
+  allow: readonly string[] = [],
 ): { entries: DotenvEntry[]; warnings: string[]; count: number } {
   const found = requireTag(vault, tag);
   const environment = parseEnv(env);
   const { entries, warnings, count } = exportDotenvFor(vault, {
     tags: [found.id],
     ...(environment ? { environment } : {}),
+    guard: { allow },
   });
   return { entries, warnings, count };
 }

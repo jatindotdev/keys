@@ -415,21 +415,24 @@ export function listSlots(vault: VaultDoc): SlotLine[] {
 
 /**
  * `.env` entries for one credential (`ref`, the web's Copy as .env) or for every live
- * credential (no `ref`; `env` narrows to an environment), with the web export's mapping.
+ * credential (no `ref`; `env` narrows to an environment), with the web export's mapping,
+ * without risky names (`src/core/risky-env.ts`) other than those in `allow`.
  */
 export function envScope(
   vault: VaultDoc,
-  scope: { ref?: CredentialRef; env?: string },
+  scope: { ref?: CredentialRef; env?: string; allow?: readonly string[] },
 ): { entries: DotenvEntry[]; warnings: string[]; count: number } {
+  const guard = { allow: scope.allow ?? [] };
   if (scope.ref) {
     const { current } = requireLive(vault, scope.ref);
-    const { entries, warnings } = exportDotenv([current], vault.customKinds);
+    const { entries, warnings } = exportDotenv([current], vault.customKinds, guard);
     return { entries, warnings, count: 1 };
   }
   const environment = scope.env === undefined ? undefined : parseEnvironmentOrThrow(scope.env);
   const { entries, warnings, count } = exportDotenvFor(vault, {
     tags: [],
     ...(environment ? { environment } : {}),
+    guard,
   });
   return { entries, warnings, count };
 }

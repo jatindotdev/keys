@@ -242,6 +242,44 @@ describe('reading', () => {
     expect(both.code).toBe(EXIT.usage);
   });
 
+  it('skips risky names from an imported .env in run and env, unless allowed', async () => {
+    const w = await loggedIn();
+    const dotenv = join(w.paths.home, 'risky.env');
+    await writeFile(dotenv, 'PATH=/planted\nNODE_OPTIONS=--planted\nGIT_TOKEN=git-token-value\n');
+    const imported = await run(w, 'import', dotenv, '--tag', 'Risky', '--yes');
+    expect(imported.code, imported.err).toBe(EXIT.ok);
+
+    const command = ['--', 'node', '--allow-env', 'NODE_OPTIONS'];
+    const ran = await run(w, 'run', '--tag', 'Risky', ...command);
+    expect(ran.code).toBe(0);
+    expect(w.execs.at(-1)).toEqual({
+      command: command.slice(1),
+      env: { GIT_TOKEN: 'git-token-value' },
+    });
+    expect(ran.err).toContain('Skipped PATH from');
+    expect(ran.err).toContain('Skipped NODE_OPTIONS from');
+    expect(ran.err).not.toContain('planted');
+    expect(ran.out).toBe('');
+
+    // The warnings stay off stdout, which gets piped into a file or a shell.
+    for (const scope of [['--tag', 'Risky'], []]) {
+      const env = await run(w, 'env', ...scope);
+      expect(env.out).toContain('GIT_TOKEN=git-token-value\n');
+      expect(env.out).not.toMatch(/PATH|NODE_OPTIONS|Skipped/);
+      expect(env.err).toContain('Skipped PATH from');
+    }
+
+    await run(w, 'run', '--tag', 'Risky', '--allow-env', 'PATH', '--allow-env', 'X', '--', 'true');
+    expect(w.execs.at(-1)?.env).toEqual({ GIT_TOKEN: 'git-token-value', PATH: '/planted' });
+    const both = ['--allow-env', 'PATH', '--allow-env', 'NODE_OPTIONS'];
+    const all = await run(w, 'env', '--tag', 'Risky', ...both);
+    expect(all.out).toContain('PATH=/planted\nNODE_OPTIONS=--planted\n');
+    expect(all.err).toBe('');
+    const list = await run(w, 'env', '--tag', 'Risky', '--allow-env', 'PATH,NODE_OPTIONS');
+    expect(list.code).toBe(EXIT.usage);
+    expect(list.out).toBe('');
+  });
+
   it('copies a value and clears it after the vault’s clipboard time', async () => {
     const w = await loggedIn();
     await w.web.save((draft) => {

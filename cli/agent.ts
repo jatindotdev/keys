@@ -495,7 +495,7 @@ export async function startAgent(options: AgentOptions): Promise<Agent> {
       }
       case 'env': {
         await refreshed(session);
-        return { op: 'env', ...envEntries(vault(), request.tag, request.env) };
+        return { op: 'env', ...envEntries(vault(), request.tag, request.env, request.allow) };
       }
       case 'set': {
         await refreshed(session);

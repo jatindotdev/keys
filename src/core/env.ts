@@ -24,6 +24,7 @@ import { ENV_FILE_KEY, hasCapability, kind } from './kinds';
 import { currentVersion } from './merge';
 import type { CredentialVersion, CustomKind, Environment, VaultDoc } from './model';
 import { providerCredential } from './providers';
+import { isRiskyEnvName } from './risky-env';
 
 /** The prefix of an `env` key that names a file rather than a field. */
 export const FILE_ENV_PREFIX = `${ENV_FILE_KEY}:`;
@@ -296,13 +297,20 @@ export function toDotenv(entries: readonly DotenvEntry[]): string {
   return entries.map((e) => `${e.key}=${quoteDotenvValue(e.value)}\n`).join('');
 }
 
+/** Leaves risky names (`isRiskyEnvName`) out of an export, with a warning each, except `allow`. */
+export interface EnvGuard {
+  allow: readonly string[];
+}
+
 /**
  * The `.env` file for a set of credentials (each its current version). A name two credentials
- * both set keeps the first and warns; files are left out with a warning.
+ * both set keeps the first and warns; files are left out with a warning. `guard` is the CLI's:
+ * the web's export is text a person reads, so it has none.
  */
 export function exportDotenv(
   versions: readonly CredentialVersion[],
   custom?: readonly CustomKind[],
+  guard?: EnvGuard,
 ): { text: string; entries: DotenvEntry[]; warnings: string[] } {
   const entries: DotenvEntry[] = [];
   const warnings: string[] = [];
@@ -313,6 +321,12 @@ export function exportDotenv(
     for (const { field, name } of plan.names) {
       if (field.startsWith(FILE_ENV_PREFIX)) {
         warnings.push(`${version.name}: ${name} points at a file, so it isn’t in the .env export.`);
+        continue;
+      }
+      if (guard && isRiskyEnvName(name) && !guard.allow.includes(name)) {
+        warnings.push(
+          `Skipped ${name} from ${version.name}: it can change how programs run. Add --allow-env ${name} to include it.`,
+        );
         continue;
       }
       const first = owner.get(name);
@@ -334,7 +348,7 @@ export function exportDotenv(
  */
 export function exportDotenvFor(
   vault: Pick<VaultDoc, 'credentials' | 'customKinds'>,
-  scope: { tags: readonly string[]; environment?: Environment },
+  scope: { tags: readonly string[]; environment?: Environment; guard?: EnvGuard },
 ): { text: string; entries: DotenvEntry[]; warnings: string[]; count: number } {
   const versions = Object.values(vault.credentials)
     .map(currentVersion)
@@ -345,5 +359,5 @@ export function exportDotenvFor(
         (scope.environment === undefined || v.environment === scope.environment),
     )
     .toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  return { ...exportDotenv(versions, vault.customKinds), count: versions.length };
+  return { ...exportDotenv(versions, vault.customKinds, scope.guard), count: versions.length };
 }

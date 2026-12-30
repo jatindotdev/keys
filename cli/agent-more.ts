@@ -33,7 +33,7 @@ export type MoreRequest =
   | { op: 'totp'; ref: CredentialRef; copy: boolean }
   | { op: 'slots' }
   /** `ref` for one credential, else every live one (`env` narrows to an environment). */
-  | { op: 'env-scope'; ref?: CredentialRef; env?: string };
+  | { op: 'env-scope'; ref?: CredentialRef; env?: string; allow?: string[] };
 
 export type MoreResult =
   | { op: 'view'; items: ViewItem[] }
@@ -105,6 +105,7 @@ export async function handleMore(request: MoreRequest, deps: MoreDeps): Promise<
         ...envScope(vault(), {
           ...(request.ref ? { ref: request.ref } : {}),
           ...(request.env === undefined ? {} : { env: request.env }),
+          ...(request.allow === undefined ? {} : { allow: request.allow }),
         }),
       };
     default:

@@ -27,7 +27,8 @@ export type AgentRequest =
   | { op: 'get'; ref: CredentialRef; field?: string; notes?: true }
   | { op: 'copy'; ref: CredentialRef; field?: string; notes?: true }
   | { op: 'file'; ref: CredentialRef; file: string }
-  | { op: 'env'; tag: string; env?: string }
+  /** `allow`: risky names to include all the same (`--allow-env`). */
+  | { op: 'env'; tag: string; env?: string; allow?: string[] }
   | { op: 'tags' }
   | ({ op: 'set' } & SetRequest)
   | { op: 'edit'; edit: Edit }

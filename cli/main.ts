@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve as resolvePath } from 'node:path';
 
-import { ENV_OFF, toDotenv } from '@/core/env';
+import { ENV_OFF, isValidEnvName, toDotenv } from '@/core/env';
 
 import { MAX_OBJECT_BYTES } from '../shared/objects';
 import { startAgent } from './agent';
@@ -114,8 +114,11 @@ const USAGE = `Usage: keys <command>
                          (--env <e>: only that environment)
   env --tag <t>          Print .env lines for a tag (--env to narrow, --out)
                          env <name> for one credential; env alone for all
+                         Skips names that change how programs run, such as
+                         PATH, and says so; --allow-env <NAME> includes one
   run <name> -- <cmd>    Run a command with that one credential as env vars
                          run --tag <t> -- <cmd> for a tag (--env to narrow)
+                         Skips the same names as env (--allow-env <NAME>)
   set <name> <field>     Save a value read from stdin (--kind for a new one)
   import <path>...       Import files, folders and .env files as the web
                          does. Prints the plan (names, never values), then
@@ -583,10 +586,10 @@ async function editTag(ctx: Context, command: 'tag-rename' | 'tag-delete', args:
   await edit(ctx, { type: 'tag-delete', tag });
 }
 
-async function envFor(ctx: Context, values: Record<string, unknown>) {
+async function envFor(ctx: Context, values: Record<string, unknown>, allow: string[]) {
   const tag = str(values.tag);
   if (!tag) throw new CliError('Say which tag: --tag <name>.', EXIT.usage);
-  const result = await request(ctx, { op: 'env', tag, env: str(values.env) });
+  const result = await request(ctx, { op: 'env', tag, env: str(values.env), allow });
   if (result.op !== 'env') throw new CliError('Unexpected answer from the agent.');
   for (const warning of result.warnings) ctx.warn(warning);
   if (result.count === 0)
@@ -594,14 +597,31 @@ async function envFor(ctx: Context, values: Record<string, unknown>) {
   return result.entries;
 }
 
+/** Risky names `env` and `run` include only when asked (`src/core/risky-env.ts`). */
+const ALLOW_ENV = { 'allow-env': { type: 'string', multiple: true } } as const;
+
+function allowedEnv(names: string[] | undefined): string[] {
+  for (const name of names ?? []) {
+    if (!isValidEnvName(name)) {
+      throw new CliError(
+        `--allow-env takes one variable name; repeat it for more. ${name || 'An empty one'} isn’t a name.`,
+        EXIT.usage,
+      );
+    }
+  }
+  return names ?? [];
+}
+
 /** `keys env --tag t`, `keys env <name>` for one credential, or `keys env` for every one. */
 async function envCommand(ctx: Context, args: string[]) {
   const { values, positionals } = parse(args, {
     ...REF_OPTIONS,
+    ...ALLOW_ENV,
     tag: { type: 'string' },
     out: { type: 'string' },
     force: { type: 'boolean' },
   });
+  const allow = allowedEnv(values['allow-env']);
   const named = credentialRef(values, positionals);
   if ((named?.rest.length ?? 0) > 0) throw new ArgsError('word', named?.rest.join(' ') ?? '');
   if (named && values.tag !== undefined) {
@@ -613,8 +633,8 @@ async function envCommand(ctx: Context, args: string[]) {
   }
   const entries =
     values.tag === undefined
-      ? await scopedEnv(ctx, named?.ref, named ? undefined : str(values.env))
-      : await envFor(ctx, values);
+      ? await scopedEnv(ctx, named?.ref, named ? undefined : str(values.env), allow)
+      : await envFor(ctx, values, allow);
   const text = toDotenv(entries);
   if (out === undefined) {
     ctx.out(text);
@@ -629,8 +649,10 @@ async function run(ctx: Context, args: string[]): Promise<number> {
   const split = args.indexOf('--');
   const { values, positionals } = parse(split < 0 ? args : args.slice(0, split), {
     ...REF_OPTIONS,
+    ...ALLOW_ENV,
     tag: { type: 'string' },
   });
+  const allow = allowedEnv(values['allow-env']);
   if (split < 0 || split === args.length - 1) {
     throw new CliError(
       'Usage: keys run <name> [--env e] -- <command>, or keys run --tag <t> [--env e] -- <command>',
@@ -645,7 +667,9 @@ async function run(ctx: Context, args: string[]): Promise<number> {
     throw new CliError('Use a name or --tag, not both.', EXIT.usage);
   }
   if (named && named.rest.length > 0) throw new ArgsError('word', named.rest.join(' '));
-  const entries = named ? await scopedEnv(ctx, named.ref, undefined) : await envFor(ctx, values);
+  const entries = named
+    ? await scopedEnv(ctx, named.ref, undefined, allow)
+    : await envFor(ctx, values, allow);
   return ctx.exec(args.slice(split + 1), Object.fromEntries(entries.map((e) => [e.key, e.value])));
 }
 

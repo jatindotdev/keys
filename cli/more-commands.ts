@@ -304,11 +304,13 @@ export async function scopedEnv(
   ctx: Context,
   ref: CredentialRef | undefined,
   env: string | undefined,
+  allow: string[],
 ): Promise<DotenvEntry[]> {
   const result = await request(ctx, {
     op: 'env-scope',
     ...(ref ? { ref } : {}),
     ...(env === undefined ? {} : { env }),
+    allow,
   });
   if (result.op !== 'env-scope') throw new CliError('Unexpected answer from the agent.');
   for (const warning of result.warnings) ctx.warn(warning);
