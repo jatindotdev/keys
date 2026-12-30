@@ -416,7 +416,7 @@ function EditorSheet({ request, open }: { request: EditorRequest; open: boolean 
             {readOnly && (
               <div
                 role="alert"
-                className="flex items-center gap-3 text-callout text-warning-text md:mr-auto"
+                className="flex items-center gap-3 text-callout text-warning-text max-md:order-last md:basis-full"
               >
                 <p className="min-w-0 flex-1 text-pretty">
                   {readOnly.reason === 'damaged'

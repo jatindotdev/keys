@@ -75,7 +75,7 @@ export function OpenQuestion({
       <h1 id={`${id}-title`} className="lock-title text-balance">
         {title}
       </h1>
-      <p id={`${id}-text`} className="lock-subtitle lock-question text-pretty">
+      <p id={`${id}-text`} className="lock-subtitle lock-question text-balance">
         {text}
       </p>
       <div className="lock-slot flex w-full justify-center">

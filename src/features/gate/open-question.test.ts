@@ -37,5 +37,7 @@ it('the banner says which copy is shown and why', () => {
   );
   const why = { reason: 'went-back', seen: 4, server: three, shown: four } as const;
   expect(readOnlyText({ ...why, change: 'older' })).toContain('The server went back to copy 3.');
-  expect(readOnlyText({ ...why, change: 'changed' })).toContain('The server changed copy 3.');
+  expect(readOnlyText({ ...why, change: 'changed' })).toContain(
+    'The server now has another copy 3. This is the one you opened, from ',
+  );
 });

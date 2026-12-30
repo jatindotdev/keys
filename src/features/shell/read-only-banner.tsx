@@ -18,9 +18,9 @@ export function readOnlyText(why: ReadOnly): string {
   }
   const what =
     why.change === 'older'
-      ? `The server went back to copy ${why.server.version}.`
-      : `The server changed copy ${why.server.version}.`;
-  return `Read only. ${what} This is copy ${shown.version}, from ${formatDateTime(shown.savedAt)}. Copy what you need, then lock Keys to choose.`;
+      ? `The server went back to copy ${why.server.version}. This is copy ${shown.version}`
+      : `The server now has another copy ${why.server.version}. This is the one you opened`;
+  return `Read only. ${what}, from ${formatDateTime(shown.savedAt)}. Copy what you need, then lock Keys to choose.`;
 }
 
 /** The button that makes the older copy on screen the newest, and the question it asks first. */
@@ -52,7 +52,7 @@ export function MakeNewest({ why }: { why: Extract<ReadOnly, { reason: 'damaged'
         open={asking}
         onOpenChange={setAsking}
         title={`Make copy ${shown.version} the newest?`}
-        description={`Changes saved after ${formatDateTime(shown.savedAt)} won’t be in it. Copy ${damaged.version} stays stored, but Keys can’t open it.`}
+        description={`You lose any change saved after ${formatDateTime(shown.savedAt)}. Copy ${damaged.version} stays stored, but Keys can’t open it.`}
         confirmLabel="Make it the newest"
         onConfirm={() => void make()}
       />
@@ -80,7 +80,7 @@ export function ReadOnlyBanner() {
           ref={box}
           tabIndex={-1}
           aria-label={readOnlyText(readOnly)}
-          className="flex shrink-0 items-center gap-3 border-t border-hairline bg-warning-fill px-4 py-3 text-warning-text outline-none max-md:flex-wrap"
+          className="mt-auto flex shrink-0 items-center gap-3 border-t border-hairline bg-warning-fill px-4 py-3 text-warning-text outline-none max-md:flex-wrap"
         >
           <Icon icon={Alert02Icon} size="large" className="shrink-0" />
           <p className="tabular min-w-0 flex-1 text-pretty">{readOnlyText(readOnly)}</p>
